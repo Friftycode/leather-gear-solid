@@ -1,0 +1,15 @@
+package-as: LeatherGearSolid
+
+enable-nolib-creation: no
+
+move-folders:
+  LeatherGearSolid/LeatherGearSolid: LeatherGearSolid
+
+ignore:
+  - .github
+  - test
+  - assets
+  - README.md
+  - CURSEFORGE.md
+  - .gitattributes
+  - .pkgmeta

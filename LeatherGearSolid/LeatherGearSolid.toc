@@ -1,0 +1,26 @@
+## Interface: 16001
+## Title: Leather Gear Solid
+## Notes: The guild's own window: home, guild chat, members, professions, guild bank, group finder, polls, guildmates on the map, raid team, raid nights with signups, gear check, loot wishlists with priorities, raid drops and loot history. Shared only inside your own guild. /lgs
+## Author: Friftycode
+## Version: 0.6.0
+## SavedVariables: LeatherGearSolidDB
+## X-License: MIT
+## X-Website: https://github.com/Friftycode/leather-gear-solid
+## IconTexture: Interface\Icons\INV_Chest_Leather_06
+
+Core.lua
+Comm.lua
+Data.lua
+Store.lua
+Share.lua
+Bank.lua
+Gear.lua
+Groups.lua
+Map.lua
+Loot.lua
+UI.lua
+PagesGuild.lua
+PagesCommunity.lua
+PagesRaid.lua
+PagesLoot.lua
+PagesOfficer.lua

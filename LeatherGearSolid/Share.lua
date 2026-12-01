@@ -1,0 +1,533 @@
+local _, ns = ...
+
+local Store, Comm = ns.Store, ns.Comm
+local Share = {}
+ns.Share = Share
+
+-- Notices, raid nights, signups and member profiles are all the same thing on the wire: a record with an id
+-- and a time, where the newest copy wins. One kind is described once and synced like the rest.
+
+local DAY = 86400
+local kinds, order = {}, {}
+
+local function Define(def)
+	kinds[def.key] = def
+	order[#order + 1] = def
+end
+
+local function Records(g, def)
+	g[def.field] = g[def.field] or {}
+	return g[def.field]
+end
+
+-- Old records drop out of the compare on every client at once, so nobody keeps asking for them
+local function Live(g, def)
+	local records = Records(g, def)
+	if not def.live then return records end
+	local out = {}
+	for id, r in pairs(records) do
+		if def.live(g, r) then out[id] = r end
+	end
+	return out
+end
+
+local function Send(def, list)
+	Store.heardAt["X" .. def.key] = GetTime()
+	for i = 1, #list, 10 do
+		local batch = {}
+		for j = i, math.min(i + 9, #list) do batch[#batch + 1] = list[j] end
+		Comm.Send({ k = "X", c = def.key, r = batch })
+	end
+end
+
+local function Newer(g, def, since)
+	local list = {}
+	for _, r in pairs(Live(g, def)) do
+		if r.t > since then list[#list + 1] = r end
+	end
+	return list
+end
+
+local function Digest(records)
+	local n, newest = 0, 0
+	for _, r in pairs(records) do
+		n = n + 1
+		if r.t > newest then newest = r.t end
+	end
+	return n, newest
+end
+
+Store.helloParts[#Store.helloParts + 1] = function(g, message)
+	message.x = {}
+	for _, def in ipairs(order) do
+		local n, newest = Digest(Live(g, def))
+		message.x[def.key] = { n, newest }
+	end
+end
+
+Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask)
+	-- A guildmate on an older version knows none of these kinds
+	if type(m.x) ~= "table" then return end
+	for _, def in ipairs(order) do
+		local theirs = type(m.x[def.key]) == "table" and m.x[def.key] or {}
+		local need, give = Store.Compare(theirs[1], theirs[2], Live(g, def))
+		if need then
+			ask.x = ask.x or {}
+			ask.x[def.key] = need
+		end
+		if give then Store.Offer("X" .. def.key, function() Send(def, Newer(g, def, give)) end) end
+	end
+end
+
+Store.queryHandlers[#Store.queryHandlers + 1] = function(g, m)
+	if type(m.x) ~= "table" then return end
+	for key, since in pairs(m.x) do
+		local def = kinds[key]
+		if def and type(since) == "number" then
+			Store.Offer("X" .. key, function() Send(def, Newer(g, def, since)) end)
+		end
+	end
+end
+
+Store.handlers.X = function(g, m)
+	local def = kinds[m.c]
+	if not def or type(m.r) ~= "table" then return end
+	Store.heardAt["X" .. def.key] = GetTime()
+	local records, changed = Records(g, def), false
+	for _, raw in pairs(m.r) do
+		-- A time far ahead of ours could never be replaced again
+		if type(raw) == "table" and type(raw.id) == "string" and #raw.id <= 90 and type(raw.t) == "number" and raw.t < ns.Now() + 900 then
+			local have = records[raw.id]
+			if not have or have.t < raw.t then
+				local record = def.clean(g, raw)
+				if record then
+					record.id, record.t = raw.id, raw.t
+					records[raw.id] = record
+					changed = true
+				end
+			end
+		end
+	end
+	if changed then ns.Fire(def.signal) end
+end
+
+local function Put(key, id, record)
+	local g, def = ns.G(), kinds[key]
+	if not g then return nil end
+	local records = Records(g, def)
+	record.id, record.t = id, records[id] and records[id].t or 0
+	Store.Touch(record)
+	records[id] = record
+	ns.Debounce("x" .. key .. id, 1.5, function()
+		if records[id] then Send(def, { records[id] }) end
+	end)
+	ns.Fire(def.signal)
+	return record
+end
+
+local function Text(value, limit)
+	return Store.Trim(value, limit)
+end
+
+local function Member(name)
+	return type(name) == "string" and #name <= 48 and (not ns.rosterReady or ns.roster[name] ~= nil)
+end
+
+Share.Define, Share.Put, Share.Text, Share.Member = Define, Put, Text, Member
+
+-- Notices ------------------------------------------------------------------
+
+Define({
+	key = "N", field = "notices", signal = "NOTICES",
+	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
+	clean = function(_, r)
+		if type(r.by) ~= "string" or not ns.IsOfficer(r.by) or type(r.at) ~= "number" then return nil end
+		return { by = r.by:sub(1, 48), at = r.at, title = Text(r.title, 60) or "Notice", text = Text(r.text, 400) or "", x = r.x == true or nil }
+	end,
+})
+
+function Share.Notices()
+	local g, list = ns.G(), {}
+	if g then
+		for _, r in pairs(Live(g, kinds.N)) do
+			if not r.x then list[#list + 1] = r end
+		end
+	end
+	table.sort(list, function(a, b) return a.at > b.at end)
+	return list
+end
+
+function Share.PostNotice(title, text)
+	local me = ns.Me()
+	title, text = Text(title, 60), Text(text, 400)
+	if not ns.IsOfficer(me) or not title then return false end
+	local at = ns.Now()
+	return Put("N", at .. "-" .. me, { by = me, at = at, title = title, text = text or "" }) ~= nil
+end
+
+function Share.RemoveNotice(id)
+	local g, me = ns.G(), ns.Me()
+	local r = g and g.notices and g.notices[id]
+	if not r or not ns.IsOfficer(me) then return false end
+	return Put("N", id, { by = me, at = r.at, title = r.title, text = "", x = true }) ~= nil
+end
+
+-- Raid nights and signups --------------------------------------------------
+
+local STATUS = { yes = true, maybe = true, no = true }
+
+local function CleanNames(list)
+	local out = {}
+	if type(list) ~= "table" then return nil end
+	for i = 1, 40 do
+		if type(list[i]) ~= "string" then break end
+		out[i] = list[i]:sub(1, 48)
+	end
+	return out
+end
+
+Define({
+	key = "E", field = "events", signal = "EVENTS",
+	live = function(_, r) return (r.at or 0) > ns.Now() - 30 * DAY end,
+	clean = function(_, r)
+		if type(r.by) ~= "string" or not ns.IsOfficer(r.by) or type(r.at) ~= "number" then return nil end
+		return { by = r.by:sub(1, 48), at = r.at, name = Text(r.name, 40) or "Raid", note = Text(r.note, 200), came = CleanNames(r.came), x = r.x == true or nil }
+	end,
+})
+
+Define({
+	key = "G", field = "signups", signal = "EVENTS",
+	live = function(_, r) return (r.at or 0) > ns.Now() - 30 * DAY end,
+	clean = function(_, r)
+		if not Member(r.n) or type(r.e) ~= "string" or #r.e > 60 or not STATUS[r.s] or type(r.at) ~= "number" then return nil end
+		return { n = r.n, e = r.e, s = r.s, at = r.at }
+	end,
+})
+
+-- Upcoming raid nights first to last, or the past ones newest first
+function Share.Events(past)
+	local g, list, now = ns.G(), {}, ns.Now()
+	if g then
+		for _, r in pairs(Live(g, kinds.E)) do
+			-- A raid night stays "upcoming" for four hours after it starts
+			if not r.x and (r.at + 4 * 3600 < now) == (past == true) then list[#list + 1] = r end
+		end
+	end
+	table.sort(list, function(a, b)
+		if past then return a.at > b.at end
+		return a.at < b.at
+	end)
+	return list
+end
+
+function Share.Event(id)
+	local g = ns.G()
+	local r = g and g.events and g.events[id]
+	return r and not r.x and r or nil
+end
+
+function Share.SaveEvent(id, at, name, note)
+	local g, me = ns.G(), ns.Me()
+	if not g or not ns.IsOfficer(me) or type(at) ~= "number" then return nil end
+	local old = id and g.events and g.events[id]
+	id = id or (ns.Now() .. "-" .. me)
+	local record = Put("E", id, { by = me, at = at, name = Text(name, 40) or "Raid", note = Text(note, 200), came = old and old.came or nil })
+	return record and id or nil
+end
+
+function Share.RemoveEvent(id)
+	local g, me = ns.G(), ns.Me()
+	local r = g and g.events and g.events[id]
+	if not r or not ns.IsOfficer(me) then return false end
+	return Put("E", id, { by = me, at = r.at, name = r.name, x = true }) ~= nil
+end
+
+-- Who is in the raid group right now counts as having been there
+function Share.RecordAttendance(id)
+	local g, me = ns.G(), ns.Me()
+	local r = g and g.events and g.events[id]
+	local group, grouped = ns.Group()
+	if not r or r.x or not ns.IsOfficer(me) or not grouped then return false end
+	local names = {}
+	for name in pairs(group) do
+		if #names < 40 then names[#names + 1] = name end
+	end
+	table.sort(names)
+	return Put("E", id, { by = me, at = r.at, name = r.name, note = r.note, came = names }) ~= nil
+end
+
+function Share.Sign(id, status)
+	local event = Share.Event(id)
+	if not event or not STATUS[status] then return false end
+	return Put("G", id .. "/" .. ns.Me(), { n = ns.Me(), e = id, s = status, at = event.at }) ~= nil
+end
+
+function Share.Answer(id, name)
+	local g = ns.G()
+	local r = g and g.signups and g.signups[id .. "/" .. name]
+	return r and r.s or nil
+end
+
+-- Raid nights a member was at, out of those where attendance was taken
+function Share.Attendance(name)
+	local g, came, taken = ns.G(), 0, 0
+	if g then
+		for _, r in pairs(Live(g, kinds.E)) do
+			if not r.x and r.came then
+				taken = taken + 1
+				for _, who in ipairs(r.came) do
+					if who == name then came = came + 1 end
+				end
+			end
+		end
+	end
+	return came, taken
+end
+
+-- Polls ----------------------------------------------------------------------
+-- Officers ask, every member has one vote and may change it until the poll ends.
+
+Define({
+	key = "V", field = "polls", signal = "POLLS",
+	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
+	clean = function(_, r)
+		if type(r.by) ~= "string" or not ns.IsOfficer(r.by) or type(r.at) ~= "number" or type(r.ends) ~= "number" then return nil end
+		local options = {}
+		if type(r.o) == "table" then
+			for i = 1, 5 do
+				local option = Text(r.o[i], 40)
+				if not option then break end
+				options[i] = option
+			end
+		end
+		if #options < 2 and not r.x then return nil end
+		return { by = r.by:sub(1, 48), at = r.at, ends = r.ends, q = Text(r.q, 120) or "Poll", o = options, x = r.x == true or nil }
+	end,
+})
+
+Define({
+	key = "Y", field = "votes", signal = "POLLS",
+	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
+	clean = function(_, r)
+		local choice = tonumber(r.c)
+		if not Member(r.n) or type(r.e) ~= "string" or #r.e > 60 or not choice or choice < 1 or choice > 5 or type(r.at) ~= "number" then return nil end
+		return { n = r.n, e = r.e, c = math.floor(choice), at = r.at }
+	end,
+})
+
+-- Open polls first, the one ending soonest on top; then the closed ones, newest first
+function Share.Polls()
+	local g, list, now = ns.G(), {}, ns.Now()
+	if g then
+		for _, r in pairs(Live(g, kinds.V)) do
+			if not r.x then list[#list + 1] = r end
+		end
+	end
+	table.sort(list, function(a, b)
+		local openA, openB = a.ends > now, b.ends > now
+		if openA ~= openB then return openA end
+		if openA then return a.ends < b.ends end
+		return a.at > b.at
+	end)
+	return list
+end
+
+function Share.Poll(id)
+	local g = ns.G()
+	local r = g and g.polls and g.polls[id]
+	return r and not r.x and r or nil
+end
+
+function Share.CreatePoll(question, options, days)
+	local me, clean = ns.Me(), {}
+	for _, option in ipairs(options or {}) do
+		option = Text(option, 40)
+		if option and #clean < 5 then clean[#clean + 1] = option end
+	end
+	question = Text(question, 120)
+	if not ns.IsOfficer(me) or not question or #clean < 2 then return nil end
+	local at = ns.Now()
+	local id = at .. "-" .. me
+	days = math.max(1, math.min(30, math.floor(tonumber(days) or 3)))
+	return Put("V", id, { by = me, at = at, ends = at + days * DAY, q = question, o = clean }) and id or nil
+end
+
+function Share.RemovePoll(id)
+	local g, me = ns.G(), ns.Me()
+	local r = g and g.polls and g.polls[id]
+	if not r or not ns.IsOfficer(me) then return false end
+	return Put("V", id, { by = me, at = r.at, ends = r.ends, q = r.q, o = {}, x = true }) ~= nil
+end
+
+function Share.Vote(id, choice)
+	local poll = Share.Poll(id)
+	if not poll or poll.ends <= ns.Now() or not poll.o[choice] then return false end
+	return Put("Y", id .. "/" .. ns.Me(), { n = ns.Me(), e = id, c = choice, at = poll.at }) ~= nil
+end
+
+function Share.MyVote(id)
+	local g = ns.G()
+	local r = g and g.votes and g.votes[id .. "/" .. ns.Me()]
+	return r and r.c or nil
+end
+
+-- Votes per option, and how many voted
+function Share.Tally(id)
+	local g, counts, total = ns.G(), { 0, 0, 0, 0, 0 }, 0
+	for _, r in pairs(g and g.votes or {}) do
+		if r.e == id and counts[r.c] then
+			counts[r.c] = counts[r.c] + 1
+			total = total + 1
+		end
+	end
+	return counts, total
+end
+
+-- Member profiles ----------------------------------------------------------
+-- What a member's own addon tells the guild: professions, a main character and the Onyxia key.
+
+local PROFESSIONS = {
+	"Alchemy", "Blacksmithing", "Enchanting", "Engineering", "Herbalism", "Leatherworking", "Mining", "Skinning", "Tailoring",
+	"Cooking", "First Aid", "Fishing",
+}
+Share.PROFESSIONS = PROFESSIONS
+local isProfession = {}
+for _, name in ipairs(PROFESSIONS) do isProfession[name] = true end
+local DRAKEFIRE_AMULET = 16309
+
+Define({
+	key = "P", field = "profiles", signal = "PROFILES",
+	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
+	clean = function(_, r)
+		if not Member(r.id) then return nil end
+		local skills = {}
+		if type(r.p) == "table" then
+			for i = 1, 12 do
+				local entry = r.p[i]
+				if type(entry) ~= "table" or not isProfession[entry[1]] then break end
+				skills[i] = { entry[1], math.max(0, math.min(999, math.floor(tonumber(entry[2]) or 0))) }
+			end
+		end
+		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil }
+	end,
+})
+
+-- Classic lists professions as skill lines; a folded header hides them, so it is opened and folded again
+local function OwnSkills()
+	local out, seen = {}, {}
+	local function Add(name, rank)
+		if isProfession[name] and not seen[name] then
+			seen[name] = true
+			out[#out + 1] = { name, tonumber(rank) or 0 }
+		end
+	end
+	if GetProfessions and GetProfessionInfo then
+		for _, index in ipairs({ GetProfessions() }) do
+			if index then
+				local name, _, rank = GetProfessionInfo(index)
+				if name then Add(name, rank) end
+			end
+		end
+	end
+	if GetNumSkillLines and GetSkillLineInfo then
+		local closed = {}
+		for i = GetNumSkillLines(), 1, -1 do
+			local name, header, expanded = GetSkillLineInfo(i)
+			if header and not expanded and ExpandSkillHeader then
+				closed[name] = true
+				ExpandSkillHeader(i)
+			end
+		end
+		for i = 1, GetNumSkillLines() do
+			local name, header, _, rank = GetSkillLineInfo(i)
+			if not header and name then Add(name, rank) end
+		end
+		if next(closed) and CollapseSkillHeader then
+			for i = GetNumSkillLines(), 1, -1 do
+				local name, header = GetSkillLineInfo(i)
+				if header and closed[name] then CollapseSkillHeader(i) end
+			end
+		end
+	end
+	table.sort(out, function(a, b) return a[1] < b[1] end)
+	return out
+end
+
+local function HasOnyxiaKey()
+	local count = (C_Item and C_Item.GetItemCount) or GetItemCount
+	local ok, have = pcall(count, DRAKEFIRE_AMULET, true)
+	return ok and type(have) == "number" and have > 0
+end
+
+local function Signature(skills, main, ony)
+	local parts = {}
+	for i, entry in ipairs(skills) do parts[i] = entry[1] .. entry[2] end
+	return table.concat(parts, ",") .. "|" .. (main or "") .. "|" .. (ony and "1" or "0")
+end
+
+-- Sent only when something in it changed
+function Share.UpdateMe()
+	local g, me = ns.G(), ns.Me()
+	if not g or not ns.db then return end
+	-- Opening a folded skill header fires the same event that asks for this, so those are ignored for a moment
+	Share.reading = true
+	local skills, main, ony = OwnSkills(), Text(ns.db.ui.main, 48), HasOnyxiaKey() or nil
+	ns.After(2, function() Share.reading = false end)
+	Share.hadKey = ony == true
+	local have = g.profiles and g.profiles[me]
+	if have and Signature(have.p or {}, have.main, have.ony) == Signature(skills, main, ony) then return end
+	Put("P", me, { p = skills, main = main, ony = ony })
+end
+
+function Share.Profile(name)
+	local g = ns.G()
+	return g and g.profiles and g.profiles[name] or nil
+end
+
+-- A few typed letters are enough to name a guild member as your main
+function Share.SetMain(text)
+	if not ns.db then return end
+	text = Text(text, 48)
+	if text then
+		local lower, found, count = text:lower(), nil, 0
+		for name in pairs(ns.roster) do
+			local l = name:lower()
+			if l == lower then found, count = name, 1 break end
+			if l:sub(1, #lower) == lower then found, count = name, count + 1 end
+		end
+		text = count == 1 and found or text
+		if text == ns.Me() then text = nil end
+	end
+	ns.db.ui.main = text
+	Share.UpdateMe()
+	return text
+end
+
+-- Every profession somebody in the guild shared, as rows for a list
+function Share.Skills()
+	local g, rows = ns.G(), {}
+	if g and g.profiles then
+		for name, r in pairs(g.profiles) do
+			if not ns.rosterReady or ns.roster[name] then
+				for _, entry in ipairs(r.p or {}) do
+					rows[#rows + 1] = { name = name, prof = entry[1], skill = entry[2] }
+				end
+			end
+		end
+	end
+	return rows
+end
+
+ns.On("PLAYER_ENTERING_WORLD", function()
+	if Share.started then return end
+	Share.started = true
+	ns.After(25, Share.UpdateMe)
+end)
+for _, event in ipairs({ "SKILL_LINES_CHANGED", "CHAT_MSG_SKILL" }) do
+	ns.On(event, function()
+		if Share.started and not Share.reading then ns.Debounce("profile", 20, Share.UpdateMe) end
+	end)
+end
+ns.On("BAG_UPDATE_DELAYED", function()
+	if Share.started and HasOnyxiaKey() ~= (Share.hadKey == true) then ns.Debounce("profile", 5, Share.UpdateMe) end
+end)

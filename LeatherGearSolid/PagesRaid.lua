@@ -1,0 +1,395 @@
+local _, ns = ...
+
+local UI, Store, Share = ns.UI, ns.Store, ns.Share
+local C = UI.C
+local W, H = UI.CONTENT_W - 1, UI.CONTENT_H - 1
+local PAD = 12
+
+local ROLE_COLOR = { Tank = { 0.62, 0.83, 1 }, Healer = { 0.44, 0.86, 0.55 }, DPS = { 0.95, 0.70, 0.37 } }
+ns.ROLE_COLOR = ROLE_COLOR
+
+function ns.WantedText(row)
+	local parts = {}
+	for _, class in ipairs(row.c) do
+		local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[class:upper()]
+		parts[#parts + 1] = color and ("|c" .. color.colorStr .. class .. "|r") or class
+	end
+	return table.concat(parts, " / ")
+end
+
+-- Raid team ------------------------------------------------------------------
+-- The team as everyone sees it: one line saying how well each role is covered, then who has which place.
+-- Everything else about a player is one click away on the Members page. Officers change the team on their own page.
+
+do
+	local list, summary, foot, edit
+
+	local function Refresh()
+		local g, me, rows = ns.G(), ns.Me(), {}
+		local raid = g and g.raid
+		local count = { Tank = { 0, 0 }, Healer = { 0, 0 }, DPS = { 0, 0 } }
+		local signed, on = 0, 0
+		for _, row in ipairs(raid and raid.rows or {}) do
+			local m, w = row.p and ns.roster[row.p], row.p and g.wish[row.p]
+			local online
+			count[row.r][2] = count[row.r][2] + 1
+			if row.p then
+				signed = signed + 1
+				count[row.r][1] = count[row.r][1] + 1
+				online = row.p == me or (m and m.online) or false
+				if online then on = on + 1 end
+			end
+			rows[#rows + 1] = {
+				role = row.r, name = row.p, player = row.p or "Open", online = online,
+				playerSub = not row.p and "" or online and "Online" or m and ("Offline " .. UI.Away(m.away)) or "Not in the guild",
+				level = row.p and (m and m.level or row.pl) or "", spec = Store.RowSpec(row) or "", wanted = ns.WantedText(row),
+				wish = not row.p and "" or (w and #w.items > 0) and (#w.items .. " items") or "Empty",
+			}
+		end
+		list:SetData(rows)
+		summary:SetText(raid and ("%s:  |cff9ed4ffTanks %d/%d|r   |cff70db8cHealers %d/%d|r   |cfff2b35eDPS %d/%d|r   |cffccc3b0%d of %d places filled, %d online|r"):format(
+			raid.name, count.Tank[1], count.Tank[2], count.Healer[1], count.Healer[2], count.DPS[1], count.DPS[2], signed, #raid.rows, on) or "")
+		foot:SetText(raid and ("Changed %s by %s."):format(UI.Ago(raid.t), raid.by) or "")
+		edit:SetShown(ns.IsOfficer(me))
+	end
+
+	local function Build(page)
+		summary = UI.Text(page, "bold", C.accent)
+		summary:SetPoint("TOPLEFT", PAD + 4, -PAD - 4)
+		local top = PAD + 28
+		list = UI.Table(page, W, H - top - 36, {
+			{ key = "dot", title = "", w = 14 },
+			{ key = "role", title = "Role", w = 60 },
+			{ key = "player", title = "Player", sub = true },
+			{ key = "level", title = "Lvl", w = 30, align = "RIGHT", color = C.sec },
+			{ key = "spec", title = "Spec", w = 100 },
+			{ key = "wanted", title = "Class", w = 180 },
+			{ key = "wish", title = "Wishlist", w = 70 },
+		}, 36, {
+			empty = "The guild has no raid team yet. Officers set it up under Officers, Raid team.",
+			build = function(row) row.dot = UI.Dot(row, 12) end,
+			onClick = function(d, button)
+				if d.name and button == "RightButton" then UI.Whisper(d.name) end
+			end,
+			fill = function(row, d)
+				row.dot:Set(d.online)
+				local rc = ROLE_COLOR[d.role] or C.text
+				row.cells.role:SetTextColor(rc[1], rc[2], rc[3])
+				if d.name then
+					row.cells.player:SetTextColor(ns.ClassColor(d.name))
+				else
+					row.cells.player:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+				end
+				local sc = d.online and C.good or C.muted
+				row.subs.player:SetTextColor(sc[1], sc[2], sc[3])
+				local wc = d.wish == "Empty" and C.amber or C.sec
+				row.cells.wish:SetTextColor(wc[1], wc[2], wc[3])
+			end,
+		})
+		list:SetPoint("TOPLEFT", 0, -top)
+		foot = UI.Note(page, "")
+		foot:SetPoint("BOTTOMLEFT", PAD + 4, 12)
+		edit = UI.Button(page, "Change the team", 130, 22)
+		edit:SetPoint("BOTTOMRIGHT", -PAD, 8)
+		edit:SetScript("OnClick", function() UI.Open("team") end)
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "roster", group = "Raids", title = "Raid team", subtitle = "Who has which place in the raid. Right-click a name to whisper.",
+		build = Build, refresh = Refresh,
+	}
+end
+
+-- Raid nights ----------------------------------------------------------------
+-- The planned raids on the left; the one you pick on the right, with your answer and everyone else's.
+
+do
+	local events, people, card, pastChip, plan
+	local picked, past = nil, false
+	local LIST_W = 300
+	local LABEL = { yes = "Coming", maybe = "Maybe", no = "Can't" }
+	local ORDER = { yes = 1, maybe = 2, no = 3, none = 4 }
+	local COLOR = { yes = C.good, maybe = C.amber, no = C.bad, none = C.muted }
+
+	local function Refresh()
+		local g, me = ns.G(), ns.Me()
+		local list, rows = Share.Events(past), {}
+		local found
+		for _, e in ipairs(list) do
+			local mine = Share.Answer(e.id, me)
+			rows[#rows + 1] = { id = e.id, when = ns.When(e.at), whenSub = e.name, mine = mine and LABEL[mine] or (past and "" or "No answer"), status = mine or "none" }
+			if e.id == picked then found = e end
+		end
+		if not found then
+			found = list[1]
+			picked = found and found.id
+		end
+		events:SetData(rows)
+		UI.Lit(pastChip, past)
+		plan:SetShown(ns.IsOfficer(me))
+
+		card.name:SetText(found and found.name or (past and "No past raid nights" or "No raid night is planned"))
+		card.when:SetText(found and ns.When(found.at) or "")
+		card.note:SetText(found and (found.note or "") or "Officers plan raid nights in Officers, Raid nights.")
+		card.by:SetText(found and ("Planned by " .. found.by) or "")
+		local mine = found and Share.Answer(found.id, me)
+		for _, b in ipairs(card.buttons) do
+			b:SetShown(found ~= nil and not past)
+			UI.Lit(b, mine == b.status, b.color)
+		end
+
+		local who, seen = {}, {}
+		if found and g then
+			local came = {}
+			for _, name in ipairs(found.came or {}) do came[name] = true end
+			local slot = {}
+			for _, row in ipairs(g.raid and g.raid.rows or {}) do
+				if row.p then slot[row.p] = row.r end
+			end
+			local function Add(name, status)
+				if seen[name] then return end
+				seen[name] = true
+				local m = ns.roster[name]
+				who[#who + 1] = {
+					name = name, player = name, status = status, answer = LABEL[status] or "No answer", role = slot[name] or "",
+					online = m and m.online or false, there = found.came and (came[name] and "Was there" or "Missed") or "",
+				}
+			end
+			for _, r in pairs(g.signups or {}) do
+				if r.e == found.id then Add(r.n, r.s) end
+			end
+			for name in pairs(slot) do Add(name, "none") end
+			for name in pairs(came) do Add(name, "none") end
+		end
+		table.sort(who, function(a, b)
+			if a.status ~= b.status then return ORDER[a.status] < ORDER[b.status] end
+			return a.name < b.name
+		end)
+		people:SetData(who)
+		local counts = found and ns.Counts(found.id)
+		card.counts:SetText(counts and ("%d coming, %d maybe, %d can't"):format(counts.yes, counts.maybe, counts.no) or "")
+	end
+
+	local function Build(page)
+		pastChip = UI.Button(page, "Past raid nights", 120, 24, "chip")
+		pastChip:SetPoint("TOPLEFT", PAD, -PAD)
+		pastChip:SetScript("OnClick", function()
+			past, picked = not past, nil
+			UI.Refresh()
+		end)
+		plan = UI.Button(page, "Plan raid nights", 120, 24)
+		plan:SetPoint("TOPLEFT", PAD + 128, -PAD)
+		plan:SetScript("OnClick", function() UI.Open("plan") end)
+		events = UI.Table(page, LIST_W, H - 44, {
+			{ key = "when", title = "When", sub = true },
+			{ key = "mine", title = "You", w = 70, font = "small" },
+		}, 40, {
+			empty = "Nothing here yet.",
+			selected = function(d) return d.id == picked end,
+			onClick = function(d)
+				picked = d.id
+				UI.Refresh()
+			end,
+			fill = function(row, d)
+				local c = COLOR[d.status]
+				row.cells.mine:SetTextColor(c[1], c[2], c[3])
+			end,
+		})
+		events:SetPoint("TOPLEFT", 0, -44)
+
+		local cardW = W - LIST_W - PAD * 2
+		card = UI.Card(page, nil, cardW, 150)
+		card:SetPoint("TOPLEFT", LIST_W + PAD, -PAD)
+		card.name = UI.Text(card, "title", C.accent)
+		card.name:SetPoint("TOPLEFT", 14, -12)
+		card.when = UI.Text(card, "bold")
+		card.when:SetPoint("TOPLEFT", 14, -38)
+		card.by = UI.Text(card, "small", C.muted)
+		card.by:SetPoint("TOPRIGHT", -14, -16)
+		card.note = UI.Note(card, "", C.sec)
+		card.note:SetPoint("TOPLEFT", 14, -60)
+		card.note:SetWidth(cardW - 28)
+		card.note:SetHeight(38)
+		card.buttons = {}
+		for i, answer in ipairs(ns.ANSWERS) do
+			local b = UI.Button(card, answer[2], 92, 24, "chip")
+			b:SetPoint("BOTTOMLEFT", 14 + (i - 1) * 98, 12)
+			b.status, b.color = answer[1], answer[3]
+			b:SetScript("OnClick", function() if picked then Share.Sign(picked, answer[1]) end end)
+			card.buttons[i] = b
+		end
+		card.counts = UI.Text(card, "small", C.muted)
+		card.counts:SetPoint("BOTTOMRIGHT", -14, 18)
+
+		people = UI.Table(page, cardW + PAD, H - PAD - 150 - 8, {
+			{ key = "dot", title = "", w = 14 },
+			{ key = "player", title = "Player" },
+			{ key = "answer", title = "Answer", w = 80 },
+			{ key = "role", title = "Team place", w = 80 },
+			{ key = "there", title = "Attendance", w = 80, color = C.sec },
+		}, 24, {
+			empty = "Nobody has answered yet.",
+			build = function(row) row.dot = UI.Dot(row, 12) end,
+			onClick = function(d, button)
+				if button == "RightButton" then UI.Whisper(d.name) end
+			end,
+			fill = function(row, d)
+				row.dot:Set(d.online)
+				row.cells.player:SetTextColor(ns.ClassColor(d.name))
+				local c = COLOR[d.status]
+				row.cells.answer:SetTextColor(c[1], c[2], c[3])
+				local rc = ROLE_COLOR[d.role] or C.muted
+				row.cells.role:SetTextColor(rc[1], rc[2], rc[3])
+			end,
+		})
+		people:SetPoint("TOPLEFT", LIST_W, -(PAD + 150 + 8))
+		local edge = UI.Line(page)
+		edge:SetWidth(1)
+		edge:SetPoint("TOPLEFT", LIST_W, 0)
+		edge:SetPoint("BOTTOMLEFT", LIST_W, 0)
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "nights", group = "Raids", title = "Raid nights", subtitle = "Say if you are coming, and see who else is.",
+		build = Build, refresh = Refresh,
+	}
+end
+
+-- Gear check -----------------------------------------------------------------
+-- What each raider wears, as their own addon reports it: the average item level, empty slots and slots
+-- without an enchant. The card on the right lists every slot of the player you click.
+
+do
+	local list, card, foot, teamChip
+	local picked, teamOnly = nil, true
+	local Gear = ns.Gear
+	local CARD_W = 300
+
+	local function Refresh()
+		local g, rows, names = ns.G(), {}, {}
+		if g then
+			for _, row in ipairs(g.raid and g.raid.rows or {}) do
+				if row.p then names[row.p] = row.r end
+			end
+			if not teamOnly then
+				for name in pairs(g.gear or {}) do names[name] = names[name] or "" end
+			end
+		end
+		for name, role in pairs(names) do
+			local sheet, m = Gear.Of(name), ns.roster[name]
+			local empty = sheet and #Gear.Empty(sheet) or nil
+			rows[#rows + 1] = {
+				name = name, player = name, playerSub = role, online = m and m.online or false,
+				il = sheet and ("%.1f"):format(sheet.il / 10) or "", ilNumber = sheet and sheet.il or -1,
+				empty = sheet and (empty > 0 and empty or "") or "", miss = sheet and (#sheet.miss > 0 and #sheet.miss or "") or "",
+				updated = sheet and UI.Ago(sheet.t) or "Not shared", shared = sheet ~= nil,
+			}
+		end
+		table.sort(rows, function(a, b)
+			if a.ilNumber ~= b.ilNumber then return a.ilNumber > b.ilNumber end
+			return a.name < b.name
+		end)
+		list:SetData(rows)
+		UI.Lit(teamChip, teamOnly)
+		foot:SetText("Shared by each member's own addon when their gear changes.")
+
+		local name = picked or (rows[1] and rows[1].name)
+		local sheet = name and Gear.Of(name)
+		card.name:SetText(name or "Nobody picked")
+		if name then card.name:SetTextColor(ns.ClassColor(name)) end
+		card.what:SetText(not name and "" or not sheet and "Has not shared gear. It comes from their own addon."
+			or ("Item level %.1f"):format(sheet.il / 10))
+		local missing, empty = {}, {}
+		for _, slot in ipairs(sheet and sheet.miss or {}) do missing[slot] = true end
+		for _, slot in ipairs(sheet and Gear.Empty(sheet) or {}) do empty[slot] = true end
+		for i, line in ipairs(card.lines) do
+			local slot = Gear.SLOTS[i]
+			line:SetShown(sheet ~= nil)
+			if sheet then
+				local id = sheet.items[slot]
+				line.value:SetText(id > 0 and ns.ItemText(id) or (empty[slot] and "|cffff594dEmpty|r" or "|cff948a78Empty|r"))
+				line.flag:SetText(missing[slot] and "No enchant" or "")
+				line.id = id > 0 and id or false
+			end
+		end
+	end
+
+	local function Build(page)
+		teamChip = UI.Button(page, "Raid team only", 110, 24, "chip")
+		teamChip:SetPoint("TOPLEFT", PAD, -PAD)
+		teamChip:SetScript("OnClick", function()
+			teamOnly = not teamOnly
+			UI.Refresh()
+		end)
+		list = UI.Table(page, W - CARD_W - PAD, H - 44 - 28, {
+			{ key = "dot", title = "", w = 14 },
+			{ key = "player", title = "Player", sub = true },
+			{ key = "il", title = "Item level", w = 60, align = "RIGHT", color = C.accent },
+			{ key = "empty", title = "Empty", w = 46, align = "RIGHT", color = C.bad },
+			{ key = "miss", title = "No enchant", w = 62, align = "RIGHT", color = C.amber },
+			{ key = "updated", title = "Updated", w = 70, font = "small", color = C.muted },
+		}, 36, {
+			empty = "Nobody to show. The raid team is set under Officers, Raid team.",
+			build = function(row) row.dot = UI.Dot(row, 12) end,
+			selected = function(d) return d.name == picked end,
+			onClick = function(d, button)
+				picked = d.name
+				if button == "RightButton" then UI.Whisper(d.name) end
+				UI.Refresh()
+			end,
+			fill = function(row, d)
+				row.dot:Set(d.online)
+				row.cells.player:SetTextColor(ns.ClassColor(d.name))
+				local rc = ns.ROLE_COLOR[d.playerSub] or C.muted
+				row.subs.player:SetTextColor(rc[1], rc[2], rc[3])
+				row:SetAlpha(d.shared and 1 or 0.6)
+			end,
+		})
+		list:SetPoint("TOPLEFT", 0, -44)
+		foot = UI.Note(page, "")
+		foot:SetPoint("BOTTOMLEFT", PAD, 8)
+
+		card = UI.Card(page, nil, CARD_W, H - PAD * 2)
+		card:SetPoint("TOPRIGHT", -PAD, -PAD)
+		card.name = UI.Text(card, "title")
+		card.name:SetPoint("TOPLEFT", 14, -14)
+		card.name:SetWidth(CARD_W - 28)
+		card.name:SetWordWrap(false)
+		card.what = UI.Note(card, "", C.sec)
+		card.what:SetPoint("TOPLEFT", 14, -40)
+		card.what:SetWidth(CARD_W - 28)
+		local rule = UI.Line(card)
+		rule:SetHeight(1)
+		rule:SetPoint("TOPLEFT", 14, -72)
+		rule:SetPoint("TOPRIGHT", -14, -72)
+		card.lines = {}
+		for i, slot in ipairs(Gear.SLOTS) do
+			local line = CreateFrame("Frame", nil, card)
+			line:SetSize(CARD_W - 28, 26)
+			line:SetPoint("TOPLEFT", 14, -80 - (i - 1) * 26)
+			line.label = UI.Label(line, Gear.NAMES[slot])
+			line.label:SetPoint("TOPLEFT", 0, -1)
+			line.flag = UI.Text(line, "small", C.amber)
+			line.flag:SetPoint("TOPRIGHT", 0, -1)
+			line.value = UI.Text(line, "small")
+			line.value:SetPoint("TOPLEFT", 0, -13)
+			line.value:SetWidth(CARD_W - 28)
+			line.value:SetWordWrap(false)
+			line:EnableMouse(true)
+			line:SetScript("OnEnter", function(self)
+				if self.id then
+					GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+					GameTooltip:SetHyperlink("item:" .. self.id)
+					GameTooltip:Show()
+				end
+			end)
+			line:SetScript("OnLeave", GameTooltip_Hide)
+			card.lines[i] = line
+		end
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "gear", group = "Raids", title = "Gear check", subtitle = "Who is geared and enchanted for the raid. Click a player to see every slot.",
+		build = Build, refresh = Refresh,
+	}
+end

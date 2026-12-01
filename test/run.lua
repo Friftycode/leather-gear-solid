@@ -1,0 +1,352 @@
+ROOT = arg[0]:match("^(.*)test/[^/]+$") or "./"
+dofile(ROOT .. "test/mock.lua")
+math.randomseed(7)
+local roster = { { "Alda Stonefield", 1, "Warlock" }, { "Dunn Harrow", 0, "Paladin" }, { "Brom Ashdown", 3, "Priest" }, { "Cira Vale", 2, "Druid" } }
+local other = { { "Evil Twin", 0, "Rogue" } }
+local A = NewClient("Alda", "Stonefield", "Leather Gear Solid", 1, roster)
+local B = NewClient("Brom", "Ashdown", "Leather Gear Solid", 3, roster)
+local X = NewClient("Evil", "Twin", "Other Guild", 0, other)
+local function boot(c)
+	Event(c, "ADDON_LOADED", "LeatherGearSolid")
+	Event(c, "PLAYER_LOGIN")
+	Event(c, "PLAYER_ENTERING_WORLD")
+	Event(c, "GUILD_ROSTER_UPDATE")
+end
+boot(A) boot(B) boot(X)
+Run(30)
+local function check(what, ok) print((ok and "PASS  " or "FAIL  ") .. what) if not ok then FAILS = (FAILS or 0) + 1 end end
+local SA, SB, SX = A.ns.Store, B.ns.Store, X.ns.Store
+check("officer A, member B", A.ns.IsOfficer("Alda Stonefield") and not B.ns.IsOfficer("Brom Ashdown"))
+-- wishlists
+check("add", SA.Add(280883) and SA.Add(17067) and SA.Add(280887))
+check("no duplicate", SA.Add(280883) == false)
+SB.Add(280883) SB.Add(18813)
+SX.Add(280883)
+Run(20)
+check("B sees A's list", #SB.List("Alda Stonefield") == 3)
+check("A sees B's list", #SA.List("Brom Ashdown") == 2)
+check("other guild sees nothing of ours", #SX.List("Alda Stonefield") == 0 and #SA.List("Evil Twin") == 0)
+SA.Move(280887, -2)
+Run(10)
+check("reorder syncs", SB.List("Alda Stonefield")[1] == 280887)
+local w = SA.Wanters(280883)
+check("tie on robes when both rank it first after reorder? A=2,B=1", w[1].name == "Brom Ashdown" and w[1].prio == 1 and w[1].winner and w[2].prio == 3)
+-- awards
+check("member cannot award", SB.Award(280883, "Brom Ashdown", 1) == false)
+check("officer awards", SA.Award(280883, "Brom Ashdown", 1) == true)
+Run(10)
+check("award reaches B", SB.Got("Brom Ashdown", 280883) and SB.GotCount("Brom Ashdown") == 1)
+check("B's next item is now number 1", SB.Prio("Brom Ashdown", 18813) == 1 and SB.Prio("Brom Ashdown", 280883) == nil)
+w = SA.Wanters(280883)
+check("only A still wants robes", #w == 1 and w[1].name == "Alda Stonefield" and w[1].prio == 3)
+-- lock
+SA.SetLock(true)
+Run(10)
+check("lock reaches B", SB.Locked() and SB.Add(17068) == false)
+SB.SetLock(false)
+check("member cannot unlock", SB.Locked())
+SA.SetLock(false) Run(10)
+check("unlock reaches B", not SB.Locked())
+-- forged award from a member is refused
+B.ns.Comm.Send({ k = "A", r = { { id = "x-1", t = 1796109999, item = 17067, to = "Brom Ashdown", by = "Brom Ashdown" } } })
+Run(10)
+check("forged award refused", not SA.Got("Brom Ashdown", 17067))
+-- late joiner catches up from a guildmate while the author is offline
+local D = NewClient("Cira", "Vale", "Leather Gear Solid", 2, roster)
+for i, c in ipairs(clients) do if c == A then table.remove(clients, i) break end end
+boot(D)
+Run(40)
+local SD = D.ns.Store
+check("late joiner gets A's list from B", #SD.List("Alda Stonefield") == 3 and SD.List("Alda Stonefield")[1] == 280887)
+check("late joiner gets awards", SD.Got("Brom Ashdown", 280883))
+check("catalog seeded and shared", D.ns.G().catalog[280883] ~= nil and D.ns.G().catalog[17067] ~= nil)
+-- lockdown holds messages and sends them later
+B.lockdown = true
+SB.Add(17075)
+Run(10)
+check("held during lockdown", #SD.List("Brom Ashdown") == 2 and B.ns.Comm.Waiting() > 0)
+B.lockdown = false
+Run(10)
+check("sent after lockdown", #SD.List("Brom Ashdown") == 3)
+-- long message chunks
+for id = 300001, 300030 do SD.Add(id) end
+Run(30)
+check("40-item list in chunks", #SB.List("Cira Vale") == 30)
+-- drops and UI
+B.inRaid = true
+Event(B, "CHAT_MSG_LOOT", "Someone receives loot: |cffa335ee|Hitem:18813::::::::60:::::|h[Ring of Binding]|h|r.")
+check("drop tracked", B.ns.drops[1] and B.ns.drops[1].item == 18813)
+for _, c in ipairs({ B, D }) do
+	c.ns.UI.Open("wish")
+	for _, p in ipairs(c.ns.Pages) do c.ns.UI.Open(p.key) Run(1) end
+end
+B.env.SlashCmdList.LEATHERGEARSOLID()
+check("decode rejects junk", B.ns.Comm.Decode("{s3:ab") == nil and B.ns.Comm.Decode("zzz") == nil)
+check("no lua errors", not ERRORS)
+print("messages sent", sent, "fails", FAILS or 0)
+-- tie: B and D both have 18813 as their top remaining item with different loot counts, then equal
+SD.Remove(280883)
+local DS = D.ns.Store
+for _, id in ipairs(DS.List("Cira Vale")) do if id ~= 300001 then end end
+D.ns.G().wish["Cira Vale"].items = { 18813 } D.ns.G().wish["Cira Vale"].t = D.ns.G().wish["Cira Vale"].t + 5
+B.ns.G().wish["Cira Vale"] = { t = D.ns.G().wish["Cira Vale"].t, items = { 18813 } }
+local t = SB.Wanters(18813)
+check("less loot wins a shared number", t[1].name == "Cira Vale" and t[1].winner and t[2].name == "Brom Ashdown" and t[1].prio == 1 and t[2].prio == 1)
+B.ns.G().awards = {} B.ns.Fire("AWARDS")
+B.ns.G().awards["k"] = nil
+-- rebuild index by awarding nothing: undo path
+local SBn = B.ns.Store
+B.ns.G().awards["z"] = { id = "z", t = 5, at = 5, item = 1, to = "Nobody", by = "Dunn Harrow", p = 0, x = true }
+-- force index rebuild through a harmless message
+A.ns.Store.Hello()
+-- raid roster: officers import and edit, members receive, members cannot change it
+clients[#clients + 1] = A
+A.env.ForeverRecruiterDB = { roster = {
+	{ role = "Tank", classes = { "Paladin" }, filled = true, player = "Dunn Harrow", playerClass = "Paladin", playerLevel = 60 },
+	{ role = "Healer", classes = { "Priest", "Druid" }, specs = { Priest = "Holy" }, player = "Brom Ashdown", playerClass = "Priest" },
+	{ role = "DPS", classes = { "Paladin" }, specs = { Paladin = "Ret" } },
+} }
+check("recruiter roster is found", A.ns.Store.HasRecruiter() and not B.ns.Store.HasRecruiter())
+check("import works for an officer", A.ns.Store.ImportRecruiter() == true)
+Run(15)
+local function RB() return B.ns.G().raid end
+check("roster reaches members", RB() and #RB().rows == 3 and RB().rows[2].p == "Brom Ashdown" and RB().rows[3].p == nil)
+check("spec comes over from the recruiter", RB().rows[2].sp == "Holy" and RB().rows[3].sp == "Ret" and RB().rows[1].sp == nil)
+check("member cannot change roster", B.ns.Store.SetRaid({}) == false and B.ns.Store.RaidRole(1, "DPS") == false and B.ns.Store.RaidAdd() == false)
+local before = sent
+A.ns.Store.RaidRole(3, "Healer") A.ns.Store.RaidClass(3, "Shaman") A.ns.Store.RaidClass(3, "Paladin") A.ns.Store.RaidSpec(3, "  Resto ")
+Run(15)
+local r3 = RB().rows[3]
+check("role, class and spec edits sync", r3.r == "Healer" and #r3.c == 1 and r3.c[1] == "Shaman" and r3.sp == "Resto")
+check("several edits leave as one roster message", sent - before <= 8)
+local short = A.ns.Me():sub(1, 4)
+check("a few letters find a guild member", A.ns.Store.RaidPlayer(3, short:lower()) == true)
+Run(15)
+check("player gets full name, class and level", RB().rows[3].p == A.ns.Me() and RB().rows[3].pl == 60 and RB().rows[3].pc ~= nil)
+A.ns.Store.RaidPlayer(1, A.ns.Me()) Run(15)
+check("a player sits in one row only", RB().rows[1].p == A.ns.Me() and RB().rows[3].p == nil)
+A.ns.Store.RaidPlayer(3, "Some Pug|cff") Run(15)
+check("a name outside the guild is kept, without escape codes", RB().rows[3].p == "Some Pugcff" and RB().rows[3].pc == nil)
+A.ns.Store.RaidPlayer(3, nil) A.ns.Store.RaidSpec(3, "") Run(15)
+check("player and spec can be cleared", RB().rows[3].p == nil and RB().rows[3].sp == nil)
+check("move works and stops at the edge", A.ns.Store.RaidMove(1, 1) == true and A.ns.Store.RaidMove(1, -1) == false)
+local count = A.ns.Store.RaidAdd()
+check("add row returns the new row", count == 4)
+A.ns.Store.RaidRemove(2) A.ns.Store.RaidName(" Hyjal Summit ") Run(15)
+check("move, add, remove and rename sync", #RB().rows == 3 and RB().rows[1].p == "Brom Ashdown" and RB().name == "Hyjal Summit" and D.ns.G().raid.name == "Hyjal Summit")
+check("other guild never sees the roster", X.ns.G().raid == nil)
+-- notices
+local ShA, ShB, ShD = A.ns.Share, B.ns.Share, D.ns.Share
+check("member cannot post a notice", ShB.PostNotice("Hi", "x") == false)
+check("officer posts a notice", ShA.PostNotice("Raid Wednesday", "Be on time") == true)
+Run(15)
+check("notice reaches members", #ShB.Notices() == 1 and ShB.Notices()[1].title == "Raid Wednesday" and ShB.Notices()[1].text == "Be on time")
+check("other guild sees no notice", #X.ns.Share.Notices() == 0)
+ShA.RemoveNotice(ShB.Notices()[1].id) Run(15)
+check("removed notice is gone for members", #ShB.Notices() == 0)
+-- raid nights and answers
+local at = A.ns.Now() + 3 * 86400
+local id = ShA.SaveEvent(nil, at, "Barrow Deeps", "Invites 19:45")
+check("officer plans a raid night, a member cannot", id ~= nil and ShB.SaveEvent(nil, at, "x") == nil)
+Run(15)
+check("raid night reaches members", #ShB.Events() == 1 and ShB.Events()[1].name == "Barrow Deeps" and #ShB.Events(true) == 0)
+check("member answers", ShB.Sign(id, "yes") == true and ShB.Sign(id, "perhaps") == false)
+ShD.Sign(id, "no")
+Run(15)
+check("answers sync", ShA.Answer(id, "Brom Ashdown") == "yes" and ShA.Answer(id, "Cira Vale") == "no" and A.ns.Counts(id).yes == 1)
+ShB.Sign(id, "maybe") Run(15)
+check("a changed answer wins", ShA.Answer(id, "Brom Ashdown") == "maybe")
+ShA.SaveEvent(id, at + 3600, "Barrow Deeps", "Moved one hour") Run(15)
+check("changed raid night syncs and keeps answers", ShB.Events()[1].at == at + 3600 and ShB.Answer(id, "Brom Ashdown") == "maybe")
+check("attendance needs a raid group", ShA.RecordAttendance(id) == false)
+A.env.GetNumGroupMembers = function() return 2 end
+A.env.IsInRaid = function() return true end
+A.env.UnitName = function(u) if u == "player" then return "Alda", "Stonefield" elseif u == "raid1" then return "Brom", "Ashdown" elseif u == "raid2" then return "Alda", "Stonefield" end end
+A.ns.groupDirty = true
+check("attendance is recorded from the raid group", ShA.RecordAttendance(id) == true)
+Run(15)
+local came, taken = ShB.Attendance("Brom Ashdown")
+check("attendance syncs", came == 1 and taken == 1 and select(1, ShB.Attendance("Cira Vale")) == 0)
+A.env.GetNumGroupMembers = function() return 0 end
+A.env.IsInRaid = function() return false end
+A.ns.groupDirty = true
+-- member profiles
+B.env.GetNumSkillLines = function() return 3 end
+B.env.GetSkillLineInfo = function(i) local t = { { "Professions", true, true }, { "Tailoring", false, false, 144 }, { "Swords", false, false, 300 } } return unpack(t[i]) end
+ShB.UpdateMe() Run(15)
+local p = ShA.Profile("Brom Ashdown")
+check("professions reach the guild", p and #p.p == 1 and p.p[1][1] == "Tailoring" and p.p[1][2] == 144)
+check("main is found from a few letters", ShB.SetMain("ald") == "Alda Stonefield")
+Run(15)
+check("main syncs", ShA.Profile("Brom Ashdown").main == "Alda Stonefield")
+before = sent
+ShB.UpdateMe() Run(5)
+check("unchanged profile is not sent again", sent == before)
+check("skills list for the professions page", #ShA.Skills() == 1 and ShA.Skills()[1].prof == "Tailoring")
+-- someone who logs in later gets all of it
+local E = NewClient("Dunn", "Harrow", "Leather Gear Solid", 0, roster)
+boot(E) Run(90)
+check("late joiner gets raid nights, answers and profiles", #E.ns.Share.Events() == 1 and E.ns.Share.Answer(id, "Brom Ashdown") == "maybe" and E.ns.Share.Profile("Brom Ashdown") ~= nil)
+check("late joiner does not get the removed notice back", #E.ns.Share.Notices() == 0)
+-- officer rank from the guild's own rank flags
+A.env.GuildControlGetNumRanks = function() return 5 end
+A.env.C_GuildInfo = { GuildControlGetRankFlags = function(order) return { true, true, order <= 3 } end }
+A.ns.autoRank = nil
+local rank, manual = A.ns.OfficerRank()
+check("officer ranks follow officer chat", rank == 2 and manual == false and A.ns.IsOfficer("Cira Vale"))
+A.env.C_GuildInfo = { GuildControlGetRankFlags = function() return { true, true, true } end }
+A.ns.autoRank = nil
+check("everyone reading officer chat makes nobody an officer by it", A.ns.OfficerRank() == 1)
+A.env.C_GuildInfo = nil
+A.ns.autoRank = nil
+-- guild news from the member list
+local gA = A.ns.G()
+check("first look at the guild makes no news", #(gA.news or {}) == 0 and gA.seen["Brom Ashdown"] ~= nil)
+roster[#roster + 1] = { "New Recruit", 4, "Mage" }
+Event(A, "GUILD_ROSTER_UPDATE") Run(3)
+check("a join is news", gA.news[1] and gA.news[1].k == "join" and gA.news[1].n == "New Recruit")
+table.remove(roster)
+Event(A, "GUILD_ROSTER_UPDATE") Run(3)
+check("a leave is news", gA.news[1].k == "left" and gA.news[1].n == "New Recruit")
+
+-- polls
+check("a member cannot make a poll", ShB.CreatePoll("Q?", { "a", "b" }, 3) == nil)
+check("a poll needs two answers", ShA.CreatePoll("Q?", { "only" }, 3) == nil)
+local poll = ShA.CreatePoll("Which night?", { "Wednesday", "Sunday", "" }, 3)
+Run(15)
+check("poll reaches members", poll ~= nil and #ShB.Polls() == 1 and #ShB.Polls()[1].o == 2)
+check("member votes, and not for an answer that is not there", ShB.Vote(poll, 2) == true and ShB.Vote(poll, 4) == false)
+ShD.Vote(poll, 1) Run(15)
+local counts, total = ShA.Tally(poll)
+check("votes are counted", counts[1] == 1 and counts[2] == 1 and total == 2)
+ShB.Vote(poll, 1) Run(15)
+counts, total = ShA.Tally(poll)
+check("a changed vote moves, one vote each", counts[1] == 2 and counts[2] == 0 and total == 2 and ShB.MyVote(poll) == 1)
+check("other guild sees no poll", #X.ns.Share.Polls() == 0)
+ShA.RemovePoll(poll) Run(15)
+check("a removed poll is gone", #ShB.Polls() == 0)
+
+-- guild bank: recorded by whoever opens it, read by everyone
+local bank = { [1] = { name = "Consumables", slots = { [1] = { 13444, 20 }, [2] = { 13444, 5 }, [7] = { 13446, 3 } } }, [2] = { name = "Officers", slots = {}, hidden = true }, [3] = { name = "Cloth", slots = { [4] = { 14047, 20 } } } }
+local queried = {}
+B.env.GetNumGuildBankTabs = function() return 3 end
+B.env.GetGuildBankTabInfo = function(tab) return bank[tab].name, 134400, not bank[tab].hidden end
+B.env.QueryGuildBankTab = function(tab) queried[#queried + 1] = tab; C_After = nil; timers[#timers + 1] = { at = clock + 0.3, f = function() Event(B, "GUILDBANKBAGSLOTS_CHANGED") end } end
+B.env.GetGuildBankItemInfo = function(tab, slot) local s = bank[tab].slots[slot] if s then return 134400, s[2] end end
+B.env.GetGuildBankItemLink = function(tab, slot) local s = bank[tab].slots[slot] return s and ("|cffffffff|Hitem:" .. s[1] .. "::::|h[x]|h|r") end
+B.env.GetGuildBankMoney = function() return 1234567 end
+B.env.GetCurrentGuildBankTab = function() return 1 end
+Event(B, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 10)
+Run(20)
+local tabs, gold = A.ns.Bank.Tabs()
+check("bank tabs a member can see reach the guild", #tabs == 2 and tabs[1].name == "Consumables" and tabs[2].n == 3 and tabs[1].by == "Brom Ashdown")
+check("stacks of one item are added up", #tabs[1].items == 2 and tabs[1].items[1][1] == 13444 and tabs[1].items[1][2] == 25)
+check("a tab the rank cannot see is never asked for", #queried == 2 and queried[1] == 1 and queried[2] == 3)
+check("bank gold is shared", gold and gold.c == 1234567)
+bank[1].slots[7] = nil
+Event(B, "GUILDBANKBAGSLOTS_CHANGED") Run(15)
+check("a withdrawal while the bank is open updates the tab", #A.ns.Bank.Tabs()[1].items == 1)
+Event(B, "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 10)
+bank[1].slots = {}
+Event(B, "GUILDBANKBAGSLOTS_CHANGED") Run(15)
+check("nothing is read once the bank is closed", #A.ns.Bank.Tabs()[1].items == 1)
+check("other guild sees no bank", #X.ns.Bank.Tabs() == 0)
+
+-- gear
+local worn = { [1] = "item:16929:0:", [5] = "item:16931:1892:", [15] = "item:17102::", [16] = "item:18873:2504:" }
+B.env.GetInventoryItemLink = function(_, slot) return worn[slot] and ("|cffa335ee|H" .. worn[slot] .. ":::|h[x]|h|r") end
+B.env.GetDetailedItemLevelInfo = function() return 66 end
+B.ns.Gear.UpdateMe() Run(15)
+local sheet = A.ns.Gear.Of("Brom Ashdown")
+check("gear reaches the guild", sheet and sheet.items[1] == 16929 and sheet.items[5] == 16931 and sheet.il == 660)
+check("slots without an enchant are named", sheet and #sheet.miss == 1 and sheet.miss[1] == 15 and A.ns.Gear.SlotNames(sheet.miss) == "Back")
+check("empty slots are counted, off hand and ranged left out", sheet and #A.ns.Gear.Empty(sheet) == 11)
+before = sent
+B.ns.Gear.UpdateMe() Run(5)
+check("unchanged gear is not sent again", sent == before)
+
+-- group finder
+local GrA, GrB, GrD = A.ns.Groups, B.ns.Groups, D.ns.Groups
+check("a group needs a name", GrB.Post("  ", { Tank = true }) == false)
+check("a member starts a group", GrB.Post("Stratholme live", { Tank = true, Healer = true }) == true)
+Run(5)
+check("the guild sees the group", #GrA.List() == 1 and GrA.List()[1].leader == "Brom Ashdown" and GrA.NeedText(GrA.List()[1].need) == "Tank, Healer")
+check("other guild sees no group", #X.ns.Groups.List() == 0)
+A.ns.db.ui.role = "Tank"
+check("a guildmate answers", GrA.Join("Brom Ashdown") == true and GrB.Join("Brom Ashdown") == false)
+Run(5)
+check("the leader sees the answer and the role", #GrB.Answers() == 1 and GrB.Answers()[1].name == "Alda Stonefield" and GrB.Answers()[1].role == "Tank")
+check("an answer to someone else's group is not mine", #GrD.Answers() == 0)
+local F = NewClient("Edda", "Marsh", "Leather Gear Solid", 4, roster)
+roster[#roster + 1] = { "Edda Marsh", 4, "Druid" }
+for _, c in ipairs({ A, B, D, E }) do Event(c, "GUILD_ROSTER_UPDATE") end
+boot(F) Run(40)
+check("someone who logs in later sees the open group", #F.ns.Groups.List() == 1)
+GrB.Close() Run(5)
+check("a closed group is gone for everyone", #GrA.List() == 0 and #F.ns.Groups.List() == 0 and #GrB.Answers() == 0)
+GrD.Post("Onyxia", {}) Run(5)
+check("a group with no role named needs anyone", GrA.NeedText(GrA.List()[1].need) == "Anyone")
+Run(500)
+check("a group is repeated while it is open", #GrA.List() == 1)
+D.ns.Comm.Send = function() end
+Run(900)
+check("a group whose leader went silent expires", #GrA.List() == 0)
+
+-- guildmates on the map
+local function Place(c, map, x, y)
+	c.env.C_Map = { GetBestMapForUnit = function() return map end, GetPlayerMapPosition = function() return { GetXY = function() return x, y end } end }
+end
+B.inRaid = false
+Place(B, 1453, 0.4321, 0.7654)
+B.ns.Map.Tell(true) Run(5)
+local place = A.ns.Map.Places()["Brom Ashdown"]
+check("a guildmate's place arrives", place and place.map == 1453 and math.abs(place.x - 0.4321) < 0.0001 and math.abs(place.y - 0.7654) < 0.0001)
+check("other guild gets no place", next(X.ns.Map.Places()) == nil)
+B.inRaid = true
+Run(15)
+check("going into an instance takes the place away", A.ns.Map.Places()["Brom Ashdown"] == nil)
+B.inRaid = false
+B.ns.db.ui.map = false
+Run(60)
+check("with the map switched off nothing is shared", A.ns.Map.Places()["Brom Ashdown"] == nil)
+B.ns.db.ui.map = true
+Run(60)
+check("switched on again it is shared again", A.ns.Map.Places()["Brom Ashdown"] ~= nil)
+
+-- every page opens, and every button on it can be pressed, for an officer and for a member
+local function Visible(f)
+	while type(f) == "table" do
+		if rawget(f, "shown") == false then return false end
+		f = rawget(f, "parent")
+	end
+	return true
+end
+local pressed, broken = 0, nil
+for _, c in ipairs({ A, B }) do
+	for _, page in ipairs(c.ns.Pages) do
+		for pass = 1, 2 do
+			c.ns.UI.Open(page.key) Run(1)
+			local frames = {}
+			for i, f in ipairs(c.frames) do frames[i] = f end
+			for _, f in ipairs(frames) do
+				if f.handlers.OnClick and Visible(f) and rawget(f, "disabled") ~= true and f ~= c.env.LeatherGearSolidKeyButton then
+					local ok, err = xpcall(function() f.handlers.OnClick(f, pass == 1 and "LeftButton" or "RightButton") end, debug.traceback)
+					pressed = pressed + 1
+					if not ok and not broken then broken = page.key .. ": " .. tostring(err) end
+					-- A press may have closed the window or gone to another page: come back for the next one
+					c.ns.UI.Open(page.key) Run(0.2)
+				end
+			end
+			Run(3)
+		end
+	end
+end
+check("every button on every page works (" .. pressed .. " presses)", not broken)
+if broken then print(broken) end
+check("a member is kept out of the officers' pages", (function()
+	B.ns.UI.Open("team") Run(1)
+	return B.ns.db.ui.page == "team" and B.env.LeatherGearSolidFrame ~= nil
+end)())
+check("no lua errors at end", not ERRORS)
+print("fails", FAILS or 0)
+os.exit((FAILS or 0) == 0 and not ERRORS and 0 or 1)

@@ -1,0 +1,165 @@
+local _, ns = ...
+
+local Comm = {}
+ns.Comm = Comm
+
+local MAX_DEPTH, MAX_SIZE, PART = 10, 60000, 250
+local WHOLE, FIRST, MIDDLE, LAST = "W", "F", "M", "L"
+
+-- Plain data only: strings carry their length, so nothing needs escaping and decoding never runs code
+local function encode(v, out, depth)
+	local t = type(v)
+	if t == "string" then
+		v = v:gsub("%z", "")
+		out[#out + 1] = "s" .. #v .. ":" .. v
+	elseif t == "number" then
+		out[#out + 1] = (v == math.floor(v)) and ("n%.0f;"):format(v) or ("n%.4f;"):format(v)
+	elseif t == "boolean" then
+		out[#out + 1] = v and "T" or "F"
+	elseif t == "table" then
+		out[#out + 1] = "{"
+		if depth < MAX_DEPTH then
+			for k, x in pairs(v) do
+				local kt, xt = type(k), type(x)
+				if (kt == "string" or kt == "number") and (xt == "string" or xt == "number" or xt == "boolean" or xt == "table") then
+					encode(k, out, depth + 1)
+					encode(x, out, depth + 1)
+				end
+			end
+		end
+		out[#out + 1] = "}"
+	end
+end
+
+local function decode(s, pos, depth)
+	local tag = s:sub(pos, pos)
+	if tag == "s" then
+		local len, start = s:match("^(%d+):()", pos + 1)
+		len = tonumber(len)
+		if not len or start + len - 1 > #s then error("string") end
+		return s:sub(start, start + len - 1), start + len
+	elseif tag == "n" then
+		local num, after = s:match("^(%-?[%d%.]+);()", pos + 1)
+		num = tonumber(num)
+		if not num then error("number") end
+		return num, after
+	elseif tag == "T" then
+		return true, pos + 1
+	elseif tag == "F" then
+		return false, pos + 1
+	elseif tag == "{" and depth < MAX_DEPTH then
+		local t = {}
+		pos = pos + 1
+		while s:sub(pos, pos) ~= "}" do
+			if pos > #s then error("table") end
+			local k, v
+			k, pos = decode(s, pos, depth + 1)
+			v, pos = decode(s, pos, depth + 1)
+			if type(k) ~= "string" and type(k) ~= "number" then error("key") end
+			t[k] = v
+		end
+		return t, pos + 1
+	end
+	error("tag")
+end
+
+function Comm.Encode(value)
+	local out = {}
+	encode(value, out, 0)
+	return table.concat(out)
+end
+
+function Comm.Decode(text)
+	local ok, value = pcall(decode, text, 1, 0)
+	return ok and value or nil
+end
+
+function Comm.Split(data)
+	if #data <= PART then return { WHOLE .. data } end
+	local parts = {}
+	for pos = 1, #data, PART do
+		local last = pos + PART > #data
+		parts[#parts + 1] = ((pos == 1) and FIRST or last and LAST or MIDDLE) .. data:sub(pos, pos + PART - 1)
+	end
+	return parts
+end
+
+-- The server allows a burst of ten messages per prefix and then one a second; more than that is dropped silently
+local BURST, RETRY = 10, { [3] = true, [8] = true, [9] = true, [11] = true }
+local queue, tokens, lastFill, ticker, failures, holdUntil = {}, BURST, 0, nil, 0, 0
+
+local function Pump()
+	local lockdown = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+	local now = GetTime()
+	if now < holdUntil or (lockdown and lockdown()) then return end
+	tokens = math.min(BURST, tokens + (now - lastFill))
+	lastFill = now
+	while queue[1] and tokens >= 1 do
+		local ok, result = pcall(C_ChatInfo.SendAddonMessage, ns.PREFIX, queue[1], "GUILD")
+		if not ok or RETRY[result] then
+			-- Held back by the game (throttle, boss fight, inside an instance): keep it and wait longer each time.
+			-- The record is saved either way, so the next hello carries it if we log out first.
+			failures = math.min(failures + 1, 30)
+			holdUntil = now + failures
+			tokens = 0
+			return
+		end
+		failures = 0
+		table.remove(queue, 1)
+		tokens = tokens - 1
+	end
+	if not queue[1] and ticker then
+		ticker:Cancel()
+		ticker = nil
+	end
+end
+
+function Comm.Send(message)
+	if not IsInGuild() or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
+	message.p = ns.PROTOCOL
+	if #queue > 400 then return end
+	for _, part in ipairs(Comm.Split(Comm.Encode(message))) do
+		queue[#queue + 1] = part
+	end
+	if not ticker then ticker = C_Timer.NewTicker(0.5, Pump) end
+	Pump()
+end
+
+function Comm.Waiting()
+	return #queue
+end
+
+local partial = {}
+
+local function Receive(prefix, text, channel, sender)
+	if prefix ~= ns.PREFIX or channel ~= "GUILD" or ns.IsSecret(text) or ns.IsSecret(sender) then return end
+	local name = ns.Short(sender)
+	if name == ns.Me() then return end
+	local control, body = text:sub(1, 1), text:sub(2)
+	local whole
+	if control == WHOLE then
+		whole = body
+	elseif control == FIRST then
+		partial[name] = { body, size = #body }
+	elseif partial[name] then
+		local p = partial[name]
+		p[#p + 1] = body
+		p.size = p.size + #body
+		if p.size > MAX_SIZE then
+			partial[name] = nil
+		elseif control == LAST then
+			whole = table.concat(p)
+			partial[name] = nil
+		end
+	end
+	if not whole then return end
+	local message = Comm.Decode(whole)
+	if type(message) == "table" and message.p == ns.PROTOCOL and type(message.k) == "string" then
+		ns.Fire("MESSAGE", message, name)
+	end
+end
+
+ns.On("CHAT_MSG_ADDON", Receive)
+ns.Listen("READY", function()
+	if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(ns.PREFIX) end
+end)
