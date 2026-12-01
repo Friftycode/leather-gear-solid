@@ -24,7 +24,7 @@ Officers can lock the wishlists before a raid, change a member's wishlist, hand 
 - Groups: say what you are forming and which roles are missing; guildmates answer with one click.
 - Polls: the officers ask, every member has one vote.
 
-**Raids**
+**Raids**, under the headings Raid and Loot
 - Raid team: who has which place, and how well each role is covered.
 - Raid nights: answer Coming, Maybe or Can't, and see who else is coming.
 - Gear check: item level, empty slots and missing enchants for each raider.

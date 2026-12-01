@@ -107,7 +107,7 @@ local function WishPage(officers)
 	end
 
 	return {
-		key = officers and "wishes" or "wish", group = officers and "Officers" or "Raids",
+		key = officers and "wishes" or "wish", group = officers and "Officers" or "Raids", section = not officers and "Loot" or nil,
 		nav = officers and "Wishlists" or nil, title = officers and "Member wishlists" or "My wishlist", refresh = Refresh,
 		build = function(page)
 			local bar = officers and 34 or 0
@@ -299,7 +299,7 @@ local function Board(mode)
 	end
 
 	return {
-		key = mode, group = "Raids", refresh = Refresh,
+		key = mode, group = "Raids", section = "Loot", refresh = Refresh,
 		title = raid and "Raid drops" or "Guild wishlists",
 		build = function(page)
 			local left = CreateFrame("Frame", nil, page)
@@ -425,7 +425,7 @@ do
 		list:SetData(rows)
 	end
 	ns.Pages[#ns.Pages + 1] = {
-		key = "history", group = "Raids", nav = "Loot history", title = "Loot history", refresh = Refresh,
+		key = "history", group = "Raids", section = "Loot", nav = "History", title = "Loot history", refresh = Refresh,
 		build = function(page)
 			list = UI.Table(page, W, H, {
 				{ key = "when", title = "When", w = 90, color = C.sec },

@@ -93,7 +93,7 @@ do
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "roster", group = "Raids", title = "Raid team",
+		key = "roster", group = "Raids", section = "Raid", title = "Raid team",
 		build = Build, refresh = Refresh,
 	}
 end
@@ -250,7 +250,7 @@ do
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "nights", group = "Raids", title = "Raid nights",
+		key = "nights", group = "Raids", section = "Raid", title = "Raid nights",
 		build = Build, refresh = Refresh,
 	}
 end
@@ -391,7 +391,7 @@ do
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "gear", group = "Raids", title = "Gear check",
+		key = "gear", group = "Raids", section = "Raid", title = "Gear check",
 		build = Build, refresh = Refresh,
 	}
 end

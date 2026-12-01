@@ -442,10 +442,27 @@ check("a name tab opens its own pages, the loot pages among the raid ones", Grou
 rawget(window, "strip"):SetTab(5) Run(1)
 check("the last name tab is the settings", A.ns.db.ui.page == "settings" and Listed() == 0)
 A.ns.UI.Open("members") Run(1)
-rawget(window, "head"):Click() Run(1)
+local function Heads()
+	local shown = {}
+	for _, head in ipairs(rawget(window, "heads")) do
+		if rawget(head, "shown") then shown[#shown + 1] = head end
+	end
+	return shown
+end
+check("a tab with one part has one heading", #Heads() == 1)
+Heads()[1]:Click() Run(1)
 check("the heading of the list folds it", Listed() == 0)
-rawget(window, "head"):Click() Run(1)
+Heads()[1]:Click() Run(1)
 check("and opens it again", Listed() == 5)
+A.ns.UI.Open("roster") Run(1)
+check("the raid tab lists its pages under two headings, Raid and Loot", #Heads() == 2 and Listed() == 7)
+Heads()[2]:Click() Run(1)
+check("a heading folds its own part and leaves the other", Listed() == 3)
+A.ns.UI.Open("settings") Run(1)
+check("the settings keep a heading and no list", #Heads() == 1 and Listed() == 0)
+A.ns.UI.Open("roster") Run(1)
+Heads()[2]:Click() Run(1)
+check("and the part opens again", Listed() == 7)
 local outside, placed = {}, 0
 for _, c in ipairs({ A, B }) do
 	local W, H = c.ns.UI.CONTENT_W, c.ns.UI.CONTENT_H

@@ -704,12 +704,32 @@ local function Refresh()
 		end
 	end
 
-	-- The list on the left: the picked tab as its heading, its pages under it
-	frame.head:SetHeaderText(group)
-	frame.head:Fold(frame.folded)
-	local y = -35
+	-- The list on the left, as the profession window lists its recipes: a heading over each part of the
+	-- picked tab and its pages under it. A tab with one part has the tab's own name as the heading.
+	local y, heads, part = -6, 0, nil
+	local function Head(name)
+		heads = heads + 1
+		local head = frame.heads[heads] or frame.NewHead(heads)
+		head.part = group .. "\031" .. name
+		head:ClearAllPoints()
+		head:SetPoint("TOPLEFT", 4, y)
+		head:SetPoint("TOPRIGHT", -4, y)
+		head:SetHeaderText(name)
+		head:Fold(frame.folded[head.part])
+		head:Show()
+		y = y - 29
+		return head.part
+	end
 	for _, sub in ipairs(frame.subs) do
-		local shown = sub.page.group ~= nil and sub.page.group == page.group and not frame.folded
+		local mine = sub.page.group ~= nil and sub.page.group == page.group
+		if mine and (sub.page.section or group) ~= part then
+			part = sub.page.section or group
+			if heads > 0 then y = y - 6 end
+			sub.part = Head(part)
+		elseif mine then
+			sub.part = frame.heads[heads].part
+		end
+		local shown = mine and not frame.folded[sub.part]
 		sub:SetShown(shown)
 		if shown then
 			local on = sub.page == page
@@ -722,6 +742,8 @@ local function Refresh()
 			sub.text:SetTextColor(c[1], c[2], c[3])
 		end
 	end
+	if heads == 0 then Head(group) end
+	for i = heads + 1, #frame.heads do frame.heads[i]:Hide() end
 
 	for i, holder in ipairs(frame.pages) do
 		local on = i == current
@@ -924,13 +946,17 @@ local function Build()
 	local back = nav:CreateTexture(nil, "BACKGROUND")
 	back:SetAllPoints()
 	if not UI.Atlas(back, "Professions-background-summarylist") then back:SetColorTexture(0, 0, 0, 0.3) end
-	frame.folded = false
-	frame.head = ListHead(nav, function()
-		frame.folded = not frame.folded
-		UI.Refresh()
-	end)
-	frame.head:SetPoint("TOPLEFT", 4, -6)
-	frame.head:SetPoint("TOPRIGHT", -4, -6)
+	-- Which parts of the list are folded, and the headings, made as they are needed
+	frame.folded, frame.heads = {}, {}
+	function frame.NewHead(i)
+		local head
+		head = ListHead(nav, function()
+			frame.folded[head.part] = not frame.folded[head.part]
+			UI.Refresh()
+		end)
+		frame.heads[i] = head
+		return head
+	end
 
 	-- Right: the page, in the inset
 	local inset = CreateFrame("Frame", nil, frame)
