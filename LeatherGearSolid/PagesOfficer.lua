@@ -15,16 +15,18 @@ local function Field(parent, text, x, y)
 end
 
 -- Raid team setup -------------------------------------------------------------
--- Three columns, read left to right: the places in the team, the place you picked, and the guild's members
--- to put in it. Nothing is typed to place a player: you click the place, then the member.
+-- Read left to right: the places in the team, then the place you picked with the guild's members to put
+-- in it. Nothing is typed to place a player: you click the place, then the member.
 
 do
-	local slots, members, card, nameEdit, count, search, hint, importButton
+	local slots, members, card, nameEdit, count, search, importButton
 	local roleButtons, classChips = {}, {}
 	local picked, loaded, armed
 	local toggles = { fits = true, cap = true, free = true }
-	local SLOT_W, CARD_W = 286, 236
-	local PICK_W = W - SLOT_W - CARD_W - PAD * 2
+	-- The places on the left. On the right the picked place, read top to bottom: what it is for, who plays
+	-- it, and the guild's members to put in it.
+	local SLOT_W = 300
+	local RIGHT_W = W - SLOT_W - PAD
 
 	local function Row()
 		local g = ns.G()
@@ -48,7 +50,7 @@ do
 		if picked and picked > #rows then picked = #rows > 0 and #rows or nil end
 		if not picked and #rows > 0 then picked = 1 end
 		slots:SetData(rows)
-		count:SetText(signed .. " of " .. #rows .. " places filled")
+		count:SetText(signed .. " of " .. #rows .. " filled")
 		importButton:SetShown(Store.HasRecruiter())
 
 		local row = Row()
@@ -93,7 +95,6 @@ do
 		end)
 		members:SetData(list)
 		for key2, chip in pairs(toggles.chips) do UI.Lit(chip, toggles[key2]) end
-		hint:SetText(row and ("Click a member to put them in place " .. picked .. ".") or "Pick a place on the left first.")
 	end
 
 	local function Build(page)
@@ -112,7 +113,7 @@ do
 		end)
 		nameEdit:HookScript("OnEditFocusLost", SaveName)
 		count = UI.Text(page, "small", C.muted)
-		count:SetPoint("TOPLEFT", PAD + 178, -14)
+		count:SetPoint("TOPRIGHT", page, "TOPLEFT", SLOT_W - PAD, -14)
 		slots = UI.Table(page, SLOT_W, H - 38 - 34, {
 			{ key = "n", title = "#", w = 16, align = "RIGHT", color = C.muted },
 			{ key = "role", title = "Role", w = 46 },
@@ -161,42 +162,55 @@ do
 		edge:SetPoint("TOPLEFT", SLOT_W, 0)
 		edge:SetPoint("BOTTOMLEFT", SLOT_W, 0)
 
-		-- Middle: the picked place
-		card = UI.Card(page, nil, CARD_W, H - 16)
-		card:SetPoint("TOPLEFT", SLOT_W + PAD, -8)
+		-- Right: the picked place
+		local x0 = SLOT_W + PAD
+		card = CreateFrame("Frame", nil, page)
+		card:SetPoint("TOPLEFT", x0, 0)
+		card:SetSize(RIGHT_W, H)
 		card.title = UI.Text(card, "title", C.accent)
-		card.title:SetPoint("TOPLEFT", 14, -10)
-		card.empty = UI.Note(card, "Pick a place on the left to change it, or add a new one.")
-		card.empty:SetPoint("TOPLEFT", 14, -40)
-		card.empty:SetWidth(CARD_W - 28)
+		card.title:SetPoint("TOPLEFT", 0, -10)
+		card.empty = UI.Note(card, "No place picked.")
+		card.empty:SetPoint("TOPLEFT", 0, -46)
 		local body = CreateFrame("Frame", nil, card)
 		body:SetAllPoints()
 		card.body = body
-		local inner = CARD_W - 28
 
-		Field(body, "Role", 14, -34)
-		local bw = math.floor((inner - 12) / 3)
+		-- The place itself: its order in the list, or out of the team
+		local delete = UI.Button(body, "Remove", 74, 22, "ghost")
+		delete:SetPoint("TOPRIGHT", 0, -8)
+		delete.text:SetTextColor(C.bad[1], C.bad[2], C.bad[3])
+		delete:SetScript("OnClick", function()
+			Store.RaidRemove(picked)
+			loaded = nil
+		end)
+		UI.Tip(delete, "Remove this place", "Takes the place out of the team.")
+		card.down = UI.Button(body, "Move down", 92, 22)
+		card.down:SetPoint("RIGHT", delete, "LEFT", -6, 0)
+		card.down:SetScript("OnClick", function()
+			if Store.RaidMove(picked, 1) then picked, loaded = picked + 1, nil end
+		end)
+		card.up = UI.Button(body, "Move up", 78, 22)
+		card.up:SetPoint("RIGHT", card.down, "LEFT", -6, 0)
+		card.up:SetScript("OnClick", function()
+			if Store.RaidMove(picked, -1) then picked, loaded = picked - 1, nil end
+		end)
+		local rule = UI.Line(body)
+		rule:SetHeight(1)
+		rule:SetPoint("TOPLEFT", 0, -36)
+		rule:SetPoint("TOPRIGHT", 0, -36)
+
+		-- What the place is for
+		Field(body, "Role", 0, -46)
 		for i, role in ipairs(ROLES) do
-			local b = UI.Button(body, role, bw, 22, "chip")
-			b:SetPoint("TOPLEFT", 14 + (i - 1) * (bw + 6), -48)
+			local b = UI.Button(body, role, 70, 22, "chip")
+			b:SetPoint("TOPLEFT", (i - 1) * 76, -62)
 			b.role = role
 			b:SetScript("OnClick", function() Store.RaidRole(picked, role) end)
 			roleButtons[i] = b
 		end
-
-		Field(body, "Classes wanted in this place", 14, -78)
-		for i, class in ipairs(CLASSES) do
-			local col, line = (i - 1) % 3, math.floor((i - 1) / 3)
-			local b = UI.Button(body, class, bw, 22, "chip")
-			b:SetPoint("TOPLEFT", 14 + col * (bw + 6), -92 - line * 25)
-			b.class = class
-			b:SetScript("OnClick", function() Store.RaidClass(picked, class) end)
-			classChips[i] = b
-		end
-
-		Field(body, "Spec", 14, -176)
-		card.spec = UI.Edit(body, inner - 44, 22, "Holy, Ret, Feral ...")
-		card.spec:SetPoint("TOPLEFT", 58, -171)
+		Field(body, "Spec", 250, -46)
+		card.spec = UI.Edit(body, RIGHT_W - 258, 22, "Holy, Ret, Feral ...")
+		card.spec:SetPoint("TOPLEFT", 254, -62)
 		card.spec:SetMaxLetters(16)
 		local function SaveSpec()
 			local row = Row()
@@ -207,67 +221,57 @@ do
 			SaveSpec()
 		end)
 		card.spec:HookScript("OnEditFocusLost", SaveSpec)
+		Field(body, "Classes wanted", 0, -96)
+		local cw = math.floor((RIGHT_W - 4 * 6) / 5)
+		for i, class in ipairs(CLASSES) do
+			local col, line = (i - 1) % 5, math.floor((i - 1) / 5)
+			local b = UI.Button(body, class, cw, 22, "chip")
+			b:SetPoint("TOPLEFT", col * (cw + 6), -112 - line * 26)
+			b.class = class
+			b:SetScript("OnClick", function() Store.RaidClass(picked, class) end)
+			classChips[i] = b
+		end
 
-		Field(body, "Player", 14, -206)
+		-- Who plays it
+		Field(body, "Player", 0, -172)
 		card.player = UI.Text(body, "bold")
-		card.player:SetPoint("TOPLEFT", 58, -205)
-		card.player:SetWidth(inner - 44)
+		card.player:SetPoint("TOPLEFT", 0, -190)
+		card.player:SetWidth(240)
 		card.player:SetWordWrap(false)
-		card.remove = UI.Button(body, "Take the player out", inner, 22)
-		card.remove:SetPoint("TOPLEFT", 14, -226)
+		card.remove = UI.Button(body, "Take out", 80, 22)
+		card.remove:SetPoint("TOPLEFT", 250, -185)
 		card.remove:SetScript("OnClick", function() Store.RaidPlayer(picked, nil) end)
 
-		-- The place itself: its order in the list, or out of the team
-		local w = math.floor((inner - 12) / 3)
-		card.up = UI.Button(body, "Move up", w, 22)
-		card.up:SetPoint("BOTTOMLEFT", 14, 10)
-		card.up:SetScript("OnClick", function()
-			if Store.RaidMove(picked, -1) then picked, loaded = picked - 1, nil end
-		end)
-		card.down = UI.Button(body, "Move down", w, 22)
-		card.down:SetPoint("BOTTOMLEFT", 14 + w + 6, 10)
-		card.down:SetScript("OnClick", function()
-			if Store.RaidMove(picked, 1) then picked, loaded = picked + 1, nil end
-		end)
-		local delete = UI.Button(body, "Remove", w, 22, "ghost")
-		delete:SetPoint("BOTTOMLEFT", 14 + (w + 6) * 2, 10)
-		delete.text:SetTextColor(C.bad[1], C.bad[2], C.bad[3])
-		delete:SetScript("OnClick", function()
-			Store.RaidRemove(picked)
-			loaded = nil
-		end)
-		UI.Tip(delete, "Remove this place", "Takes the place out of the team.")
-		Field(body, "This place", 14, -(H - 16) + 50)
-
-		-- Right: the guild's members to pick from
-		local x = SLOT_W + CARD_W + PAD * 2
-		local title = UI.Text(page, "bold", C.accent)
-		title:SetPoint("TOPLEFT", x, -10)
-		title:SetText("Guild members")
-		hint = UI.Note(page, "")
-		hint:SetPoint("TOPLEFT", x, -27)
-		search = UI.Edit(page, PICK_W - PAD - 4, 22, "Search a name", "search")
-		search:SetPoint("TOPLEFT", x + 4, -43)
+		-- The guild's members to put in it
+		Field(body, "Guild members", 0, -220)
+		search = UI.Edit(body, 200, 22, "Search a name", "search")
+		search:SetPoint("TOPLEFT", 4, -236)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		toggles.chips = {}
-		local cx = x
-		for _, def in ipairs({ { "fits", "Right class", 74 }, { "cap", "Level " .. ns.LEVEL_CAP, 58 }, { "free", "Not placed", 70 } }) do
-			local chip = UI.Button(page, def[2], def[3], 22, "chip")
-			chip:SetPoint("TOPLEFT", cx, -70)
-			chip:SetScript("OnClick", function()
-				toggles[def[1]] = not toggles[def[1]]
-				UI.Refresh()
-			end)
-			toggles.chips[def[1]] = chip
-			cx = cx + def[3] + 5
+		local choices = { { "fits", "Right class", 74 }, { "cap", "Level " .. ns.LEVEL_CAP, 58 }, { "free", "Not placed", 70 } }
+		local filter = UI.Filter(body, choices, toggles, UI.Refresh, { fits = true, cap = true, free = true })
+		if filter then
+			filter:SetPoint("LEFT", search, "RIGHT", 8, 0)
+		else
+			local cx = 214
+			for _, def in ipairs(choices) do
+				local chip = UI.Button(body, def[2], def[3], 22, "chip")
+				chip:SetPoint("TOPLEFT", cx, -236)
+				chip:SetScript("OnClick", function()
+					toggles[def[1]] = not toggles[def[1]]
+					UI.Refresh()
+				end)
+				toggles.chips[def[1]] = chip
+				cx = cx + def[3] + 5
+			end
 		end
-		members = UI.Table(page, PICK_W + PAD, H - 98, {
+		members = UI.Table(body, RIGHT_W + 8, H - 264 - 2, {
 			{ key = "dot", w = 14 },
 			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player" },
 			{ key = "level", w = 22, align = "RIGHT", color = C.sec },
 		}, 20, {
-			noHeader = true, empty = "Nobody matches. Turn a filter off to see more.",
+			noHeader = true, empty = "Nobody matches.",
 			build = function(row) row.dot = UI.Dot(row, 12) end,
 			onClick = function(d, button)
 				if button == "RightButton" then return UI.Whisper(d.name) end
@@ -278,7 +282,7 @@ do
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
 			end,
 		})
-		members:SetPoint("TOPLEFT", x - PAD, -98)
+		members:SetPoint("TOPLEFT", -8, -264)
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
@@ -686,7 +690,7 @@ do
 			ns.db.ui.bankShare = ns.db.ui.bankShare == false
 			UI.Refresh()
 		end)
-		rows.bank.note:SetText("What your rank can see is recorded, so the guild can look under Workshop, Bank.")
+		rows.bank.note:SetText("What your rank can see is recorded, so the guild can look under Professions, Bank.")
 
 		local name = UI.Text(page, "bold")
 		name:SetPoint("TOPLEFT", right, Y(3))

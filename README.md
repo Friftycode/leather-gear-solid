@@ -32,7 +32,7 @@ Officers can lock the wishlists before a raid, hand out loot from the drop list 
 **Loot**
 - My wishlist, Guild wishlists, Raid drops and the loot history.
 
-**Workshop**
+**Professions**
 - Professions: who in the guild can make what.
 - Bank: the guild bank as a member last saw it, searchable anywhere.
 

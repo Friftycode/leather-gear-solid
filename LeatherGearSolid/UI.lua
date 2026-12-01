@@ -220,14 +220,16 @@ function UI.Edit(parent, width, height, placeholder, plain)
 end
 
 -- The game's Filter button, as on the profession window's list: a menu of choices that can each be ticked.
--- choices: { { key, label } }, ticked in state. nil on a client without that button, where chips do the job.
-function UI.Filter(parent, choices, state, onChange)
+-- choices: { { key, label } }, ticked in state; defaults says which are ticked from the start.
+-- nil on a client without that button, where chips do the job.
+function UI.Filter(parent, choices, state, onChange, defaults)
 	if not WowStyle1FilterDropdownMixin then return nil end
 	local ok, b = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1FilterDropdownTemplate")
 	if not ok or not b then return nil end
+	defaults = defaults or {}
 	local function Plain()
 		for _, choice in ipairs(choices) do
-			if state[choice[1]] then return false end
+			if (state[choice[1]] == true) ~= (defaults[choice[1]] == true) then return false end
 		end
 		return true
 	end
@@ -247,7 +249,7 @@ function UI.Filter(parent, choices, state, onChange)
 	if type(b.SetIsDefaultCallback) == "function" and type(b.SetDefaultCallback) == "function" then
 		pcall(b.SetIsDefaultCallback, b, Plain)
 		pcall(b.SetDefaultCallback, b, function()
-			for _, choice in ipairs(choices) do state[choice[1]] = false end
+			for _, choice in ipairs(choices) do state[choice[1]] = defaults[choice[1]] == true end
 			onChange()
 		end)
 	end
@@ -556,7 +558,7 @@ end
 -- list on the left, and the page itself in the inset on the right. Only the page you are on is drawn, so
 -- the window never shows everything at once. A page is built the first time it opens.
 
-local TABS = { "Guild", "Raids", "Loot", "Workshop", "Officers" }
+local TABS = { "Guild", "Raids", "Loot", "Professions", "Officers" }
 local SETTINGS = "Settings"
 local frame, body, current
 
@@ -788,8 +790,9 @@ local function Build()
 
 	-- The name tabs sit on a strip whose lower edge is the top of the panes
 	local strip = CreateFrame("Frame", nil, frame)
-	strip:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", left, -TOP)
-	strip:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -12, -TOP)
+	-- The game's tab art ends a few points above the tab's own lower edge
+	strip:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", left, -TOP - 5)
+	strip:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -12, -TOP - 5)
 	strip:SetHeight(32)
 	strip.names = {}
 	function strip:GetTabWidthConstraints() return 76, 160 end

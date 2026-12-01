@@ -34,9 +34,9 @@ Everything is shared only inside your own guild. A player in another guild who r
 
 **Gear check** - Item level, empty slots and missing enchants for each raider.
 
-## Workshop
+## Professions
 
-**Professions** - Who in the guild can make what.
+**Crafters** - Who in the guild can make what.
 
 **Bank** - The guild bank as a member last saw it, searchable anywhere.
 
