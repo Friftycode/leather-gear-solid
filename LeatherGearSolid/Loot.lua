@@ -5,15 +5,26 @@ local MIN_QUALITY, SAME_DROP = 4, 120
 
 ns.drops = {}
 
+-- A link names its quality itself: by number on this client ("|cnIQ4:"), by color on older ones. Nothing is
+-- assumed for an item the client cannot tell the quality of, or every such drop would count as epic.
+local HEX = { ["9d9d9d"] = 0, ffffff = 1, ["1eff00"] = 2, ["0070dd"] = 3, a335ee = 4, ff8000 = 5, e6cc80 = 6 }
 local function Quality(id, link)
+	if link then
+		local q = link:match("|cnIQ(%d+):")
+		if q then return tonumber(q) end
+		local hex = link:match("|c%x%x(%x%x%x%x%x%x)|Hitem:")
+		if hex and HEX[hex:lower()] then return HEX[hex:lower()] end
+	end
 	if C_Item and C_Item.GetItemQualityByID then
 		local ok, q = pcall(C_Item.GetItemQualityByID, id)
-		if ok and q then return q end
+		if ok and type(q) == "number" then return q end
 	end
-	local _, _, q = ns.Item(id)
-	if link and link:find("a335ee", 1, true) then return 4 end
-	if link and link:find("ff8000", 1, true) then return 5 end
-	return q
+	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	if info then
+		local ok, _, _, q = pcall(info, id)
+		if ok and type(q) == "number" then return q end
+	end
+	return nil
 end
 
 local function InRaidInstance()
@@ -51,7 +62,8 @@ ns.On("START_LOOT_ROLL", function(rollID)
 end)
 ns.On("CHAT_MSG_LOOT", function(text)
 	if ns.IsSecret(text) then return end
-	Seen(text:match("|Hitem:.-|h.-|h"))
+	-- With the color in front of it, which is where the quality is written
+	Seen(text:match("|c[^|]*|Hitem:.-|h.-|h") or text:match("|Hitem:.-|h.-|h"))
 end)
 
 -- A small notice when something from a wishlist drops ------------------------

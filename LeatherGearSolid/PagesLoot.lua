@@ -165,7 +165,9 @@ local function Board(mode)
 	local items, people, picked, head, headSub, headIcon, announce, edit
 	local raid = mode == "raid"
 
-	local WHY = { winner = "Winner", tie = "Same number: roll for it", away = "Not in the raid" }
+	-- In a raid the first in line wins the drop; on the guild's wishlists it only says who stands first
+	local WHY = raid and { winner = "Winner", tie = "Same number: roll for it", away = "Not in the raid" }
+		or { winner = "First in line", tie = "Same number", away = "Not in your group" }
 
 	local function Refresh()
 		local g = ns.G()
@@ -177,7 +179,7 @@ local function Board(mode)
 			end
 		elseif g then
 			local count = {}
-			for name, w in pairs(g.wish) do
+			for name, w in pairs(Store.Wishers()) do
 				for _, id in ipairs(w.items) do
 					if not Store.Got(name, id) then count[id] = (count[id] or 0) + 1 end
 				end

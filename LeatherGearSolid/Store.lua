@@ -4,12 +4,46 @@ local Store = {}
 ns.Store = Store
 local Comm = ns.Comm
 
-local BATCH = 25
-local heardWish, heardWishAt, heardAt = {}, {}, {}
+-- Short messages: one that has begun is sent whole, and an award made meanwhile waits for it
+local BATCH, CATALOG_BATCH = 8, 12
+local heardWish, heardWishAt = {}, {}
+
+-- What went by on the guild channel: for each record its stamp and when. An answer leaves out what a guildmate
+-- has said since the question and nothing else, so a short answer never silences a longer one.
+local heard = {}
+local function Heard(kind, id, t)
+	local h = heard[kind]
+	if not h then
+		h = {}
+		heard[kind] = h
+	end
+	local e = h[id]
+	if not e then
+		h[id] = { t = t, at = GetTime() }
+	elseif t >= e.t then
+		e.t, e.at = t, GetTime()
+	end
+end
 local gotIndex
 
 local function Touch(record)
 	record.t = math.max(ns.Now(), (record.t or 0) + 1)
+end
+
+-- A stamp from far ahead could never be replaced again
+local function Sane(t)
+	return type(t) == "number" and t == t and t >= 0 and t < ns.Now() + 900
+end
+
+-- A wishlist counts while its owner is in the guild
+local function Listed(name)
+	return not ns.rosterReady or ns.roster[name] ~= nil
+end
+
+-- Officers' records are passed on by whoever holds them. One is taken when its author is an officer now, or
+-- when an officer hands it over: that is how what a former officer did still reaches a newcomer.
+function Store.Trusted(by, sender)
+	return type(by) == "string" and (ns.IsOfficer(by) or (sender ~= nil and ns.IsOfficer(sender)))
 end
 
 local function SameList(a, b)
@@ -26,6 +60,15 @@ function Store.List(name)
 	local g = ns.G()
 	local w = g and g.wish[name]
 	return w and w.items or {}
+end
+
+-- The wishlists of those in the guild now, by name
+function Store.Wishers()
+	local g, out = ns.G(), {}
+	for name, w in pairs(g and g.wish or {}) do
+		if Listed(name) then out[name] = w end
+	end
+	return out
 end
 
 local function Mine(g)
@@ -98,7 +141,7 @@ end
 -- Awards -------------------------------------------------------------------
 
 local function BuildGot(g)
-	gotIndex = { has = {}, count = {} }
+	gotIndex = { g = g, has = {}, count = {} }
 	for _, a in pairs(g.awards) do
 		if not a.x then
 			gotIndex.has[a.to .. "\031" .. a.item] = true
@@ -110,14 +153,14 @@ end
 function Store.Got(name, item)
 	local g = ns.G()
 	if not g then return false end
-	if not gotIndex then BuildGot(g) end
+	if not gotIndex or gotIndex.g ~= g then BuildGot(g) end
 	return gotIndex.has[name .. "\031" .. item] == true
 end
 
 function Store.GotCount(name)
 	local g = ns.G()
 	if not g then return 0 end
-	if not gotIndex then BuildGot(g) end
+	if not gotIndex or gotIndex.g ~= g then BuildGot(g) end
 	return gotIndex.count[name] or 0
 end
 
@@ -138,7 +181,7 @@ function Store.Wanters(item)
 	local list = {}
 	if not g then return list end
 	local group, grouped = ns.Group()
-	for name in pairs(g.wish) do
+	for name in pairs(Store.Wishers()) do
 		local prio = Store.Prio(name, item)
 		if prio then
 			list[#list + 1] = { name = name, prio = prio, got = Store.GotCount(name), here = (not grouped) or group[name] == true }
@@ -165,7 +208,10 @@ end
 local function SendAwards(list)
 	for i = 1, #list, BATCH do
 		local batch = {}
-		for j = i, math.min(i + BATCH - 1, #list) do batch[#batch + 1] = list[j] end
+		for j = i, math.min(i + BATCH - 1, #list) do
+			batch[#batch + 1] = list[j]
+			Heard("A", list[j].id, list[j].t)
+		end
 		Comm.Send({ k = "A", r = batch })
 	end
 end
@@ -197,22 +243,42 @@ end
 
 local newCatalog = {}
 
+local function SendCatalog(list)
+	for i = 1, #list, CATALOG_BATCH do
+		local batch = {}
+		for j = i, math.min(i + CATALOG_BATCH - 1, #list) do
+			batch[#batch + 1] = list[j]
+			Heard("C", list[j].i, list[j].t)
+		end
+		Comm.Send({ k = "C", r = batch }, 3)
+	end
+end
+
 function Store.Learn(item, source)
 	local g = ns.G()
 	if not g or g.catalog[item] then return end
 	g.catalog[item] = { t = ns.Now(), s = (source or ""):sub(1, 40) }
 	newCatalog[#newCatalog + 1] = { i = item, t = g.catalog[item].t, s = g.catalog[item].s }
 	ns.Debounce("catalog", 5, function()
-		Comm.Send({ k = "C", r = newCatalog })
+		SendCatalog(newCatalog)
 		newCatalog = {}
 	end)
 	ns.Fire("CATALOG")
 end
 
-local function SendSettings(g)
+-- The lock and the officer ranks each carry their own stamp, so an officer who locks the lists without having
+-- heard of new ranks cannot undo them.
+local function SettingsMessage(g)
 	local s = g.settings
-	heardAt.S = GetTime()
-	Comm.Send({ k = "S", t = s.t, by = s.by, lock = s.lock, rank = s.rank, manual = s.manual })
+	Heard("S", "lock", s.t)
+	if ns.IsOfficer(ns.Me()) then Heard("S", "rank", s.rt or 0) end
+	-- The guild master answers for the ranks in person, whoever set them before
+	local rby = ns.IsGM(ns.Me()) and ns.Me() or s.rby
+	return { k = "S", t = s.t, by = s.by, lock = s.lock, rt = s.rt, rby = rby, rank = s.rank, manual = s.manual }
+end
+
+local function SendSettings(g)
+	Comm.Send(SettingsMessage(g))
 end
 
 function Store.SetLock(lock)
@@ -228,8 +294,9 @@ end
 function Store.SetRank(rank)
 	local g, me = ns.G(), ns.Me()
 	if not g or not ns.IsGM(me) then return end
-	g.settings.manual, g.settings.rank, g.settings.by = rank ~= nil or nil, rank or g.settings.rank, me
-	Touch(g.settings)
+	local s = g.settings
+	s.manual, s.rank, s.rby = rank ~= nil or nil, rank or s.rank, me
+	s.rt = math.max(ns.Now(), (s.rt or 0) + 1)
 	SendSettings(g)
 	ns.Fire("SETTINGS")
 end
@@ -280,10 +347,13 @@ local function CleanRows(rows)
 	return out
 end
 
+local function RaidMessage(g)
+	Heard("R", "raid", g.raid.t)
+	return { k = "R", t = g.raid.t, by = g.raid.by, n = g.raid.name, rows = g.raid.rows }
+end
+
 local function SendRaid(g)
-	if not g.raid then return end
-	heardAt.R = GetTime()
-	Comm.Send({ k = "R", t = g.raid.t, by = g.raid.by, n = g.raid.name, rows = g.raid.rows })
+	if g.raid then Comm.Send(RaidMessage(g)) end
 end
 
 -- Several clicks in a row leave as one message
@@ -435,28 +505,63 @@ function Store.Hello()
 	local g = ns.G()
 	if not g then return end
 	local w = {}
-	for name, list in pairs(g.wish) do w[name] = list.t end
+	for name, list in pairs(Store.Wishers()) do w[name] = list.t end
 	local an, at = Digest(g.awards)
 	local cn, ct = Digest(g.catalog)
-	local message = { k = "H", v = ns.VERSION, w = w, an = an, at = at, cn = cn, ct = ct, s = g.settings.t, r = g.raid and g.raid.t or 0 }
+	local message = { k = "H", v = ns.VERSION, w = w, an = an, at = at, cn = cn, ct = ct, s = g.settings.t, sr = g.settings.rt or 0, r = g.raid and g.raid.t or 0 }
 	for _, part in ipairs(Store.helloParts) do part(g, message) end
 	Comm.Send(message)
 end
 
--- Wait a random moment before answering, and stay quiet if a guildmate answered first
-local function Offer(key, fn)
-	local delay = 1.5 + math.random() * 4
-	ns.After(delay, function()
-		if heardAt[key] and GetTime() - heardAt[key] < delay then return end
-		fn()
+-- Wait a random moment before answering. The answer then leaves a few records at a time, each message put
+-- together only when its turn to be sent has come, without what a guildmate has said since the question. Each
+-- of us goes through the list in an order of our own, so several answering at once share the work.
+local function Offer(kind, list, pack, size, line)
+	local asked = GetTime()
+	ns.After(1.5 + math.random() * 4, function()
+		local rest, at = list(), 1
+		for i = #rest, 2, -1 do
+			local j = math.random(i)
+			rest[i], rest[j] = rest[j], rest[i]
+		end
+		Comm.Send(function()
+			local h, batch = heard[kind], {}
+			while rest[at] and #batch < size do
+				local r = rest[at]
+				local id = r.id or r.i
+				local e = h and h[id]
+				if not (e and e.at >= asked and e.t >= r.t) then
+					batch[#batch + 1] = r
+					Heard(kind, id, r.t)
+					h = heard[kind]
+				end
+				at = at + 1
+			end
+			return batch[1] and pack(batch) or nil
+		end, line)
 	end)
 end
 
+-- What an officer once did is believed from an officer only, once that officer has left or stepped down. A
+-- member passing it on would be talking to nobody, and would keep the officers quiet.
+local function Vouched(list)
+	local me, out = ns.Me(), {}
+	for _, r in ipairs(list) do
+		if type(r.by) ~= "string" or Store.Trusted(r.by, me) then out[#out + 1] = r end
+	end
+	return out
+end
+
 local function OfferWish(g, name)
-	local w, asked = g.wish[name], GetTime()
+	local w, asked, done = g.wish[name], GetTime(), false
 	ns.After(1.5 + math.random() * 4, function()
-		local answered = (heardWishAt[name] or -1) >= asked and (heardWish[name] or -1) >= w.t
-		if g.wish[name] == w and not answered then SendWish(g, name) end
+		Comm.Send(function()
+			local answered = (heardWishAt[name] or -1) >= asked and (heardWish[name] or -1) >= w.t
+			if done or answered or g.wish[name] ~= w then return nil end
+			done = true
+			heardWish[name], heardWishAt[name] = w.t, GetTime()
+			return { k = "W", n = name, t = w.t, i = w.items }
+		end, 2)
 	end)
 end
 
@@ -470,6 +575,31 @@ end
 
 local function CatalogShape(item, r) return { i = item, t = r.t, s = r.s } end
 local function AwardShape(_, r) return r end
+
+local function OfferAwards(g, since)
+	Offer("A", function() return Vouched(Since(g.awards, since, AwardShape)) end, function(batch) return { k = "A", r = batch } end, BATCH, 2)
+end
+
+local function OfferCatalog(g, since)
+	Offer("C", function() return Since(g.catalog, since, CatalogShape) end, function(batch) return { k = "C", r = batch } end, CATALOG_BATCH, 3)
+end
+
+-- A member can speak for the lock; who the officers are is only believed from an officer
+local function OfferSettings(g)
+	Offer("S", function()
+		local s, parts = g.settings, {}
+		if s.t > 0 then parts[#parts + 1] = { id = "lock", t = s.t } end
+		if (s.rt or 0) > 0 and ns.IsOfficer(ns.Me()) then parts[#parts + 1] = { id = "rank", t = s.rt } end
+		return parts
+	end, function() return SettingsMessage(g) end, 2)
+end
+
+local function OfferRaid(g)
+	Offer("R", function()
+		if not g.raid or not Store.Trusted(g.raid.by, ns.Me()) then return {} end
+		return { { id = "raid", t = g.raid.t } }
+	end, function() return g.raid and RaidMessage(g) end, 1)
+end
 
 local function Compare(theirN, theirT, records)
 	local n, newest = Digest(records)
@@ -486,32 +616,25 @@ local function OnHello(g, m, sender)
 	local want = {}
 	for name, t in pairs(theirs) do
 		local mine = g.wish[name]
-		if type(name) == "string" and type(t) == "number" and (not mine or mine.t < t) then want[#want + 1] = name end
+		if type(name) == "string" and type(t) == "number" and Listed(name) and (not mine or mine.t < t) then want[#want + 1] = name end
 	end
-	for name, w in pairs(g.wish) do
+	for name, w in pairs(Store.Wishers()) do
 		if w.t > 0 and (tonumber(theirs[name]) or 0) < w.t then OfferWish(g, name) end
 	end
 	local ask = { k = "Q" }
 	if #want > 0 then ask.w = want end
 	local needAwards, giveAwards = Compare(m.an, m.at, g.awards)
 	ask.a = needAwards
-	if giveAwards then Offer("A", function() SendAwards(Since(g.awards, giveAwards, AwardShape)) end) end
+	if giveAwards then OfferAwards(g, giveAwards) end
 	local needCatalog, giveCatalog = Compare(m.cn, m.ct, g.catalog)
 	ask.c = needCatalog
-	if giveCatalog then
-		Offer("C", function()
-			local list = Since(g.catalog, giveCatalog, CatalogShape)
-			for i = 1, #list, 40 do
-				local batch = {}
-				for j = i, math.min(i + 39, #list) do batch[#batch + 1] = list[j] end
-				Comm.Send({ k = "C", r = batch })
-			end
-		end)
-	end
-	local s = tonumber(m.s) or 0
-	if s > g.settings.t then ask.s = true elseif s < g.settings.t then Offer("S", function() SendSettings(g) end) end
+	if giveCatalog then OfferCatalog(g, giveCatalog) end
+	-- A guildmate on an older version says nothing about the ranks' stamp
+	local lock, ranks, rt = tonumber(m.s) or 0, tonumber(m.sr), g.settings.rt or 0
+	if lock > g.settings.t or (ranks and ranks > rt and ns.IsOfficer(sender)) then ask.s = true end
+	if lock < g.settings.t or (ranks and ranks < rt and ns.IsOfficer(ns.Me())) then OfferSettings(g) end
 	local r, mine = tonumber(m.r) or 0, g.raid and g.raid.t or 0
-	if r > mine then ask.r = true elseif r < mine then Offer("R", function() SendRaid(g) end) end
+	if r > mine then ask.r = true elseif r < mine then OfferRaid(g) end
 	for _, handler in ipairs(Store.helloHandlers) do handler(g, m, ask) end
 	if ask.w or ask.a or ask.c or ask.s or ask.r or ask.x then
 		ns.After(0.5 + math.random() * 2, function()
@@ -533,13 +656,13 @@ end
 local function OnQuery(g, m)
 	if type(m.w) == "table" then
 		for _, name in pairs(m.w) do
-			if type(name) == "string" and g.wish[name] then OfferWish(g, name) end
+			if type(name) == "string" and g.wish[name] and Listed(name) then OfferWish(g, name) end
 		end
 	end
-	if type(m.a) == "number" then Offer("A", function() SendAwards(Since(g.awards, m.a, AwardShape)) end) end
-	if type(m.c) == "number" then Offer("C", function() Comm.Send({ k = "C", r = Since(g.catalog, m.c, CatalogShape) }) end) end
-	if m.s then Offer("S", function() SendSettings(g) end) end
-	if m.r then Offer("R", function() SendRaid(g) end) end
+	if type(m.a) == "number" then OfferAwards(g, m.a) end
+	if type(m.c) == "number" then OfferCatalog(g, m.c) end
+	if m.s then OfferSettings(g) end
+	if m.r then OfferRaid(g) end
 	for _, handler in ipairs(Store.queryHandlers) do handler(g, m) end
 end
 
@@ -560,7 +683,7 @@ end
 
 local function OnWish(g, m)
 	local name, t = m.n, m.t
-	if type(name) ~= "string" or type(t) ~= "number" or #name > 48 then return end
+	if type(name) ~= "string" or not Sane(t) or #name > 48 then return end
 	if ns.rosterReady and not ns.roster[name] then return end
 	heardWish[name], heardWishAt[name] = math.max(heardWish[name] or 0, t), GetTime()
 	local items = CleanItems(m.i)
@@ -582,16 +705,17 @@ local function OnWish(g, m)
 	ns.Fire("WISH")
 end
 
-local function OnAwards(g, m)
+local function OnAwards(g, m, sender)
 	if type(m.r) ~= "table" then return end
-	heardAt.A = GetTime()
 	local changed
 	for _, r in pairs(m.r) do
-		if type(r) == "table" and type(r.id) == "string" and type(r.t) == "number" and type(r.item) == "number"
-			and type(r.to) == "string" and type(r.by) == "string" and ns.IsOfficer(r.by) then
-			local have = g.awards[r.id]
+		if type(r) == "table" and type(r.id) == "string" and Sane(r.t) and type(r.item) == "number"
+			and type(r.to) == "string" and Store.Trusted(r.by, sender) then
+			local id = r.id:sub(1, 80)
+			local have = g.awards[id]
+			Heard("A", id, r.t)
 			if not have or have.t < r.t then
-				g.awards[r.id] = { id = r.id:sub(1, 80), t = r.t, at = tonumber(r.at) or r.t, item = r.item, to = r.to:sub(1, 48), by = r.by:sub(1, 48), p = tonumber(r.p) or 0, x = r.x == true or nil }
+				g.awards[id] = { id = id, t = r.t, at = tonumber(r.at) or r.t, item = r.item, to = r.to:sub(1, 48), by = r.by:sub(1, 48), p = tonumber(r.p) or 0, x = r.x == true or nil }
 				changed = true
 			end
 		end
@@ -604,37 +728,59 @@ end
 
 local function OnCatalog(g, m)
 	if type(m.r) ~= "table" then return end
-	heardAt.C = GetTime()
 	local n, changed = Digest(g.catalog), false
 	for _, r in pairs(m.r) do
-		if type(r) == "table" and type(r.i) == "number" and type(r.t) == "number" and not g.catalog[r.i] and n < 800 then
-			g.catalog[r.i] = { t = r.t, s = type(r.s) == "string" and r.s:sub(1, 40) or "" }
-			n, changed = n + 1, true
+		if type(r) == "table" and type(r.i) == "number" and Sane(r.t) then
+			Heard("C", r.i, r.t)
+			local have = g.catalog[r.i]
+			if have then
+				-- Two who learned the same drop on their own settle on one stamp, or they would ask each other forever
+				if r.t > have.t then have.t = r.t end
+			elseif n < 800 then
+				g.catalog[r.i] = { t = r.t, s = type(r.s) == "string" and r.s:sub(1, 40) or "" }
+				n, changed = n + 1, true
+			end
 		end
 	end
 	if changed then ns.Fire("CATALOG") end
 end
 
-local function OnSettings(g, m)
-	heardAt.S = GetTime()
-	if type(m.t) ~= "number" or type(m.by) ~= "string" or m.t <= g.settings.t then return end
-	local rank, manual = tonumber(m.rank) or g.settings.rank or 1, m.manual == true or nil
-	-- Officers may lock and unlock; only the guild master may change who counts as an officer
-	local ranksChanged = rank ~= g.settings.rank or manual ~= g.settings.manual
-	if not ns.IsOfficer(m.by) or (ranksChanged and not ns.IsGM(m.by)) then return end
-	g.settings = { t = m.t, by = m.by, lock = m.lock == true, rank = math.max(0, math.min(9, math.floor(rank))), manual = manual }
-	ns.Fire("SETTINGS")
+local function OnSettings(g, m, sender)
+	local s, changed = g.settings, false
+	-- Who counts as an officer is the guild master's alone, and is believed from the guild master or from an
+	-- officer passing it on: a member's word for it would let any member make everyone an officer. A message
+	-- from before the ranks had their own stamp carries them under the one it has.
+	local rt, rby = tonumber(m.rt), m.rby
+	if rt == nil then rt, rby = m.t, m.by end
+	if Sane(rt) and type(rby) == "string" and (ns.IsGM(sender) or (ns.IsGM(rby) and ns.IsOfficer(sender))) then
+		Heard("S", "rank", rt)
+		if rt > (s.rt or 0) then
+			local rank = math.max(0, math.min(9, math.floor(tonumber(m.rank) or s.rank or 1)))
+			s.rt, s.rby, s.rank, s.manual = rt, rby:sub(1, 48), rank, m.manual == true or nil
+			changed = true
+		end
+	end
+	-- Any officer may lock and unlock
+	if Sane(m.t) and Store.Trusted(m.by, sender) then
+		Heard("S", "lock", m.t)
+		if m.t > s.t then
+			s.t, s.by, s.lock = m.t, m.by:sub(1, 48), m.lock == true
+			changed = true
+		end
+	end
+	if changed then ns.Fire("SETTINGS") end
 end
 
-local function OnRaid(g, m)
-	heardAt.R = GetTime()
-	if type(m.t) ~= "number" or type(m.by) ~= "string" or m.t <= (g.raid and g.raid.t or 0) or not ns.IsOfficer(m.by) then return end
+local function OnRaid(g, m, sender)
+	if not Sane(m.t) or not Store.Trusted(m.by, sender) then return end
+	Heard("R", "raid", m.t)
+	if m.t <= (g.raid and g.raid.t or 0) then return end
 	g.raid = { t = m.t, by = m.by:sub(1, 48), name = type(m.n) == "string" and m.n:sub(1, 40) or "Raid", rows = CleanRows(m.rows) }
 	ns.Fire("RAID")
 end
 
 local HANDLERS = { H = OnHello, Q = OnQuery, W = OnWish, A = OnAwards, C = OnCatalog, S = OnSettings, R = OnRaid }
-Store.handlers, Store.Offer, Store.Compare, Store.Touch, Store.Trim, Store.heardAt = HANDLERS, Offer, Compare, Touch, Trim, heardAt
+Store.handlers, Store.Offer, Store.Vouched, Store.Heard, Store.Compare, Store.Touch, Store.Trim = HANDLERS, Offer, Vouched, Heard, Compare, Touch, Trim
 
 ns.Listen("MESSAGE", function(message, sender)
 	local g = ns.G()

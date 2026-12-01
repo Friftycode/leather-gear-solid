@@ -13,6 +13,8 @@ local function encode(v, out, depth)
 		v = v:gsub("%z", "")
 		out[#out + 1] = "s" .. #v .. ":" .. v
 	elseif t == "number" then
+		-- Not a number, or endless: nothing the other side could read back
+		if v ~= v or v == math.huge or v == -math.huge then v = 0 end
 		out[#out + 1] = (v == math.floor(v)) and ("n%.0f;"):format(v) or ("n%.4f;"):format(v)
 	elseif t == "boolean" then
 		out[#out + 1] = v and "T" or "F"
@@ -86,7 +88,37 @@ end
 
 -- The server allows a burst of ten messages per prefix and then one a second; more than that is dropped silently
 local BURST, RETRY = 10, { [3] = true, [8] = true, [9] = true, [11] = true }
-local queue, tokens, lastFill, ticker, failures, holdUntil = {}, BURST, 0, nil, 0, 0
+local tokens, lastFill, ticker, failures, holdUntil = BURST, 0, nil, 0, 0
+
+-- Three lines: what was just done, answers to a guildmate's question, and the long list of known loot. A
+-- loot award must not wait minutes behind a list a newcomer asked for. A message is sent whole before the
+-- next is chosen: the receiver joins parts by sender, and a second message begun in between would ruin both.
+local LINES, LIMIT = 3, 400
+local lines, waiting, current = { {}, {}, {} }, { 0, 0, 0 }, nil
+
+local function Parts(message, line)
+	message.p = ns.PROTOCOL
+	local parts = Comm.Split(Comm.Encode(message))
+	parts.line = line
+	waiting[line] = waiting[line] + #parts
+	return parts
+end
+
+-- A long answer waits as a function and is asked for its next message only when its turn has come, so that
+-- it can leave out what a guildmate sent in the meantime. It is done when it returns nothing.
+local function Next()
+	for line = 1, LINES do
+		local queue = lines[line]
+		while queue[1] do
+			if type(queue[1]) ~= "function" then return table.remove(queue, 1) end
+			local ok, message = pcall(queue[1])
+			if ok and type(message) == "table" then return Parts(message, line) end
+			table.remove(queue, 1)
+			waiting[line] = waiting[line] - 1
+			if not ok then geterrorhandler()(message) end
+		end
+	end
+end
 
 local function Pump()
 	local lockdown = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
@@ -94,8 +126,10 @@ local function Pump()
 	if now < holdUntil or (lockdown and lockdown()) then return end
 	tokens = math.min(BURST, tokens + (now - lastFill))
 	lastFill = now
-	while queue[1] and tokens >= 1 do
-		local ok, result = pcall(C_ChatInfo.SendAddonMessage, ns.PREFIX, queue[1], "GUILD")
+	while tokens >= 1 do
+		current = current or Next()
+		if not current then break end
+		local ok, result = pcall(C_ChatInfo.SendAddonMessage, ns.PREFIX, current[1], "GUILD")
 		if not ok or RETRY[result] then
 			-- Held back by the game (throttle, boss fight, inside an instance): keep it and wait longer each time.
 			-- The record is saved either way, so the next hello carries it if we log out first.
@@ -105,28 +139,34 @@ local function Pump()
 			return
 		end
 		failures = 0
-		table.remove(queue, 1)
+		table.remove(current, 1)
+		waiting[current.line] = waiting[current.line] - 1
+		if not current[1] then current = nil end
 		tokens = tokens - 1
 	end
-	if not queue[1] and ticker then
+	if not current and waiting[1] + waiting[2] + waiting[3] == 0 and ticker then
 		ticker:Cancel()
 		ticker = nil
 	end
 end
 
-function Comm.Send(message)
+-- line: nil or 1 for something just done, 2 for an answer, 3 for the list of known loot
+function Comm.Send(message, line)
 	if not IsInGuild() or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
-	message.p = ns.PROTOCOL
-	if #queue > 400 then return end
-	for _, part in ipairs(Comm.Split(Comm.Encode(message))) do
-		queue[#queue + 1] = part
+	line = line or 1
+	if waiting[line] > LIMIT then return end
+	if type(message) == "function" then
+		lines[line][#lines[line] + 1] = message
+		waiting[line] = waiting[line] + 1
+	else
+		lines[line][#lines[line] + 1] = Parts(message, line)
 	end
 	if not ticker then ticker = C_Timer.NewTicker(0.5, Pump) end
 	Pump()
 end
 
 function Comm.Waiting()
-	return #queue
+	return waiting[1] + waiting[2] + waiting[3]
 end
 
 local partial = {}

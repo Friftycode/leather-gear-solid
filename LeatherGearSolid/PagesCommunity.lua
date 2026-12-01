@@ -43,7 +43,7 @@ do
 		local function Add(tab, entry)
 			local name = ns.Item(entry[1]) or ("Item " .. entry[1])
 			if find == "" or name:lower():find(find, 1, true) then
-				lines[#lines + 1] = { id = entry[1], icon = Icon(entry[1]), item = ns.ItemText(entry[1]), itemSub = find ~= "" and tab.name or "", count = entry[2], name = name }
+				lines[#lines + 1] = { id = entry[1], tip = entry[1], icon = Icon(entry[1]), item = ns.ItemText(entry[1]), itemSub = find ~= "" and tab.name or "", count = entry[2], name = name }
 			end
 		end
 		if find ~= "" then
@@ -87,16 +87,6 @@ do
 			{ key = "count", title = "Count", w = 50, align = "RIGHT", color = C.accent },
 		}, 28, {
 			empty = "Nothing here.",
-			build = function(row)
-				row:HookScript("OnEnter", function(self)
-					if self.data then
-						GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-						GameTooltip:SetHyperlink("item:" .. self.data.id)
-						GameTooltip:Show()
-					end
-				end)
-				row:HookScript("OnLeave", GameTooltip_Hide)
-			end,
 		})
 		items:SetPoint("TOPLEFT", listW, -38)
 		foot = UI.Note(page, "")

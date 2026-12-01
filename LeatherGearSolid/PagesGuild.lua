@@ -36,7 +36,7 @@ end
 do
 	local motd, todo, raid, notices, news
 
-	-- At most three things this player still has to do, each with the page that settles it
+	-- What this player still has to do, each with the page that settles it; the page shows the first four
 	local function ForYou()
 		local g, me, out = ns.G(), ns.Me(), {}
 		if not g then return { { text = "You are not in a guild." } } end
@@ -365,7 +365,7 @@ local function FillCard(card, name)
 		lines[#lines + 1] = { head = title }
 		for _, entry in ipairs(entries) do lines[#lines + 1] = entry end
 	end
-	local guild = { { "Rank", m.rank }, m.online and { "Zone", m.zone } or { "Last seen", UI.Away(m.away) .. " ago" } }
+	local guild = { { "Rank", m.rank }, m.online and { "Zone", m.zone } or { "Last seen", m.away and (UI.Away(m.away) .. " ago") or "Offline" } }
 	if m.note ~= "" then guild[#guild + 1] = { "Note", m.note } end
 	if m.onote ~= "" and SeesOfficerNote() then guild[#guild + 1] = { "Officer note", m.onote } end
 	local profile = Share.Profile(name)

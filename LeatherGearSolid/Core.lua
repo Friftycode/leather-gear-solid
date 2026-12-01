@@ -173,7 +173,8 @@ local function ScanRoster()
 			if name and not ns.IsSecret(name) then
 				read = read + 1
 				ns.roster[ns.Short(name)] = {
-					rank = rank, rankIndex = rankIndex or 99, level = tonumber(level) or 0, class = class, classFile = classFile,
+					rank = type(rank) == "string" and rank or "", rankIndex = tonumber(rankIndex) or 99, level = tonumber(level) or 0,
+					class = type(class) == "string" and class or nil, classFile = type(classFile) == "string" and classFile or nil,
 					online = online and true or false, zone = type(zone) == "string" and zone or "", note = type(note) == "string" and note or "",
 					onote = type(officerNote) == "string" and not ns.IsSecret(officerNote) and officerNote or "",
 					guid = type(guid) == "string" and not ns.IsSecret(guid) and guid or nil, full = name,
@@ -328,8 +329,13 @@ function ns.G()
 	if not guild or ns.IsSecret(guild) then return nil end
 	local g = ns.db.guilds[guild]
 	if not g then
-		g = { wish = {}, awards = {}, catalog = {}, peers = {}, settings = { t = 0, rank = 1, lock = false } }
+		g = { wish = {}, awards = {}, catalog = {}, peers = {}, settings = { t = 0, rt = 0, rank = 1, lock = false } }
 		ns.db.guilds[guild] = g
+	end
+	-- Settings saved before the officer ranks had a stamp of their own
+	if g.settings.rt == nil then
+		g.settings.rt = g.settings.manual and g.settings.t or 0
+		g.settings.rby = g.settings.manual and g.settings.by or nil
 	end
 	if not g.seeded then
 		for _, item in ipairs(ns.SEED) do

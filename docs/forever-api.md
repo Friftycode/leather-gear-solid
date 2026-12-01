@@ -61,3 +61,20 @@ The minimap button library (LibDBIcon) sets its icon 18 across and one above the
 
 Not used: the icon tabs on the right side (`LargeSideTabButtonTemplate`), and `Profession-Background-Template2`,
 which is drawn for the game's own 750 wide window and its fixed panes.
+
+## Things that read differently on this client
+
+- `GetProfessions()` returns one place per profession (two main, then first aid, fishing, cooking) with nothing in the place of one not learned. Read by position: walked as a list it ends at the first gap.
+- `GetNumSkillLines` and `GetSkillLineInfo` exist only under `C_SkillInfo`.
+- An item link names its quality by number, `|cnIQ4:|Hitem:...|h[Name]|h|r`, not by color as on older clients. `Loot.lua` reads both, and takes no drop for epic when the quality is not known.
+
+## How guildmates keep the same data
+
+Everything goes over the guild's addon channel. Each client says in a hello what it holds, asks for what it lacks, and whoever has it answers after a random wait.
+
+- An answer leaves a few records at a time. Each message is put together only when it is about to be sent and leaves out what a guildmate has sent since the question, so several answering at once share the list. A short answer never silences a longer one.
+- Three lines of outgoing messages: what was just done, answers, and the list of known loot. A message that has begun is sent whole, since the receiver joins parts by sender, and then the first line goes first. The server allows ten messages at once and one a second after that.
+- An officer's record (loot award, raid team, notice, raid night, poll, the lock) is taken when its author is an officer now, or when the one sending it is: that is how what a former officer did reaches a newcomer.
+- Who counts as an officer is believed only from the guild master, or from an officer passing on what the guild master set. The lock and the ranks carry separate stamps.
+- A stamp more than fifteen minutes ahead of the clock is refused, and wishlists of those who left the guild are neither asked for nor passed on.
+- Not protected: a member with a changed addon can still pass on a record under an officer's name. Closing that would mean records only travel while an officer is online.

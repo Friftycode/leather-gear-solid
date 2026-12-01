@@ -593,6 +593,131 @@ check("every art file the addon names ships with it", (function()
 	end
 	return seen >= 3
 end)())
+-- a second guild for what the quality pass found: a guild master, an officer and two members
+local qa = { { "Gina Marsh", 0, "Mage" }, { "Olaf Reed", 1, "Warrior" }, { "Mira Dale", 3, "Priest" }, { "Nils Voss", 3, "Rogue" }, { "Pia Holt", 3, "Druid" } }
+local G = NewClient("Gina", "Marsh", "Quality Guild", 0, qa)
+local O = NewClient("Olaf", "Reed", "Quality Guild", 1, qa)
+local M = NewClient("Mira", "Dale", "Quality Guild", 3, qa)
+boot(G) boot(O) boot(M)
+Run(40)
+check("a character with one main profession still shares cooking and fishing", (function()
+	local list = { [1] = { "Tailoring", 300 }, [4] = { "Fishing", 120 }, [5] = { "Cooking", 200 } }
+	M.env.GetProfessions = function() return 1, nil, nil, 4, 5 end
+	M.env.GetProfessionInfo = function(i) return list[i][1], nil, list[i][2] end
+	M.ns.Share.UpdateMe() Run(10)
+	local text = G.ns.Share.ProfessionText("Mira Dale")
+	return text:find("Tailoring 300", 1, true) ~= nil and text:find("Fishing 120", 1, true) ~= nil and text:find("Cooking 200", 1, true) ~= nil
+end)())
+check("a drop's quality is read from its link, and an unknown one is not taken for epic", (function()
+	M.inRaid = true
+	local before = #M.ns.drops
+	Event(M, "CHAT_MSG_LOOT", "You receive loot: |cnIQ2:|Hitem:55001::::::::60:::::|h[Green Thing]|h|r.")
+	Event(M, "CHAT_MSG_LOOT", "You receive loot: |Hitem:55002::::::::60:::::|h[Unknown Thing]|h.")
+	local quiet = #M.ns.drops == before
+	Event(M, "CHAT_MSG_LOOT", "You receive loot: |cnIQ4:|Hitem:55003::::::::60:::::|h[Epic Thing]|h|r.")
+	Event(M, "CHAT_MSG_LOOT", "You receive loot: |cffa335ee|Hitem:55004::::::::60:::::|h[Old Epic Thing]|h|r.")
+	M.inRaid = false
+	return quiet and #M.ns.drops == before + 2 and M.ns.drops[2].item == 55003 and M.ns.drops[1].item == 55004
+end)())
+check("what a former officer did reaches a newcomer through an officer, and through nobody else", (function()
+	local now = G.env.GetServerTime()
+	O.ns.Comm.Send({ k = "A", r = { { id = "old-1", t = now - 500, item = 17064, to = "Mira Dale", by = "Gone Officer" } } })
+	M.ns.Comm.Send({ k = "A", r = { { id = "old-2", t = now - 500, item = 17068, to = "Mira Dale", by = "Gone Officer" } } })
+	Run(10)
+	return G.ns.Store.Got("Mira Dale", 17064) and M.ns.Store.Got("Mira Dale", 17064) and not G.ns.Store.Got("Mira Dale", 17068)
+end)())
+check("an officer who had not heard of new officer ranks can lock the lists without undoing them", (function()
+	G.ns.Store.SetRank(2) Run(10)
+	local heard = M.ns.G().settings.manual == true and M.ns.G().settings.rank == 2 and O.ns.G().settings.rank == 2
+	-- Olaf's computer as it was before the change reached it
+	local s = O.ns.G().settings
+	s.rank, s.manual, s.rt, s.rby = 1, nil, 0, nil
+	O.ns.Store.SetLock(true) Run(10)
+	local kept = M.ns.G().settings.lock == true and M.ns.G().settings.rank == 2 and M.ns.G().settings.manual == true
+	G.ns.Store.Hello() Run(30)
+	local healed = O.ns.G().settings.rank == 2 and O.ns.G().settings.manual == true and G.ns.G().settings.lock == true
+	G.ns.Store.SetLock(false) G.ns.Store.SetRank(nil) Run(10)
+	return heard and kept and healed and not M.ns.G().settings.lock and not M.ns.G().settings.manual
+end)())
+check("a member cannot change who counts as an officer, by any message", (function()
+	local now = G.env.GetServerTime()
+	M.ns.Comm.Send({ k = "S", t = now + 5, by = "Mira Dale", lock = true, rt = now + 5, rby = "Gina Marsh", rank = 9, manual = true })
+	M.ns.Comm.Send({ k = "S", t = now + 6, by = "Gina Marsh", lock = true, rank = 9, manual = true })
+	Run(10)
+	local s = O.ns.G().settings
+	return s.rank ~= 9 and not s.manual
+end)())
+check("the wishlist of someone who left the guild stands in no line and is not passed on", (function()
+	local g = M.ns.G()
+	g.wish["Left Person"] = { t = G.env.GetServerTime() - 50, items = { 18813 } }
+	local said
+	local send = M.ns.Comm.Send
+	M.ns.Comm.Send = function(message) if message.k == "H" then said = message.w end return send(message) end
+	M.ns.Store.Hello() Run(10)
+	M.ns.Comm.Send = send
+	for _, c in ipairs(M.ns.Store.Wanters(18813)) do if c.name == "Left Person" then return false end end
+	return said ~= nil and said["Left Person"] == nil and G.ns.G().wish["Left Person"] == nil
+end)())
+check("a wishlist stamped far ahead of the clock is not taken", (function()
+	local far = G.env.GetServerTime() + 1000000
+	O.ns.Comm.Send({ k = "W", n = "Mira Dale", t = far, i = { 1, 2, 3 } })
+	Run(10)
+	local w = G.ns.G().wish["Mira Dale"]
+	return w == nil or w.t < far
+end)())
+check("a number nobody could read back travels as zero", (function()
+	local back = G.ns.Comm.Decode(G.ns.Comm.Encode({ a = math.huge, b = 0 / 0, c = 7 }))
+	return back ~= nil and back.a == 0 and back.b == 0 and back.c == 7
+end)())
+check("a long list of known loot reaches a newcomer whole", (function()
+	local g = G.ns.G()
+	for id = 400001, 400650 do g.catalog[id] = { t = 5000 + id, s = "a source name that is forty letters long!" } end
+	local N = NewClient("Nils", "Voss", "Quality Guild", 3, qa)
+	boot(N) Run(600)
+	local n = 0
+	for id = 400001, 400650 do if N.ns.G().catalog[id] then n = n + 1 end end
+	return n == 650
+end)())
+check("the lock reaches a newcomer through a member, the officer ranks only through an officer", (function()
+	G.ns.Store.SetRank(2) O.ns.Store.SetLock(true) Run(10)
+	local quiet = function() end
+	local gSend, oSend = G.ns.Comm.Send, O.ns.Comm.Send
+	G.ns.Comm.Send, O.ns.Comm.Send = quiet, quiet
+	local P = NewClient("Pia", "Holt", "Quality Guild", 3, qa)
+	boot(P) Run(60)
+	local s = P.ns.G().settings
+	local throughMember = s.lock == true and not s.manual
+	G.ns.Comm.Send, O.ns.Comm.Send = gSend, oSend
+	O.ns.Store.Hello() Run(30)
+	s = P.ns.G().settings
+	local throughOfficer = s.manual == true and s.rank == 2
+	G.ns.Store.SetLock(false) G.ns.Store.SetRank(nil) Run(10)
+	return throughMember and throughOfficer
+end)())
+check("two who learned the same drop on their own stop asking each other about it", (function()
+	local now = G.env.GetServerTime()
+	G.ns.G().catalog[410001] = { t = now - 100, s = "x" }
+	O.ns.G().catalog[410001] = { t = now - 50, s = "x" }
+	G.ns.Store.Hello() O.ns.Store.Hello() Run(60)
+	return G.ns.G().catalog[410001].t == now - 50 and O.ns.G().catalog[410001].t == now - 50
+end)())
+check("an award goes out ahead of a long list already on its way, and both arrive whole", (function()
+	for id = 420001, 420040 do G.ns.G().catalog[id] = { t = 7000, s = "a source name that is forty letters long!" } end
+	M.ns.Comm.Send({ k = "Q", c = 6999 }) Run(8)
+	local busy = G.ns.Comm.Waiting() > 0
+	G.ns.Store.Award(17069, "Mira Dale", 1) Run(5)
+	local ahead = M.ns.Store.Got("Mira Dale", 17069) and G.ns.Comm.Waiting() > 0
+	Run(600)
+	local n = 0
+	for id = 420001, 420040 do if M.ns.G().catalog[id] then n = n + 1 end end
+	return busy and ahead and n == 40 and G.ns.Comm.Waiting() == 0 and O.ns.Comm.Waiting() == 0 and M.ns.Comm.Waiting() == 0
+end)())
+check("several answering the same question share the list instead of each sending all of it", (function()
+	local before = sent
+	M.ns.Comm.Send({ k = "Q", c = 6999 }) Run(600)
+	-- The list is some 230 messages long; four guildmates each sending all of it would be over 900
+	return sent - before < 450
+end)())
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
 check("no lua errors at end", not ERRORS)

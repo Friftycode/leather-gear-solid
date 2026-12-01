@@ -58,7 +58,7 @@ Install it from [CurseForge](https://www.curseforge.com/wow/addons/leather-gear-
 lua test/run.lua
 ```
 
-The tests run several simulated clients in two guilds against each other: sync, permissions, late joiners, and every button on every page.
+The tests run several simulated clients in three guilds against each other: sync, permissions, late joiners, forged and stale messages, and every button on every page.
 
 ## License
 

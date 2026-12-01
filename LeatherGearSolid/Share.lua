@@ -31,11 +31,15 @@ local function Live(g, def)
 	return out
 end
 
+local BATCH = 4
+
 local function Send(def, list)
-	Store.heardAt["X" .. def.key] = GetTime()
-	for i = 1, #list, 10 do
+	for i = 1, #list, BATCH do
 		local batch = {}
-		for j = i, math.min(i + 9, #list) do batch[#batch + 1] = list[j] end
+		for j = i, math.min(i + BATCH - 1, #list) do
+			batch[#batch + 1] = list[j]
+			Store.Heard("X" .. def.key, list[j].id, list[j].t)
+		end
 		Comm.Send({ k = "X", c = def.key, r = batch })
 	end
 end
@@ -57,6 +61,11 @@ local function Digest(records)
 	return n, newest
 end
 
+local function Offer(g, def, since)
+	Store.Offer("X" .. def.key, function() return Store.Vouched(Newer(g, def, since)) end,
+		function(batch) return { k = "X", c = def.key, r = batch } end, BATCH, 2)
+end
+
 Store.helloParts[#Store.helloParts + 1] = function(g, message)
 	message.x = {}
 	for _, def in ipairs(order) do
@@ -75,7 +84,7 @@ Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask)
 			ask.x = ask.x or {}
 			ask.x[def.key] = need
 		end
-		if give then Store.Offer("X" .. def.key, function() Send(def, Newer(g, def, give)) end) end
+		if give then Offer(g, def, give) end
 	end
 end
 
@@ -84,28 +93,30 @@ Store.queryHandlers[#Store.queryHandlers + 1] = function(g, m)
 	for key, since in pairs(m.x) do
 		local def = kinds[key]
 		if def and type(since) == "number" then
-			Store.Offer("X" .. key, function() Send(def, Newer(g, def, since)) end)
+			Offer(g, def, since)
 		end
 	end
 end
 
-Store.handlers.X = function(g, m)
+Store.handlers.X = function(g, m, sender)
 	local def = kinds[m.c]
 	if not def or type(m.r) ~= "table" then return end
-	Store.heardAt["X" .. def.key] = GetTime()
 	local records, changed = Records(g, def), false
 	for _, raw in pairs(m.r) do
 		-- A time far ahead of ours could never be replaced again
 		if type(raw) == "table" and type(raw.id) == "string" and #raw.id <= 90 and type(raw.t) == "number" and raw.t < ns.Now() + 900 then
 			local have = records[raw.id]
+			local said = have ~= nil and (type(have.by) ~= "string" or Store.Trusted(have.by, sender))
 			if not have or have.t < raw.t then
-				local record = def.clean(g, raw)
+				local record = def.clean(g, raw, sender)
+				said = record ~= nil
 				if record then
 					record.id, record.t = raw.id, raw.t
 					records[raw.id] = record
 					changed = true
 				end
 			end
+			if said then Store.Heard("X" .. def.key, raw.id, raw.t) end
 		end
 	end
 	if changed then ns.Fire(def.signal) end
@@ -140,8 +151,8 @@ Share.Define, Share.Put, Share.Text, Share.Member = Define, Put, Text, Member
 Define({
 	key = "N", field = "notices", signal = "NOTICES",
 	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
-	clean = function(_, r)
-		if type(r.by) ~= "string" or not ns.IsOfficer(r.by) or type(r.at) ~= "number" then return nil end
+	clean = function(_, r, sender)
+		if not Store.Trusted(r.by, sender) or type(r.at) ~= "number" then return nil end
 		return { by = r.by:sub(1, 48), at = r.at, title = Text(r.title, 60) or "Notice", text = Text(r.text, 400) or "", x = r.x == true or nil }
 	end,
 })
@@ -189,8 +200,8 @@ end
 Define({
 	key = "E", field = "events", signal = "EVENTS",
 	live = function(_, r) return (r.at or 0) > ns.Now() - 30 * DAY end,
-	clean = function(_, r)
-		if type(r.by) ~= "string" or not ns.IsOfficer(r.by) or type(r.at) ~= "number" then return nil end
+	clean = function(_, r, sender)
+		if not Store.Trusted(r.by, sender) or type(r.at) ~= "number" then return nil end
 		return { by = r.by:sub(1, 48), at = r.at, name = Text(r.name, 40) or "Raid", note = Text(r.note, 200), came = CleanNames(r.came), x = r.x == true or nil }
 	end,
 })
@@ -290,8 +301,8 @@ end
 Define({
 	key = "V", field = "polls", signal = "POLLS",
 	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
-	clean = function(_, r)
-		if type(r.by) ~= "string" or not ns.IsOfficer(r.by) or type(r.at) ~= "number" or type(r.ends) ~= "number" then return nil end
+	clean = function(_, r, sender)
+		if not Store.Trusted(r.by, sender) or type(r.at) ~= "number" or type(r.ends) ~= "number" then return nil end
 		local options = {}
 		if type(r.o) == "table" then
 			for i = 1, 5 do
@@ -422,10 +433,14 @@ local function OwnSkills()
 		end
 	end
 	if GetProfessions and GetProfessionInfo then
-		for _, index in ipairs({ GetProfessions() }) do
+		-- One place per profession, empty for one not learned: walked as a list it would end at the first gap,
+		-- and a character with one main profession would lose cooking, fishing and first aid
+		local places = { GetProfessions() }
+		for place = 1, 6 do
+			local index = places[place]
 			if index then
-				local name, _, rank = GetProfessionInfo(index)
-				if name then Add(name, rank) end
+				local name, _, rank, _, _, _, _, _, _, _, line = GetProfessionInfo(index)
+				if isProfession[name] then Add(name, rank) elseif isProfession[line] then Add(line, rank) end
 			end
 		end
 	end
