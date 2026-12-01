@@ -433,9 +433,11 @@ do
 	end
 
 	local function Build(page)
-		local formW, formH = 380, 250
+		-- The posted notices on the left, the new one on the right, as on the other officers' pages
+		local listW = 300
+		local formW, formH = W - listW - PAD * 2, 250
 		local form = UI.Card(page, nil, formW, formH)
-		form:SetPoint("TOPLEFT", PAD, -8)
+		form:SetPoint("TOPLEFT", listW + PAD, -8)
 		local head = UI.Text(form, "title", C.accent)
 		head:SetPoint("TOPLEFT", 14, -10)
 		head:SetText("New notice")
@@ -459,7 +461,6 @@ do
 			end
 		end)
 
-		local listW = W - formW - PAD * 2
 		list = UI.Table(page, listW, H, {
 			{ key = "title", title = "Posted notices", sub = true },
 			{ key = "remove", title = "", w = 70 },
@@ -471,7 +472,11 @@ do
 				row.remove:SetScript("OnClick", function() Share.RemoveNotice(row.data.id) end)
 			end,
 		})
-		list:SetPoint("TOPLEFT", formW + PAD * 2, 0)
+		list:SetPoint("TOPLEFT", 0, 0)
+		local edge = UI.Line(page)
+		edge:SetWidth(1)
+		edge:SetPoint("TOPLEFT", listW, 0)
+		edge:SetPoint("BOTTOMLEFT", listW, 0)
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
@@ -497,9 +502,11 @@ do
 	end
 
 	local function Build(page)
-		local formW, formH = 380, 278
+		-- The polls on the left, the new one on the right
+		local listW = 300
+		local formW, formH = W - listW - PAD * 2, 278
 		local form = UI.Card(page, nil, formW, formH)
-		form:SetPoint("TOPLEFT", PAD, -8)
+		form:SetPoint("TOPLEFT", listW + PAD, -8)
 		local head = UI.Text(form, "title", C.accent)
 		head:SetPoint("TOPLEFT", 14, -10)
 		head:SetText("New poll")
@@ -537,7 +544,7 @@ do
 			end
 		end)
 
-		list = UI.Table(page, W - formW - PAD * 2, H, {
+		list = UI.Table(page, listW, H, {
 			{ key = "q", title = "Polls", sub = true },
 			{ key = "remove", title = "", w = 70 },
 		}, 32, {
@@ -548,7 +555,11 @@ do
 				row.remove:SetScript("OnClick", function() Share.RemovePoll(row.data.id) end)
 			end,
 		})
-		list:SetPoint("TOPLEFT", formW + PAD * 2, 0)
+		list:SetPoint("TOPLEFT", 0, 0)
+		local edge = UI.Line(page)
+		edge:SetWidth(1)
+		edge:SetPoint("TOPLEFT", listW, 0)
+		edge:SetPoint("BOTTOMLEFT", listW, 0)
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
