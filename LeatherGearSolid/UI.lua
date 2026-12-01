@@ -930,7 +930,7 @@ local function BuildMinimap()
 	end
 	if broker and icon then
 		local launcher = broker:NewDataObject("LeatherGearSolid", {
-			type = "launcher", text = "Leather Gear Solid", icon = ART .. "Icon.tga",
+			type = "launcher", text = "Leather Gear Solid", icon = ART .. "Minimap.tga",
 			OnClick = UI.Toggle, OnTooltipShow = Tooltip,
 		})
 		if launcher and pcall(icon.Register, icon, "LeatherGearSolid", launcher, ns.db.ui.minimap) then
@@ -949,7 +949,7 @@ local function BuildMinimap()
 	border:SetPoint("TOPLEFT")
 	local tex = b:CreateTexture(nil, "ARTWORK")
 	tex:SetSize(18, 18)
-	tex:SetTexture(ART .. "Icon.tga")
+	tex:SetTexture(ART .. "Minimap.tga")
 	tex:SetPoint("CENTER")
 	local function Place()
 		local angle = math.rad(ns.db.ui.minimap.minimapPos or 215)

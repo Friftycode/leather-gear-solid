@@ -55,7 +55,7 @@ build 1.60.1 (71139), branch `forever` of Gethe/wow-ui-source. The Forever flavo
 | Search box | `SearchBoxTemplate` | the recipe list |
 | Filter button | `DropdownButton` with `WowStyle1FilterDropdownTemplate`, filled with `SetupMenu` and `CreateCheckbox` | the recipe list |
 
-The portrait is a 62 by 62 texture under a round mask that sits 2 above its centre (`PortraitContainer.CircleMask`), so `Art/Portrait.tga` fills the whole square and draws its mark 2 high. `SetPortraitToAsset` is a plain `SetTexture` on this client.
+The portrait is a 62 by 62 texture under a round mask that sits 2 above its centre (`PortraitContainer.CircleMask`), so `Art/Portrait.tga` fills the whole square and draws its mark 2 high. `SetPortraitToAsset` is a plain `SetTexture` on this client. The game draws a `.tga` with no smaller copies of it, so a texture much larger than its place on screen comes out grainy: `Portrait.tga` is 128 for a 62 place, `Minimap.tga` 32 for a 18 place.
 
 Not used: the icon tabs on the right side (`LargeSideTabButtonTemplate`), and `Profession-Background-Template2`,
 which is drawn for the game's own 750 wide window and its fixed panes.

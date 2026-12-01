@@ -567,7 +567,7 @@ check("every art file the addon names ships with it", (function()
 			local head = art:read(18)
 			art:close()
 			local w, hgt = head:byte(13) + head:byte(14) * 256, head:byte(15) + head:byte(16) * 256
-			if head:byte(3) ~= 2 or head:byte(17) ~= 32 or w ~= hgt or (w ~= 64 and w ~= 128 and w ~= 256) then return false end
+			if head:byte(3) ~= 2 or head:byte(17) ~= 32 or w ~= hgt or (w ~= 32 and w ~= 64 and w ~= 128 and w ~= 256) then return false end
 			seen = seen + 1
 		end
 	end
