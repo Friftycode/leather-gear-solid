@@ -119,6 +119,8 @@ ns.roster = {}
 
 function ns.RequestRoster()
 	if not IsInGuild() then return end
+	-- Without this the game lists only who is online, and everyone else would look like they left
+	if SetGuildRosterShowOffline then pcall(SetGuildRosterShowOffline, true) end
 	if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() elseif GuildRoster then GuildRoster() end
 end
 
@@ -159,18 +161,22 @@ local function Diff(g, complete)
 	end
 end
 
+local ScanClub
+
 local function ScanRoster()
 	wipe(ns.roster)
 	local total, read = 0, 0
 	if IsInGuild() then
 		total = GetNumGuildMembers() or 0
 		for i = 1, total do
-			local name, rank, rankIndex, level, class, zone, note, _, online, _, classFile = GetGuildRosterInfo(i)
+			local name, rank, rankIndex, level, class, zone, note, officerNote, online, _, classFile, _, _, _, _, _, guid = GetGuildRosterInfo(i)
 			if name and not ns.IsSecret(name) then
 				read = read + 1
 				ns.roster[ns.Short(name)] = {
 					rank = rank, rankIndex = rankIndex or 99, level = tonumber(level) or 0, class = class, classFile = classFile,
 					online = online and true or false, zone = type(zone) == "string" and zone or "", note = type(note) == "string" and note or "",
+					onote = type(officerNote) == "string" and not ns.IsSecret(officerNote) and officerNote or "",
+					guid = type(guid) == "string" and not ns.IsSecret(guid) and guid or nil, full = name,
 					away = not online and HoursAway(i) or nil,
 				}
 			end
@@ -178,9 +184,66 @@ local function ScanRoster()
 	end
 	ns.rosterReady = next(ns.roster) ~= nil
 	ns.autoRank = nil
+	ScanClub()
 	local g = ns.G()
 	if g and ns.rosterReady then Diff(g, total > 0 and read == total) end
 	ns.Fire("ROSTER")
+end
+
+-- What the game's own guild window knows about each member and the guild list leaves out: the role behind
+-- the crown after a name, and the two main professions. By short name. The skill it gives is always 1 on
+-- WoW: Forever, so it is left out; a member's own addon is what knows their skill.
+ns.club = {}
+local ROLE = Enum and Enum.ClubRoleIdentifier or { Owner = 1, Leader = 2, Moderator = 3 }
+local clubAt, clubFocused = -100, nil
+
+local function Plain(value, kind)
+	return not ns.IsSecret(value) and type(value) == kind
+end
+
+local function ReadClub()
+	local clubId = C_Club.GetGuildClubId()
+	if not clubId or ns.IsSecret(clubId) then return end
+	if clubFocused ~= clubId and C_Club.FocusMembers then
+		clubFocused = clubId
+		C_Club.FocusMembers(clubId)
+	end
+	if C_Club.AreMembersReady and C_Club.AreMembersReady(clubId) ~= true then return end
+	local ids = C_Club.GetClubMembers(clubId)
+	if not Plain(ids, "table") then return end
+	local found = {}
+	for _, id in ipairs(ids) do
+		local info = C_Club.GetMemberInfo(clubId, id)
+		if Plain(info, "table") and Plain(info.name, "string") then
+			local skills = {}
+			for i = 1, 2 do
+				local id, name = info["profession" .. i .. "ID"], info["profession" .. i .. "Name"]
+				if Plain(id, "number") and id > 0 and Plain(name, "string") and name ~= "" then
+					skills[#skills + 1] = { name }
+				end
+			end
+			found[ns.Short(info.name)] = { role = Plain(info.role, "number") and info.role or nil, p = skills }
+		end
+	end
+	return next(found) and found or nil
+end
+
+-- Inside an instance the game keeps this list to itself: what was read before stays
+function ScanClub(force)
+	if not (C_Club and C_Club.GetGuildClubId and C_Club.GetClubMembers and C_Club.GetMemberInfo) or not IsInGuild() then return end
+	if not force and GetTime() - clubAt < 30 then return end
+	clubAt = GetTime()
+	local ok, found = pcall(ReadClub)
+	if ok and found then ns.club = found end
+end
+
+for _, event in ipairs({ "CLUB_MEMBER_UPDATED", "CLUB_MEMBER_ROLE_UPDATED", "CLUB_MEMBERS_UPDATED" }) do
+	ns.On(event, function()
+		ns.Debounce("club", 2, function()
+			ScanClub(true)
+			ns.Fire("ROSTER")
+		end)
+	end)
 end
 
 local function RankIndex(name)
@@ -226,8 +289,28 @@ function ns.IsOfficer(name)
 	return g ~= nil and index ~= nil and index <= ns.OfficerRank()
 end
 
+-- The icon after a name: the game's own, from the role the game gives the member. Where the game does not
+-- say, the guild master and the officer ranks get it.
+local LEADER, ASSISTANT = "Interface\\GroupFrame\\UI-Group-LeaderIcon", "Interface\\GroupFrame\\UI-Group-AssistantIcon"
+function ns.RankIcon(name)
+	local role = ns.club[name] and ns.club[name].role
+	if role then
+		if role == ROLE.Owner or role == ROLE.Leader then return LEADER end
+		return role == ROLE.Moderator and ASSISTANT or nil
+	end
+	if ns.IsGM(name) then return LEADER end
+	return ns.IsOfficer(name) and ASSISTANT or nil
+end
+
 function ns.MOTD()
 	local text = C_GuildInfo and C_GuildInfo.GetMOTD and C_GuildInfo.GetMOTD() or (GetGuildRosterMOTD and GetGuildRosterMOTD())
+	return type(text) == "string" and not ns.IsSecret(text) and text or ""
+end
+
+-- The guild information text, as the game's guild window shows it under the message of the day
+function ns.GuildInfoText()
+	local read = C_GuildInfo and C_GuildInfo.GetInfoText or GetGuildInfoText
+	local text = read and read()
 	return type(text) == "string" and not ns.IsSecret(text) and text or ""
 end
 

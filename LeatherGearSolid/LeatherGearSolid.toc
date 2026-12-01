@@ -2,7 +2,7 @@
 ## Title: Leather Gear Solid
 ## Notes: The guild's own window: home, guild chat, members, professions, guild bank, group finder, polls, guildmates on the map, raid team, raid nights with signups, gear check, loot wishlists with priorities, raid drops and loot history. Shared only inside your own guild. /lgs
 ## Author: Friftycode
-## Version: 2026.12.1
+## Version: 2026.12.1.7
 ## SavedVariables: LeatherGearSolidDB
 ## X-License: MIT
 ## X-Website: https://github.com/Friftycode/leather-gear-solid

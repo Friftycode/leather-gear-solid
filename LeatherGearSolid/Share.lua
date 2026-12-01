@@ -503,15 +503,48 @@ function Share.SetMain(text)
 	return text
 end
 
--- Every profession somebody in the guild shared, as rows for a list
+-- A member's professions, the two main ones first. The game knows the main ones of every member but not
+-- their skill; the member's own addon adds the skill, and cooking, first aid and fishing.
+local SECONDARY = { Cooking = true, ["First Aid"] = true, Fishing = true }
+function Share.ProfessionsOf(name)
+	local out, at = {}, {}
+	local function Add(entry)
+		local i = at[entry[1]]
+		if i then
+			out[i][2] = entry[2] or out[i][2]
+		else
+			out[#out + 1] = { entry[1], entry[2] }
+			at[entry[1]] = #out
+		end
+	end
+	for _, entry in ipairs(ns.club[name] and ns.club[name].p or {}) do Add(entry) end
+	local profile = Share.Profile(name)
+	for _, entry in ipairs(profile and profile.p or {}) do Add(entry) end
+	table.sort(out, function(a, b)
+		if (SECONDARY[a[1]] or false) ~= (SECONDARY[b[1]] or false) then return not SECONDARY[a[1]] end
+		return a[1] < b[1]
+	end)
+	return out
+end
+
+-- "Tailoring 295, Enchanting"; the skill where it is known. Main only leaves out cooking, first aid and fishing
+function Share.ProfessionText(name, mainOnly, separator)
+	local parts = {}
+	for _, entry in ipairs(Share.ProfessionsOf(name)) do
+		if not (mainOnly and SECONDARY[entry[1]]) then parts[#parts + 1] = entry[2] and (entry[1] .. " " .. entry[2]) or entry[1] end
+	end
+	return table.concat(parts, separator or ", ")
+end
+
+-- Every profession known in the guild, as rows for a list
 function Share.Skills()
-	local g, rows = ns.G(), {}
-	if g and g.profiles then
-		for name, r in pairs(g.profiles) do
-			if not ns.rosterReady or ns.roster[name] then
-				for _, entry in ipairs(r.p or {}) do
-					rows[#rows + 1] = { name = name, prof = entry[1], skill = entry[2] }
-				end
+	local g, rows, names = ns.G(), {}, {}
+	for name in pairs(ns.club) do names[name] = true end
+	for name in pairs(g and g.profiles or {}) do names[name] = true end
+	for name in pairs(names) do
+		if not ns.rosterReady or ns.roster[name] then
+			for _, entry in ipairs(Share.ProfessionsOf(name)) do
+				rows[#rows + 1] = { name = name, prof = entry[1], skill = entry[2] }
 			end
 		end
 	end

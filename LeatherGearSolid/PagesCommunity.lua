@@ -59,15 +59,15 @@ do
 	end
 
 	local function Build(page)
-		local listW = 270
-		search = UI.Edit(page, 240, 26, "Search the whole bank")
-		search:SetPoint("TOPLEFT", listW + PAD, -PAD)
+		local listW = 240
+		search = UI.Edit(page, 220, 22, "Search the whole bank")
+		search:SetPoint("TOPLEFT", listW + PAD + 4, -9)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		gold = UI.Text(page, "body", C.accent)
-		gold:SetPoint("TOPRIGHT", -PAD, -PAD - 6)
+		gold:SetPoint("TOPRIGHT", -PAD, -14)
 		tabs = UI.Table(page, listW, H, {
 			{ key = "name", title = "Tab", sub = true },
-		}, 40, {
+		}, 32, {
 			empty = "Nobody with the addon has opened the guild bank yet.",
 			selected = function(d) return d.n == picked and search:GetText() == "" end,
 			onClick = function(d)
@@ -81,11 +81,11 @@ do
 		edge:SetWidth(1)
 		edge:SetPoint("TOPLEFT", listW, 0)
 		edge:SetPoint("BOTTOMLEFT", listW, 0)
-		items = UI.Table(page, W - listW, H - 46 - 28, {
+		items = UI.Table(page, W - listW, H - 38 - 22, {
 			{ key = "icon", title = "", w = 24, icon = true },
 			{ key = "item", title = "Item", sub = true },
 			{ key = "count", title = "Count", w = 50, align = "RIGHT", color = C.accent },
-		}, 32, {
+		}, 28, {
 			empty = "Nothing here.",
 			build = function(row)
 				row:HookScript("OnEnter", function(self)
@@ -98,15 +98,13 @@ do
 				row:HookScript("OnLeave", GameTooltip_Hide)
 			end,
 		})
-		items:SetPoint("TOPLEFT", listW, -46)
+		items:SetPoint("TOPLEFT", listW, -38)
 		foot = UI.Note(page, "")
-		foot:SetPoint("BOTTOMLEFT", listW + PAD, 8)
-		local how = UI.Note(page, "Updated each time a member with the addon opens the bank.")
-		how:SetPoint("BOTTOMRIGHT", -PAD, 8)
+		foot:SetPoint("BOTTOMLEFT", listW + PAD, 6)
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "bank", group = "Workshop", nav = "Bank", title = "Guild bank", subtitle = "What is in the guild bank, as a member last saw it.",
+		key = "bank", group = "Workshop", nav = "Bank", title = "Guild bank",
 		build = Build, refresh = Refresh,
 	}
 end
@@ -119,7 +117,8 @@ do
 	local list, answers, form, live, what, start, close
 	local needChips, roleChips = {}, {}
 	local need = { Tank = true, Healer = true, DPS = true }
-	local LEFT_W = 540
+	local LEFT_W = 560
+	local CARD_H = 98
 
 	local function Refresh()
 		local mine, rows = Groups.Mine(), {}
@@ -145,20 +144,21 @@ do
 	end
 
 	local function Build(page)
-		local card = UI.Card(page, "Your group", LEFT_W - PAD, 150)
-		card:SetPoint("TOPLEFT", PAD, -PAD)
+		local card = UI.Card(page, "Your group", LEFT_W - PAD, CARD_H)
+		card:SetPoint("TOPLEFT", PAD, -8)
+		card.title:SetPoint("TOPLEFT", 14, -9)
 		local inner = LEFT_W - PAD - 28
 
 		form = CreateFrame("Frame", nil, card)
 		form:SetAllPoints()
-		what = UI.Edit(form, inner, 26, "What are you forming? Stratholme, Barrow Deeps, a quest ...")
-		what:SetPoint("TOPLEFT", 14, -34)
+		what = UI.Edit(form, inner - 6, 22, "What are you forming? Stratholme, Barrow Deeps, a quest ...")
+		what:SetPoint("TOPLEFT", 18, -28)
 		what:SetMaxLetters(40)
 		local label = UI.Label(form, "Still missing")
-		label:SetPoint("TOPLEFT", 14, -74)
+		label:SetPoint("BOTTOMLEFT", 14, 16)
 		for i, role in ipairs(Groups.ROLES) do
-			local chip = UI.Button(form, role, 70, 24, "chip")
-			chip:SetPoint("TOPLEFT", 96 + (i - 1) * 76, -68)
+			local chip = UI.Button(form, role, 66, 24, "chip")
+			chip:SetPoint("BOTTOMLEFT", 96 + (i - 1) * 72, 10)
 			chip.role = role
 			chip:SetScript("OnClick", function()
 				need[role] = not need[role]
@@ -166,8 +166,8 @@ do
 			end)
 			needChips[i] = chip
 		end
-		start = UI.Button(form, "Start a group", 130, 28, "primary")
-		start:SetPoint("BOTTOMLEFT", 14, 12)
+		start = UI.Button(form, "Start a group", 120, 24, "primary")
+		start:SetPoint("BOTTOMRIGHT", -14, 10)
 		start:SetScript("OnClick", function()
 			if Groups.Post(what:GetText(), need) then
 				what:SetText("")
@@ -180,29 +180,26 @@ do
 		live = CreateFrame("Frame", nil, card)
 		live:SetAllPoints()
 		live.text = UI.Text(live, "bold")
-		live.text:SetPoint("TOPLEFT", 14, -36)
+		live.text:SetPoint("TOPLEFT", 14, -28)
 		live.text:SetWidth(inner)
-		live.text:SetSpacing(6)
+		live.text:SetSpacing(4)
 		live.text:SetJustifyV("TOP")
-		local shown = UI.Note(live, "Guildmates with the addon see it under Guild, Groups. It closes by itself after two hours.")
-		shown:SetPoint("TOPLEFT", 14, -84)
-		shown:SetWidth(inner)
-		close = UI.Button(live, "Close my group", 130, 28)
-		close:SetPoint("BOTTOMLEFT", 14, 12)
+		close = UI.Button(live, "Close my group", 120, 24)
+		close:SetPoint("BOTTOMRIGHT", -14, 10)
 		close:SetScript("OnClick", function() Groups.Close() end)
 
-		list = UI.Table(page, LEFT_W, H - 150 - PAD * 2, {
+		list = UI.Table(page, LEFT_W, H - CARD_H - 14, {
 			{ key = "dot", title = "", w = 14 },
-			{ key = "player", title = "Leader", w = 150, sub = true },
+			{ key = "player", title = "Leader", w = 136, sub = true },
 			{ key = "what", title = "Forming" },
 			{ key = "need", title = "Needs", w = 110, color = C.sec },
 			{ key = "age", title = "", w = 34, font = "small", color = C.muted },
 			{ key = "join", title = "", w = 84 },
-		}, 38, {
+		}, 32, {
 			empty = "No group is forming in the guild right now.",
 			build = function(row)
 				row.dot = UI.Dot(row, 12)
-				row.join = UI.Button(row, "I can come", 84, 24, "primary")
+				row.join = UI.Button(row, "I can come", 84, 22, "primary")
 				row.join:SetPoint("RIGHT", -12, 0)
 				row.join:SetScript("OnClick", function() Groups.Join(row.data.leader) end)
 			end,
@@ -217,15 +214,16 @@ do
 				row.join:SetOn(not d.asked)
 			end,
 		})
-		list:SetPoint("TOPLEFT", 0, -(150 + PAD * 2))
+		list:SetPoint("TOPLEFT", 0, -(CARD_H + 14))
 
 		local sideW = W - LEFT_W - PAD
-		local roleCard = UI.Card(page, "You play", sideW, 70)
-		roleCard:SetPoint("TOPLEFT", LEFT_W, -PAD)
+		local roleCard = UI.Card(page, "You play", sideW, 62)
+		roleCard:SetPoint("TOPLEFT", LEFT_W, -8)
+		roleCard.title:SetPoint("TOPLEFT", 14, -9)
 		local chipW = math.floor((sideW - 28 - 12) / 3)
 		for i, role in ipairs(Groups.ROLES) do
 			local chip = UI.Button(roleCard, role, chipW, 24, "chip")
-			chip:SetPoint("TOPLEFT", 14 + (i - 1) * (chipW + 6), -34)
+			chip:SetPoint("TOPLEFT", 14 + (i - 1) * (chipW + 6), -28)
 			chip.role = role
 			chip:SetScript("OnClick", function()
 				ns.db.ui.role = role
@@ -233,23 +231,23 @@ do
 			end)
 			roleChips[i] = chip
 		end
-		answers = UI.Table(page, sideW + PAD, H - 70 - PAD * 2, {
+		answers = UI.Table(page, sideW + PAD, H - 62 - 14, {
 			{ key = "player", title = "Wants to join your group", sub = true },
 			{ key = "invite", title = "", w = 70 },
-		}, 38, {
+		}, 32, {
 			empty = "Answers to your own group show here.",
 			build = function(row)
-				row.invite = UI.Button(row, "Invite", 66, 24, "primary")
+				row.invite = UI.Button(row, "Invite", 66, 22, "primary")
 				row.invite:SetPoint("RIGHT", -12, 0)
 				row.invite:SetScript("OnClick", function() UI.Invite(row.data.name) end)
 			end,
 			fill = function(row, d) row.cells.player:SetTextColor(ns.ClassColor(d.name)) end,
 		})
-		answers:SetPoint("TOPLEFT", LEFT_W - PAD, -(70 + PAD * 2))
+		answers:SetPoint("TOPLEFT", LEFT_W - PAD, -(62 + 14))
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "groups", group = "Guild", title = "Groups", subtitle = "Find guildmates for a dungeon or a raid. Right-click a leader to whisper.",
+		key = "groups", group = "Guild", title = "Groups",
 		build = Build, refresh = Refresh,
 	}
 end
@@ -259,7 +257,7 @@ end
 do
 	local list, card, make
 	local picked
-	local LIST_W = 300
+	local LIST_W = 280
 
 	local function Left(poll)
 		local seconds = poll.ends - ns.Now()
@@ -304,10 +302,10 @@ do
 	end
 
 	local function Build(page)
-		list = UI.Table(page, LIST_W, H - 44, {
+		list = UI.Table(page, LIST_W, H - 38, {
 			{ key = "q", title = "Poll", sub = true },
 			{ key = "mark", title = "", w = 44, font = "small" },
-		}, 40, {
+		}, 32, {
 			empty = "No polls yet.",
 			selected = function(d) return d.id == picked end,
 			onClick = function(d)
@@ -321,9 +319,9 @@ do
 				row:SetAlpha(d.open and 1 or 0.6)
 			end,
 		})
-		list:SetPoint("TOPLEFT", 0, -44)
-		make = UI.Button(page, "Make a poll", 110, 24)
-		make:SetPoint("TOPLEFT", PAD, -PAD)
+		list:SetPoint("TOPLEFT", 0, -38)
+		make = UI.Button(page, "Make a poll", 110, 22)
+		make:SetPoint("TOPLEFT", PAD, -9)
 		make:SetScript("OnClick", function() UI.Open("makepoll") end)
 		local edge = UI.Line(page)
 		edge:SetWidth(1)
@@ -331,38 +329,38 @@ do
 		edge:SetPoint("BOTTOMLEFT", LIST_W, 0)
 
 		local cardW = W - LIST_W - PAD * 2
-		card = UI.Card(page, nil, cardW, H - PAD * 2)
-		card:SetPoint("TOPLEFT", LIST_W + PAD, -PAD)
+		card = UI.Card(page, nil, cardW, H - 16)
+		card:SetPoint("TOPLEFT", LIST_W + PAD, -8)
 		card.question = UI.Text(card, "title", C.accent)
-		card.question:SetPoint("TOPLEFT", 14, -14)
+		card.question:SetPoint("TOPLEFT", 14, -10)
 		card.question:SetWidth(cardW - 28)
-		card.question:SetHeight(44)
+		card.question:SetHeight(34)
 		card.question:SetJustifyV("TOP")
 		card.meta = UI.Note(card, "")
-		card.meta:SetPoint("TOPLEFT", 14, -62)
-		card.barW = cardW - 28 - 260 - 90
+		card.meta:SetPoint("TOPLEFT", 14, -48)
+		card.barW = cardW - 28 - 240 - 90
 		card.rows = {}
 		for i = 1, 5 do
 			local row = CreateFrame("Frame", nil, card)
-			row:SetSize(cardW - 28, 30)
-			row:SetPoint("TOPLEFT", 14, -92 - (i - 1) * 38)
-			row.button = UI.Button(row, "", 250, 26, "chip")
+			row:SetSize(cardW - 28, 28)
+			row:SetPoint("TOPLEFT", 14, -70 - (i - 1) * 34)
+			row.button = UI.Button(row, "", 230, 26, "chip")
 			row.button:SetPoint("LEFT")
 			row.button:SetScript("OnClick", function() if picked then Share.Vote(picked, i) end end)
 			row.bar = row:CreateTexture(nil, "ARTWORK")
 			row.bar:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.55)
-			row.bar:SetPoint("LEFT", 260, 0)
+			row.bar:SetPoint("LEFT", 240, 0)
 			row.bar:SetHeight(12)
 			row.count = UI.Text(row, "body", C.sec)
 			row.count:SetPoint("RIGHT")
 			card.rows[i] = row
 		end
 		card.hint = UI.Note(card, "")
-		card.hint:SetPoint("BOTTOMLEFT", 14, 14)
+		card.hint:SetPoint("BOTTOMLEFT", 14, 10)
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "polls", group = "Guild", title = "Polls", subtitle = "The officers ask, everyone has one vote.",
+		key = "polls", group = "Guild", title = "Polls",
 		build = Build, refresh = Refresh,
 	}
 end

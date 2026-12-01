@@ -9,6 +9,7 @@ ignore:
   - .github
   - test
   - assets
+  - docs
   - README.md
   - CURSEFORGE.md
   - .gitattributes

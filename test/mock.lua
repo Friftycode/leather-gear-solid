@@ -1,30 +1,76 @@
 local DIR = ROOT .. "LeatherGearSolid/"
 local FILES = { "Core.lua", "Comm.lua", "Data.lua", "Store.lua", "Share.lua", "Bank.lua", "Gear.lua", "Groups.lua", "Map.lua", "Loot.lua", "UI.lua", "PagesGuild.lua", "PagesCommunity.lua", "PagesRaid.lua", "PagesLoot.lua", "PagesOfficer.lua" }
 clock, timers, clients, sent = 1000, {}, {}, 0
+OBJECTS = {}
 local BASE = 1796100000
 
-local function Stub()
-	local o = { handlers = {}, shown = true, text = "" }
+-- Every frame, texture and text remembers its size and anchors, so a test can work out where it sits
+local function Stub(parent)
+	local o = { handlers = {}, shown = true, text = "", parent = parent, points = {} }
 	local fixed = {
+		SetSize = function(self, w, h) self.w, self.h = w, h end,
+		SetWidth = function(self, w) self.w = w end, SetHeight = function(self, h) self.h = h end,
+		ClearAllPoints = function(self) self.points, self.all = {}, nil end,
+		SetAllPoints = function(self, other) self.all = type(other) == "table" and other or true end,
+		SetPoint = function(self, point, a, b2, c2, d)
+			local rel, relPoint, x, y
+			if type(a) == "number" then x, y = a, b2 elseif type(a) == "table" then rel, relPoint, x, y = a, b2, c2, d end
+			self.points[#self.points + 1] = { point, rel, type(relPoint) == "string" and relPoint or point, x or 0, y or 0 }
+		end,
 		SetScript = function(self, k, f) self.handlers[k] = f end,
 		HookScript = function(self, k, f) local old = self.handlers[k]; self.handlers[k] = function(...) if old then old(...) end f(...) end end,
 		GetScript = function(self, k) return self.handlers[k] end,
-		CreateTexture = function() return Stub() end, CreateFontString = function() return Stub() end,
+		CreateTexture = function(self) return Stub(self) end,
+		CreateFontString = function(self) local fs = Stub(self) fs.isText = true return fs end,
 		SetText = function(self, t) self.text = t; if self.handlers.OnTextChanged then self.handlers.OnTextChanged(self, false) end end,
 		GetText = function(self) return self.text end,
-		Show = function(self) self.shown = true end, Hide = function(self) self.shown = false end,
-		SetShown = function(self, v) self.shown = v and true or false end,
+		Show = function(self) self:SetShown(true) end, Hide = function(self) self:SetShown(false) end,
+		SetShown = function(self, v)
+			local was = self.shown
+			self.shown = v and true or false
+			if was and not self.shown and self.handlers.OnHide then self.handlers.OnHide(self) end
+		end,
 		SetEnabled = function(self, v) self.disabled = not v end,
-		GetFontString = function(self) local fs = rawget(self, "fontString") if not fs then fs = Stub() rawset(self, "fontString", fs) end return fs end,
+		GetFontString = function(self) local fs = rawget(self, "fontString") if not fs then fs = Stub() fs.text = rawget(self, "text") rawset(self, "fontString", fs) end return fs end,
 		IsShown = function(self) return self.shown end, IsVisible = function(self) return self.shown end,
-		GetStringWidth = function() return 80 end, GetWidth = function() return 140 end,
+		GetStringWidth = function() return 80 end, GetWidth = function(self) return rawget(self, "w") or 140 end,
 		GetFont = function() return "font", 12, "" end, HasFocus = function(self) return self.focus end,
 		SetFocus = function(self) self.focus = true if self.handlers.OnEditFocusGained then self.handlers.OnEditFocusGained(self) end end,
 		ClearFocus = function(self) self.focus = false end, GetCenter = function() return 0, 0 end,
 		GetEffectiveScale = function() return 1 end, RegisterEvent = function(self, e) if e == "NOPE_EVENT" then error("x") end end,
 		Click = function(self, ...) if self.handlers.OnClick then self.handlers.OnClick(self, ...) end end,
 	}
+	OBJECTS[#OBJECTS + 1] = o
 	return setmetatable(o, { __index = function(_, k) return fixed[k] or function() end end })
+end
+
+-- Where something sits, in the coordinates of whichever ancestor has a rect set by hand: left, top, right
+-- and bottom, with y growing downward. nil when its anchors do not say.
+function Rect(f, depth)
+	depth = depth or 0
+	if type(f) ~= "table" or depth > 40 then return nil end
+	local known = rawget(f, "rect")
+	if known then return known end
+	local all = rawget(f, "all")
+	if all then return Rect(all == true and rawget(f, "parent") or all, depth + 1) end
+	local l, t, r, b, cx, cy
+	for _, p in ipairs(rawget(f, "points") or {}) do
+		local ref = Rect(p[2] or rawget(f, "parent"), depth + 1)
+		if not ref then return nil end
+		local rp = p[3]
+		local ax = rp:find("LEFT") and ref.l or rp:find("RIGHT") and ref.r or (ref.l + ref.r) / 2
+		local ay = rp:find("TOP") and ref.t or rp:find("BOTTOM") and ref.b or (ref.t + ref.b) / 2
+		ax, ay = ax + p[4], ay - p[5]
+		if p[1]:find("LEFT") then l = ax elseif p[1]:find("RIGHT") then r = ax else cx = ax end
+		if p[1]:find("TOP") then t = ay elseif p[1]:find("BOTTOM") then b = ay else cy = ay end
+	end
+	local w, h = rawget(f, "w"), rawget(f, "h")
+	if rawget(f, "isText") then w, h = w or 0, h or 12 end
+	if not l and r and w then l = r - w elseif not l and cx and w then l = cx - w / 2 end
+	if not r and l and w then r = l + w end
+	if not t and b and h then t = b - h elseif not t and cy and h then t = cy - h / 2 end
+	if not b and t and h then b = t + h end
+	if l and t and r and b then return { l = l, t = t, r = r, b = b } end
 end
 
 function NewClient(first, surname, guild, rankIndex, roster)
@@ -33,7 +79,7 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	local c = { env = env, name = full, guild = guild, inbox = {} }
 	env._G = env
 	c.frames = {}
-	env.CreateFrame = function(kind, name, parent) local f = Stub(); if name then env[name] = f end; f.kind = kind; f.parent = parent; c.eventFrame = c.eventFrame or f; c.frames[#c.frames + 1] = f; return f end
+	env.CreateFrame = function(kind, name, parent) local f = Stub(parent); if name then env[name] = f end; f.kind = kind; c.eventFrame = c.eventFrame or f; c.frames[#c.frames + 1] = f; return f end
 	env.CreateFont = function() return Stub() end
 	env.UIParent, env.Minimap, env.GameTooltip, env.ItemRefTooltip = Stub(), Stub(), Stub(), Stub()
 	env.GameFontHighlight, env.DEFAULT_CHAT_FRAME = Stub(), { AddMessage = function(_, t) c.lastPrint = t; if VERBOSE then print("[" .. first .. "] " .. t) end end }
@@ -47,7 +93,7 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	env.IsInGuild = function() return guild ~= nil end
 	env.GetGuildInfo = function() return guild, "Rank" .. rankIndex, rankIndex end
 	env.GetNumGuildMembers = function() return #roster end
-	env.GetGuildRosterInfo = function(i) local r = roster[i]; return r[1] .. "-77", "Rank" .. r[2], r[2], 60, r[3], "", "", "", true, 0, r[3]:upper() end
+	env.GetGuildRosterInfo = function(i) local r = roster[i]; return r[1] .. "-77", "Rank" .. r[2], r[2], 60, r[3], "", r[4] or "", r[5] or "", true, 0, r[3]:upper(), 0, 0, false, false, 0, "Player-77-" .. i end
 	env.GetNumGroupMembers = function() return 0 end
 	env.IsInRaid, env.IsInGroup = function() return false end, function() return false end
 	env.IsInInstance = function() return c.inRaid, c.inRaid and "raid" or "none" end
@@ -75,6 +121,35 @@ function NewClient(first, surname, guild, rankIndex, roster)
 			return 0
 		end,
 	}
+	-- The game's own member list: a role and two professions for some members, as the guild window has them
+	c.club = {}
+	env.Enum = { ClubRoleIdentifier = { Owner = 1, Leader = 2, Moderator = 3, Member = 4 }, ClubStreamType = { Guild = 1, Officer = 2 } }
+	env.issecretvalue = function(v) return type(v) == "table" and rawget(v, "secret") == true end
+	env.C_Club = {
+		GetGuildClubId = function() return guild and 7 or nil end,
+		FocusMembers = function() c.focusedMembers = true end,
+		GetClubMembers = function()
+			if c.lockdown then return { secret = true } end
+			local ids = {}
+			for i in ipairs(roster) do ids[i] = i end
+			return ids
+		end,
+		GetMemberInfo = function(_, id)
+			local r = roster[id]
+			local extra = c.club[r[1]] or {}
+			return { name = r[1] .. "-77", role = extra.role, profession1ID = extra.p1 and 164 or 0, profession1Name = extra.p1, profession1Rank = extra.r1,
+				profession2ID = extra.p2 and 165 or 0, profession2Name = extra.p2, profession2Rank = extra.r2 }
+		end,
+	}
+	-- What WoW: Forever refuses an addon. A call to any of them is a bug: the test notes it.
+	local function Forbidden(name) return function() FORBIDDEN = name end end
+	env.C_GuildInfo = {}
+	for _, name in ipairs({ "SetNote", "SetGuildRankOrder", "SetMOTD", "SetInfoText", "Invite", "Promote", "Demote", "Uninvite", "RemoveFromGuild" }) do
+		env.C_GuildInfo[name] = Forbidden("C_GuildInfo." .. name)
+	end
+	env.C_Club.SendMessage = Forbidden("C_Club.SendMessage")
+	env.StaticPopup_Show = Forbidden("StaticPopup_Show")
+	env.SendChatMessage = function(text, kind) c.said = { text, kind } end
 	local ns = {}
 	c.ns = ns
 	for _, file in ipairs(FILES) do

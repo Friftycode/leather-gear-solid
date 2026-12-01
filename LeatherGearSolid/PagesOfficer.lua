@@ -23,7 +23,7 @@ do
 	local roleButtons, classChips = {}, {}
 	local picked, loaded, armed
 	local toggles = { fits = true, cap = true, free = true }
-	local SLOT_W, CARD_W = 290, 250
+	local SLOT_W, CARD_W = 300, 250
 	local PICK_W = W - SLOT_W - CARD_W - PAD * 2
 
 	local function Row()
@@ -42,7 +42,7 @@ do
 			end
 			rows[#rows + 1] = {
 				n = i, role = row.r, name = row.p, player = row.p or "Open",
-				playerSub = Store.RowSpec(row) or (not row.p and #row.c > 0 and ns.WantedText(row)) or "",
+				spec = Store.RowSpec(row) or (not row.p and #row.c > 0 and ns.WantedText(row)) or "",
 			}
 		end
 		if picked and picked > #rows then picked = #rows > 0 and #rows or nil end
@@ -82,8 +82,8 @@ do
 			if (not toggles.fits or fits) and (not toggles.cap or m.level >= ns.LEVEL_CAP) and (not toggles.free or not placed[name])
 				and (find == "" or name:lower():find(find, 1, true)) then
 				list[#list + 1] = {
-					name = name, player = name, level = m.level, online = m.online,
-					where = placed[name] and ("place " .. placed[name]) or (m.class or ""),
+					name = name, player = placed[name] and (name .. "  |cff948a78place " .. placed[name] .. "|r") or name,
+					level = m.level, online = m.online,
 				}
 			end
 		end
@@ -98,9 +98,9 @@ do
 
 	local function Build(page)
 		-- Left: the places
-		Field(page, "Raid", PAD, -PAD - 6)
-		nameEdit = UI.Edit(page, 150, 26, "Raid name")
-		nameEdit:SetPoint("TOPLEFT", PAD + 34, -PAD)
+		Field(page, "Raid", PAD, -14)
+		nameEdit = UI.Edit(page, 130, 22, "Raid name")
+		nameEdit:SetPoint("TOPLEFT", PAD + 38, -9)
 		nameEdit:SetMaxLetters(40)
 		local function SaveName()
 			local g = ns.G()
@@ -112,12 +112,13 @@ do
 		end)
 		nameEdit:HookScript("OnEditFocusLost", SaveName)
 		count = UI.Text(page, "small", C.muted)
-		count:SetPoint("TOPLEFT", PAD, -PAD - 34)
-		slots = UI.Table(page, SLOT_W, H - 58 - 46, {
-			{ key = "n", title = "#", w = 18, align = "RIGHT", color = C.muted },
-			{ key = "role", title = "Role", w = 50 },
-			{ key = "player", title = "Player", sub = true },
-		}, 36, {
+		count:SetPoint("TOPLEFT", PAD + 178, -14)
+		slots = UI.Table(page, SLOT_W, H - 38 - 34, {
+			{ key = "n", title = "#", w = 16, align = "RIGHT", color = C.muted },
+			{ key = "role", title = "Role", w = 46 },
+			{ key = "player", title = "Player" },
+			{ key = "spec", title = "Spec", w = 84, font = "small", color = C.sec },
+		}, 22, {
 			empty = "No places yet. Add the first one below.",
 			selected = function(d) return d.n == picked end,
 			onClick = function(d)
@@ -134,15 +135,15 @@ do
 				end
 			end,
 		})
-		slots:SetPoint("TOPLEFT", 0, -58)
-		local add = UI.Button(page, "Add a place", 110, 26, "primary")
-		add:SetPoint("BOTTOMLEFT", PAD, 10)
+		slots:SetPoint("TOPLEFT", 0, -38)
+		local add = UI.Button(page, "Add a place", 110, 22, "primary")
+		add:SetPoint("BOTTOMLEFT", PAD, 7)
 		add:SetScript("OnClick", function()
 			local n = Store.RaidAdd()
 			if n then picked, loaded = n, nil end
 		end)
-		importButton = UI.Button(page, "Import Recruiter", 130, 26)
-		importButton:SetPoint("BOTTOMLEFT", PAD + 118, 10)
+		importButton = UI.Button(page, "Import Recruiter", 130, 22)
+		importButton:SetPoint("BOTTOMLEFT", PAD + 116, 7)
 		importButton:SetScript("OnClick", function(self)
 			if armed and GetTime() - armed < 4 then
 				armed = nil
@@ -161,41 +162,41 @@ do
 		edge:SetPoint("BOTTOMLEFT", SLOT_W, 0)
 
 		-- Middle: the picked place
-		card = UI.Card(page, nil, CARD_W, H - PAD * 2)
-		card:SetPoint("TOPLEFT", SLOT_W + PAD, -PAD)
+		card = UI.Card(page, nil, CARD_W, H - 16)
+		card:SetPoint("TOPLEFT", SLOT_W + PAD, -8)
 		card.title = UI.Text(card, "title", C.accent)
-		card.title:SetPoint("TOPLEFT", 14, -12)
+		card.title:SetPoint("TOPLEFT", 14, -10)
 		card.empty = UI.Note(card, "Pick a place on the left to change it, or add a new one.")
-		card.empty:SetPoint("TOPLEFT", 14, -44)
+		card.empty:SetPoint("TOPLEFT", 14, -40)
 		card.empty:SetWidth(CARD_W - 28)
 		local body = CreateFrame("Frame", nil, card)
 		body:SetAllPoints()
 		card.body = body
 		local inner = CARD_W - 28
 
-		Field(body, "Role", 14, -48)
+		Field(body, "Role", 14, -34)
 		local bw = math.floor((inner - 12) / 3)
 		for i, role in ipairs(ROLES) do
-			local b = UI.Button(body, role, bw, 24, "chip")
-			b:SetPoint("TOPLEFT", 14 + (i - 1) * (bw + 6), -64)
+			local b = UI.Button(body, role, bw, 22, "chip")
+			b:SetPoint("TOPLEFT", 14 + (i - 1) * (bw + 6), -48)
 			b.role = role
 			b:SetScript("OnClick", function() Store.RaidRole(picked, role) end)
 			roleButtons[i] = b
 		end
 
-		Field(body, "Classes wanted in this place", 14, -104)
+		Field(body, "Classes wanted in this place", 14, -78)
 		for i, class in ipairs(CLASSES) do
 			local col, line = (i - 1) % 3, math.floor((i - 1) / 3)
-			local b = UI.Button(body, class, bw, 24, "chip")
-			b:SetPoint("TOPLEFT", 14 + col * (bw + 6), -120 - line * 29)
+			local b = UI.Button(body, class, bw, 22, "chip")
+			b:SetPoint("TOPLEFT", 14 + col * (bw + 6), -92 - line * 25)
 			b.class = class
 			b:SetScript("OnClick", function() Store.RaidClass(picked, class) end)
 			classChips[i] = b
 		end
 
-		Field(body, "Spec", 14, -218)
-		card.spec = UI.Edit(body, inner, 26, "Holy, Ret, Feral ...")
-		card.spec:SetPoint("TOPLEFT", 14, -234)
+		Field(body, "Spec", 14, -176)
+		card.spec = UI.Edit(body, inner - 44, 22, "Holy, Ret, Feral ...")
+		card.spec:SetPoint("TOPLEFT", 58, -171)
 		card.spec:SetMaxLetters(16)
 		local function SaveSpec()
 			local row = Row()
@@ -207,66 +208,64 @@ do
 		end)
 		card.spec:HookScript("OnEditFocusLost", SaveSpec)
 
-		Field(body, "Player", 14, -276)
+		Field(body, "Player", 14, -206)
 		card.player = UI.Text(body, "bold")
-		card.player:SetPoint("TOPLEFT", 14, -293)
-		card.player:SetWidth(inner)
+		card.player:SetPoint("TOPLEFT", 58, -205)
+		card.player:SetWidth(inner - 44)
 		card.player:SetWordWrap(false)
-		card.remove = UI.Button(body, "Take the player out", inner, 26)
-		card.remove:SetPoint("TOPLEFT", 14, -316)
+		card.remove = UI.Button(body, "Take the player out", inner, 22)
+		card.remove:SetPoint("TOPLEFT", 14, -226)
 		card.remove:SetScript("OnClick", function() Store.RaidPlayer(picked, nil) end)
 
-		Field(body, "Order in the list", 14, -360)
-		local half = math.floor((inner - 6) / 2)
-		card.up = UI.Button(body, "Move up", half, 26)
-		card.up:SetPoint("TOPLEFT", 14, -376)
+		-- The place itself: its order in the list, or out of the team
+		local w = math.floor((inner - 12) / 3)
+		card.up = UI.Button(body, "Move up", w, 22)
+		card.up:SetPoint("BOTTOMLEFT", 14, 10)
 		card.up:SetScript("OnClick", function()
 			if Store.RaidMove(picked, -1) then picked, loaded = picked - 1, nil end
 		end)
-		card.down = UI.Button(body, "Move down", half, 26)
-		card.down:SetPoint("TOPLEFT", 14 + half + 6, -376)
+		card.down = UI.Button(body, "Move down", w, 22)
+		card.down:SetPoint("BOTTOMLEFT", 14 + w + 6, 10)
 		card.down:SetScript("OnClick", function()
 			if Store.RaidMove(picked, 1) then picked, loaded = picked + 1, nil end
 		end)
-
-		local delete = UI.Button(body, "Remove this place", inner, 26, "ghost")
-		delete:SetPoint("BOTTOMLEFT", 14, 14)
+		local delete = UI.Button(body, "Remove", w, 22, "ghost")
+		delete:SetPoint("BOTTOMLEFT", 14 + (w + 6) * 2, 10)
 		delete.text:SetTextColor(C.bad[1], C.bad[2], C.bad[3])
 		delete:SetScript("OnClick", function()
 			Store.RaidRemove(picked)
 			loaded = nil
 		end)
-		local saved = UI.Note(body, "Every change is saved and shared with the guild at once.")
-		saved:SetPoint("BOTTOMLEFT", 14, 50)
-		saved:SetWidth(inner)
+		UI.Tip(delete, "Remove this place", "Takes the place out of the team.")
+		Field(body, "This place", 14, -(H - 16) + 50)
 
 		-- Right: the guild's members to pick from
 		local x = SLOT_W + CARD_W + PAD * 2
 		local title = UI.Text(page, "bold", C.accent)
-		title:SetPoint("TOPLEFT", x, -PAD - 2)
+		title:SetPoint("TOPLEFT", x, -10)
 		title:SetText("Guild members")
 		hint = UI.Note(page, "")
-		hint:SetPoint("TOPLEFT", x, -PAD - 22)
-		search = UI.Edit(page, PICK_W - PAD, 26, "Search a name")
-		search:SetPoint("TOPLEFT", x, -PAD - 42)
+		hint:SetPoint("TOPLEFT", x, -27)
+		search = UI.Edit(page, PICK_W - PAD - 4, 22, "Search a name")
+		search:SetPoint("TOPLEFT", x + 4, -43)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		toggles.chips = {}
 		local cx = x
-		for _, def in ipairs({ { "fits", "Right class", 84 }, { "cap", "Level " .. ns.LEVEL_CAP, 66 }, { "free", "Not placed", 80 } }) do
-			local chip = UI.Button(page, def[2], def[3], 24, "chip")
-			chip:SetPoint("TOPLEFT", cx, -PAD - 76)
+		for _, def in ipairs({ { "fits", "Right class", 74 }, { "cap", "Level " .. ns.LEVEL_CAP, 58 }, { "free", "Not placed", 70 } }) do
+			local chip = UI.Button(page, def[2], def[3], 22, "chip")
+			chip:SetPoint("TOPLEFT", cx, -70)
 			chip:SetScript("OnClick", function()
 				toggles[def[1]] = not toggles[def[1]]
 				UI.Refresh()
 			end)
 			toggles.chips[def[1]] = chip
-			cx = cx + def[3] + 6
+			cx = cx + def[3] + 5
 		end
-		members = UI.Table(page, PICK_W + PAD, H - 118, {
+		members = UI.Table(page, PICK_W + PAD, H - 98, {
 			{ key = "dot", w = 14 },
-			{ key = "player", sub = true },
-			{ key = "level", w = 24, align = "RIGHT", color = C.sec },
-		}, 34, {
+			{ key = "player" },
+			{ key = "level", w = 22, align = "RIGHT", color = C.sec },
+		}, 20, {
 			noHeader = true, empty = "Nobody matches. Turn a filter off to see more.",
 			build = function(row) row.dot = UI.Dot(row, 12) end,
 			onClick = function(d, button)
@@ -276,15 +275,13 @@ do
 			fill = function(row, d)
 				row.dot:Set(d.online)
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
-				row.subs.player:SetText(d.where)
 			end,
 		})
-		members:SetPoint("TOPLEFT", x - PAD, -118)
+		members:SetPoint("TOPLEFT", x - PAD, -98)
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "team", group = "Officers", nav = "Raid team", title = "Raid team setup",
-		subtitle = "Pick a place, set what it needs, then click the member who gets it.", build = Build, refresh = Refresh,
+		key = "team", group = "Officers", nav = "Raid team", title = "Raid team setup", build = Build, refresh = Refresh,
 	}
 end
 
@@ -334,17 +331,17 @@ do
 	end
 
 	local function Build(page)
-		local listW = 360
-		local new = UI.Button(page, "New raid night", 130, 26, "primary")
-		new:SetPoint("TOPLEFT", PAD, -PAD)
+		local listW = 300
+		local new = UI.Button(page, "New raid night", 130, 22, "primary")
+		new:SetPoint("TOPLEFT", PAD, -9)
 		new:SetScript("OnClick", function()
 			Load(nil)
 			UI.Refresh()
 		end)
-		list = UI.Table(page, listW, H - 48, {
+		list = UI.Table(page, listW, H - 38, {
 			{ key = "when", title = "When", sub = true },
-			{ key = "answers", title = "Yes / maybe / no", w = 110, color = C.sec },
-		}, 40, {
+			{ key = "answers", title = "Yes / maybe / no", w = 100, color = C.sec },
+		}, 32, {
 			empty = "No raid nights yet. Add the first one on the right.",
 			selected = function(d) return d.id == picked end,
 			onClick = function(d)
@@ -353,68 +350,67 @@ do
 			end,
 			fill = function(row, d) row:SetAlpha(d.past and 0.6 or 1) end,
 		})
-		list:SetPoint("TOPLEFT", 0, -48)
+		list:SetPoint("TOPLEFT", 0, -38)
 		local edge = UI.Line(page)
 		edge:SetWidth(1)
 		edge:SetPoint("TOPLEFT", listW, 0)
 		edge:SetPoint("BOTTOMLEFT", listW, 0)
 
 		local formW = W - listW - PAD * 2
-		form = UI.Card(page, nil, formW, 300)
-		form:SetPoint("TOPLEFT", listW + PAD, -PAD)
+		local formH = 204
+		form = UI.Card(page, nil, formW, formH)
+		form:SetPoint("TOPLEFT", listW + PAD, -8)
 		form.title = UI.Text(form, "title", C.accent)
-		form.title:SetPoint("TOPLEFT", 14, -12)
-		Field(form, "Raid", 14, -50)
-		form.name = UI.Edit(form, formW - 28, 26, "Barrow Deeps")
-		form.name:SetPoint("TOPLEFT", 14, -66)
+		form.title:SetPoint("TOPLEFT", 14, -10)
+		Field(form, "Raid", 14, -36)
+		form.name = UI.Edit(form, formW - 34, 22, "Barrow Deeps")
+		form.name:SetPoint("TOPLEFT", 18, -50)
 		form.name:SetMaxLetters(40)
 		form.name:HookScript("OnTextChanged", function(self) if draft then draft.name = self:GetText() end end)
-		Field(form, "Day", 14, -106)
+		Field(form, "Day", 14, -80)
 		form.day = UI.Stepper(form, 220, function(step)
 			draft.at = draft.at + step * 86400
 			UI.Refresh()
 		end)
-		form.day:SetPoint("TOPLEFT", 14, -122)
-		Field(form, "Start (your local time)", 250, -106)
+		form.day:SetPoint("TOPLEFT", 14, -94)
+		Field(form, "Start (your local time)", 250, -80)
 		form.time = UI.Stepper(form, 150, function(step)
 			draft.at = draft.at + step * 1800
 			UI.Refresh()
 		end)
-		form.time:SetPoint("TOPLEFT", 250, -122)
-		Field(form, "Note for the guild", 14, -164)
-		form.note = UI.Edit(form, formW - 28, 26, "Invites 15 minutes before, bring consumables ...")
-		form.note:SetPoint("TOPLEFT", 14, -180)
+		form.time:SetPoint("TOPLEFT", 250, -94)
+		Field(form, "Note for the guild", 14, -126)
+		form.note = UI.Edit(form, formW - 34, 22, "Invites 15 minutes before, bring consumables ...")
+		form.note:SetPoint("TOPLEFT", 18, -140)
 		form.note:SetMaxLetters(200)
 		form.note:HookScript("OnTextChanged", function(self) if draft then draft.note = self:GetText() end end)
-		form.save = UI.Button(form, "", 150, 28, "primary")
-		form.save:SetPoint("BOTTOMLEFT", 14, 14)
+		form.save = UI.Button(form, "", 150, 24, "primary")
+		form.save:SetPoint("BOTTOMLEFT", 14, 10)
 		form.save:SetScript("OnClick", function()
 			local id = Share.SaveEvent(picked, draft.at, draft.name, draft.note)
 			if id then picked = id end
 		end)
-		form.delete = UI.Button(form, "Remove raid night", 150, 28, "ghost")
-		form.delete:SetPoint("BOTTOMRIGHT", -14, 14)
+		form.delete = UI.Button(form, "Remove raid night", 150, 24, "ghost")
+		form.delete:SetPoint("BOTTOMRIGHT", -14, 10)
 		form.delete.text:SetTextColor(C.bad[1], C.bad[2], C.bad[3])
 		form.delete:SetScript("OnClick", function()
 			if picked then Share.RemoveEvent(picked) end
 			Load(nil)
 		end)
-		local shown = UI.Note(form, "Members see the raid night on Home and answer under Raids, Raid nights.")
-		shown:SetPoint("BOTTOMLEFT", 14, 52)
 
-		attendance = UI.Card(page, "Attendance", formW, 110)
-		attendance:SetPoint("TOPLEFT", form, "BOTTOMLEFT", 0, -10)
+		attendance = UI.Card(page, "Attendance", formW, H - 16 - formH - 8)
+		attendance:SetPoint("TOPLEFT", form, "BOTTOMLEFT", 0, -8)
+		attendance.title:SetPoint("TOPLEFT", 14, -9)
 		attendance.state = UI.Text(attendance, "body")
-		attendance.state:SetPoint("TOPLEFT", 14, -36)
-		attendance.record = UI.Button(attendance, "Record who is in the raid now", 230, 28)
-		attendance.record:SetPoint("BOTTOMLEFT", 14, 14)
+		attendance.state:SetPoint("TOPLEFT", 14, -30)
+		attendance.record = UI.Button(attendance, "Record who is in the raid now", 230, 24)
+		attendance.record:SetPoint("BOTTOMLEFT", 14, 10)
 		attendance.record:SetScript("OnClick", function() if picked then Share.RecordAttendance(picked) end end)
 		UI.Tip(attendance.record, "Record attendance", "Everyone in your raid group right now counts as having been there. Press it again later in the raid to add latecomers.")
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "plan", group = "Officers", nav = "Raid nights", title = "Plan raid nights",
-		subtitle = "Set the day and time. Members answer on their own page.", build = Build, refresh = Refresh,
+		key = "plan", group = "Officers", nav = "Raid nights", title = "Plan raid nights", build = Build, refresh = Refresh,
 	}
 end
 
@@ -432,21 +428,21 @@ do
 	end
 
 	local function Build(page)
-		local formW = 400
-		local form = UI.Card(page, nil, formW, 290)
-		form:SetPoint("TOPLEFT", PAD, -PAD)
+		local formW, formH = 380, 250
+		local form = UI.Card(page, nil, formW, formH)
+		form:SetPoint("TOPLEFT", PAD, -8)
 		local head = UI.Text(form, "title", C.accent)
-		head:SetPoint("TOPLEFT", 14, -12)
+		head:SetPoint("TOPLEFT", 14, -10)
 		head:SetText("New notice")
-		Field(form, "Headline", 14, -50)
-		title = UI.Edit(form, formW - 28, 26, "Raid starts 20:00 on Wednesday")
-		title:SetPoint("TOPLEFT", 14, -66)
+		Field(form, "Headline", 14, -36)
+		title = UI.Edit(form, formW - 34, 22, "Raid starts 20:00 on Wednesday")
+		title:SetPoint("TOPLEFT", 18, -50)
 		title:SetMaxLetters(60)
-		Field(form, "Text", 14, -106)
+		Field(form, "Text", 14, -80)
 		text = UI.TextArea(form, formW - 28, 110, "What the guild should know", 300)
-		text:SetPoint("TOPLEFT", 14, -122)
-		local post = UI.Button(form, "Post notice", 130, 28, "primary")
-		post:SetPoint("BOTTOMLEFT", 14, 14)
+		text:SetPoint("TOPLEFT", 14, -94)
+		local post = UI.Button(form, "Post notice", 130, 24, "primary")
+		post:SetPoint("BOTTOMLEFT", 14, 10)
 		post:SetScript("OnClick", function()
 			if Share.PostNotice(title:GetText(), text:GetText()) then
 				title:SetText("")
@@ -457,15 +453,12 @@ do
 				ns.Print("A notice needs a headline.")
 			end
 		end)
-		local where = UI.Note(page, "The two newest notices show on everyone's Home page. A notice goes away by itself after 60 days.")
-		where:SetPoint("TOPLEFT", PAD, -PAD - 300)
-		where:SetWidth(formW)
 
 		local listW = W - formW - PAD * 2
 		list = UI.Table(page, listW, H, {
 			{ key = "title", title = "Posted notices", sub = true },
 			{ key = "remove", title = "", w = 70 },
-		}, 40, {
+		}, 32, {
 			empty = "No notices posted.",
 			build = function(row)
 				row.remove = UI.Button(row, "Remove", 66, 22, "ghost")
@@ -477,7 +470,7 @@ do
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "notices", group = "Officers", title = "Notices", subtitle = "Short messages from the officers to the whole guild.",
+		key = "notices", group = "Officers", title = "Notices",
 		build = Build, refresh = Refresh,
 	}
 end
@@ -499,31 +492,31 @@ do
 	end
 
 	local function Build(page)
-		local formW = 400
-		local form = UI.Card(page, nil, formW, 400)
-		form:SetPoint("TOPLEFT", PAD, -PAD)
+		local formW, formH = 380, 278
+		local form = UI.Card(page, nil, formW, formH)
+		form:SetPoint("TOPLEFT", PAD, -8)
 		local head = UI.Text(form, "title", C.accent)
-		head:SetPoint("TOPLEFT", 14, -12)
+		head:SetPoint("TOPLEFT", 14, -10)
 		head:SetText("New poll")
-		Field(form, "Question", 14, -50)
-		question = UI.Edit(form, formW - 28, 26, "Which raid night suits you best?")
-		question:SetPoint("TOPLEFT", 14, -66)
+		Field(form, "Question", 14, -36)
+		question = UI.Edit(form, formW - 34, 22, "Which raid night suits you best?")
+		question:SetPoint("TOPLEFT", 18, -50)
 		question:SetMaxLetters(120)
-		Field(form, "Answers (two or more)", 14, -106)
+		Field(form, "Answers (two or more)", 14, -80)
 		for i = 1, 5 do
-			local edit = UI.Edit(form, formW - 28, 26, i <= 2 and ("Answer " .. i) or ("Answer " .. i .. " (optional)"))
-			edit:SetPoint("TOPLEFT", 14, -122 - (i - 1) * 31)
+			local edit = UI.Edit(form, formW - 34, 22, i <= 2 and ("Answer " .. i) or ("Answer " .. i .. " (optional)"))
+			edit:SetPoint("TOPLEFT", 18, -94 - (i - 1) * 26)
 			edit:SetMaxLetters(40)
 			options[i] = edit
 		end
-		Field(form, "Open for", 14, -288)
+		Field(form, "Open for", 14, -228)
 		length = UI.Stepper(form, 150, function(step)
 			days = math.max(1, math.min(14, days + step))
 			UI.Refresh()
 		end)
-		length:SetPoint("TOPLEFT", 14, -304)
-		local create = UI.Button(form, "Ask the guild", 130, 28, "primary")
-		create:SetPoint("BOTTOMLEFT", 14, 14)
+		length:SetPoint("BOTTOMLEFT", 14, 10)
+		local create = UI.Button(form, "Ask the guild", 130, 24, "primary")
+		create:SetPoint("BOTTOMRIGHT", -14, 10)
 		create:SetScript("OnClick", function()
 			local answers = {}
 			for i, edit in ipairs(options) do answers[i] = edit:GetText() end
@@ -538,14 +531,11 @@ do
 				ns.Print("A poll needs a question and at least two answers.")
 			end
 		end)
-		local where = UI.Note(page, "Members vote under Guild, Polls, and are reminded on their Home page until they have.")
-		where:SetPoint("TOPLEFT", PAD, -PAD - 410)
-		where:SetWidth(formW)
 
 		list = UI.Table(page, W - formW - PAD * 2, H, {
 			{ key = "q", title = "Polls", sub = true },
 			{ key = "remove", title = "", w = 70 },
-		}, 40, {
+		}, 32, {
 			empty = "No polls yet.",
 			build = function(row)
 				row.remove = UI.Button(row, "Remove", 66, 22, "ghost")
@@ -557,27 +547,29 @@ do
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "makepoll", group = "Officers", nav = "Polls", title = "Make a poll", subtitle = "Ask the guild a question with up to five answers.",
+		key = "makepoll", group = "Officers", nav = "Polls", title = "Make a poll",
 		build = Build, refresh = Refresh,
 	}
 end
 
--- Rows of one setting each, shared by the loot rules and the personal settings
+-- One setting: its name, what it does, and a button showing how it is set now.
+-- Shared by the loot rules and the personal settings.
+local ROW_H = 60
 
-local function SettingRow(page, y, title, onClick)
+local function SettingRow(page, x, y, width, title, onClick)
 	local name = UI.Text(page, "bold")
-	name:SetPoint("TOPLEFT", 18, y)
+	name:SetPoint("TOPLEFT", x, y)
 	name:SetText(title)
 	local note = UI.Note(page, "")
-	note:SetPoint("TOPLEFT", 18, y - 20)
-	note:SetWidth(W - 280)
-	local button = UI.Button(page, "", 170, 28)
-	button:SetPoint("TOPRIGHT", -18, y - 2)
+	note:SetPoint("TOPLEFT", x, y - 17)
+	note:SetWidth(width - 140)
+	local button = UI.Button(page, "", 126, 22)
+	button:SetPoint("TOPLEFT", x + width - 126, y - 2)
 	button:SetScript("OnClick", onClick)
 	local rule = UI.Line(page)
 	rule:SetHeight(1)
-	rule:SetPoint("TOPLEFT", 0, y - 58)
-	rule:SetPoint("TOPRIGHT", 0, y - 58)
+	rule:SetPoint("TOPLEFT", x, y - ROW_H + 8)
+	rule:SetWidth(width)
 	return { button = button, note = note }
 end
 
@@ -609,8 +601,8 @@ do
 	end
 
 	local function Build(page)
-		rows.lock = SettingRow(page, -18, "Wishlist lock", function() Store.SetLock(not Store.Locked()) end)
-		rows.rank = SettingRow(page, -90, "Who counts as an officer", function()
+		rows.lock = SettingRow(page, 16, -12, W - 32, "Wishlist lock", function() Store.SetLock(not Store.Locked()) end)
+		rows.rank = SettingRow(page, 16, -12 - ROW_H, W - 32, "Who counts as an officer", function()
 			local rank, manual = ns.OfficerRank()
 			local highest = 0
 			for _, m in pairs(ns.roster) do highest = math.max(highest, m.rankIndex < 99 and m.rankIndex or 0) end
@@ -623,22 +615,22 @@ do
 			end
 		end)
 		local head = UI.Text(page, "bold", C.accent)
-		head:SetPoint("TOPLEFT", 18, -172)
+		head:SetPoint("TOPLEFT", 16, -12 - ROW_H * 2)
 		head:SetText("How loot is handed out")
 		local rules = UI.Text(page, "body", C.sec)
-		rules:SetPoint("TOPLEFT", 18, -196)
-		rules:SetWidth(W - 36)
+		rules:SetPoint("TOPLEFT", 16, -32 - ROW_H * 2)
+		rules:SetWidth(W - 32)
 		rules:SetJustifyV("TOP")
-		rules:SetSpacing(5)
+		rules:SetSpacing(3)
 		rules:SetText("1. Among the players in the raid, the lowest wishlist number wins the item.\n"
 			.. "2. On the same number, the player who has received less loot wins.\n"
 			.. "3. If that is the same too, they roll for it.\n"
-			.. "4. An item you receive leaves your wishlist, and the rest move up.\n\n"
+			.. "4. An item you receive leaves your wishlist, and the rest move up.\n"
 			.. "Officers hand out loot under Loot, Raid drops, and can undo an award under Loot, Loot history.")
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "rules", group = "Officers", title = "Loot rules", subtitle = "The guild's rules for wishlists and who may hand out loot.",
+		key = "rules", group = "Officers", title = "Loot rules",
 		build = Build, refresh = Refresh,
 	}
 end
@@ -652,26 +644,36 @@ do
 		local ui = ns.db.ui
 		rows.alert.button.text:SetText(ui.alert and "On" or "Off")
 		rows.minimap.button.text:SetText(ui.minimap and ui.minimap.hide and "Hidden" or "Shown")
-		rows.key.button.text:SetText(ui.guildKey ~= false and "Opens this window" or "Opens the game's window")
+		rows.key.button.text:SetText(ui.guildKey ~= false and "This window" or "The game's window")
 		rows.map.button.text:SetText(ui.map ~= false and "On" or "Off")
 		rows.bank.button.text:SetText(ui.bankShare ~= false and "On" or "Off")
 		rows.groups.button.text:SetText(ui.groupNotice ~= false and "On" or "Off")
 		if not main:HasFocus() then main:SetText(ui.main or "") end
 	end
 
+	-- Two columns, so every setting is in view without scrolling
 	local function Build(page)
-		rows.alert = SettingRow(page, -18, "Notice when a wishlist item drops", function()
-			ns.db.ui.alert = not ns.db.ui.alert
-			UI.Refresh()
-		end)
-		rows.alert.note:SetText("A small notice and a sound when something from your wishlist drops in a raid.")
-		rows.key = SettingRow(page, -90, "The guild key (J)", function()
+		local colW = math.floor((W - 32 - 28) / 2)
+		local left, right = 16, 16 + colW + 28
+		local function Y(i) return -12 - (i - 1) * ROW_H end
+
+		rows.key = SettingRow(page, left, Y(1), colW, "The guild key (J) opens", function()
 			ns.db.ui.guildKey = ns.db.ui.guildKey == false
 			UI.ApplyGuildKey()
 			UI.Refresh()
 		end)
-		rows.key.note:SetText("The key that opens the game's guild window can open Leather Gear Solid instead. /lgs always opens it.")
-		rows.minimap = SettingRow(page, -162, "Minimap button", function()
+		rows.key.note:SetText("Opens this window in place of the game's guild window. /lgs always opens it.")
+		rows.alert = SettingRow(page, left, Y(2), colW, "Notice when a wishlist item drops", function()
+			ns.db.ui.alert = not ns.db.ui.alert
+			UI.Refresh()
+		end)
+		rows.alert.note:SetText("A small notice and a sound when something from your wishlist drops in a raid.")
+		rows.groups = SettingRow(page, left, Y(3), colW, "Chat line when a guild group forms", function()
+			ns.db.ui.groupNotice = ns.db.ui.groupNotice == false
+			UI.Refresh()
+		end)
+		rows.groups.note:SetText("One line in chat when a guildmate starts a group under Guild, Groups.")
+		rows.minimap = SettingRow(page, left, Y(4), colW, "Minimap button", function()
 			local m = ns.db.ui.minimap
 			m.hide = not m.hide
 			UI.ApplyMinimap()
@@ -679,32 +681,27 @@ do
 		end)
 		rows.minimap.note:SetText("Open the window with /lgs or the guild key when the button is hidden.")
 
-		rows.map = SettingRow(page, -234, "Guildmates on the world map", function()
+		rows.map = SettingRow(page, right, Y(1), colW, "Guildmates on the world map", function()
 			ns.db.ui.map = ns.db.ui.map == false
 			ns.Map.Tell(true)
 			ns.Map.Draw()
 			UI.Refresh()
 		end)
-		rows.map.note:SetText("Shows where guildmates with the addon are, and shares where you are. Never inside dungeons or raids.")
-		rows.bank = SettingRow(page, -306, "Share the guild bank when I open it", function()
+		rows.map.note:SetText("Shows guildmates who run the addon, and shares where you are. Not in instances.")
+		rows.bank = SettingRow(page, right, Y(2), colW, "Share the guild bank when I open it", function()
 			ns.db.ui.bankShare = ns.db.ui.bankShare == false
 			UI.Refresh()
 		end)
-		rows.bank.note:SetText("What your rank can see in the bank is recorded when you open it, so the guild can look under Guild, Guild bank.")
-		rows.groups = SettingRow(page, -378, "Chat line when a guild group forms", function()
-			ns.db.ui.groupNotice = ns.db.ui.groupNotice == false
-			UI.Refresh()
-		end)
-		rows.groups.note:SetText("One line in chat when a guildmate starts a group under Guild, Groups.")
+		rows.bank.note:SetText("What your rank can see is recorded, so the guild can look under Workshop, Bank.")
 
 		local name = UI.Text(page, "bold")
-		name:SetPoint("TOPLEFT", 18, -450)
+		name:SetPoint("TOPLEFT", right, Y(3))
 		name:SetText("This character is an alt of")
-		local note = UI.Note(page, "Leave it empty on your main. The guild sees it on your member card. A few letters of the name are enough.")
-		note:SetPoint("TOPLEFT", 18, -470)
-		note:SetWidth(W - 280)
-		main = UI.Edit(page, 170, 28, "Your main's name")
-		main:SetPoint("TOPRIGHT", -18, -452)
+		local note = UI.Note(page, "Leave it empty on your main. A few letters of the name are enough.")
+		note:SetPoint("TOPLEFT", right, Y(3) - 17)
+		note:SetWidth(colW - 150)
+		main = UI.Edit(page, 132, 22, "Your main's name")
+		main:SetPoint("TOPLEFT", right + colW - 132, Y(3) - 2)
 		main:SetMaxLetters(48)
 		local function Save()
 			if main:GetText() ~= (ns.db.ui.main or "") then
@@ -718,12 +715,9 @@ do
 		end)
 		main:HookScript("OnEditFocusLost", Save)
 
-		local about = UI.Note(page, "Everything here is shared only with members of your own guild who run the addon. A player in another guild sees that guild's data, never yours.")
-		about:SetPoint("BOTTOMLEFT", 18, 16)
-		about:SetWidth(W - 36)
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "settings", title = "Settings", subtitle = "Your own choices on this computer.", build = Build, refresh = Refresh,
+		key = "settings", title = "Settings", build = Build, refresh = Refresh,
 	}
 end

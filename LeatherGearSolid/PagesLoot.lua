@@ -59,7 +59,7 @@ do
 		end
 		list.locked = locked
 		list:SetData(rows)
-		foot:SetText(#rows == 0 and "" or ("%d of %d items. Everyone in the guild with the addon can see your list."):format(#rows, ns.MAX_WISH))
+		foot:SetText(#rows == 0 and "" or ("%d of %d items"):format(#rows, ns.MAX_WISH))
 		addButton:SetOn(not locked)
 
 		local g, search = ns.G(), edit:GetText():lower()
@@ -84,25 +84,25 @@ do
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "wish", group = "Loot", title = "My wishlist", subtitle = "1 is what you want most. Higher numbers matter less.", refresh = Refresh,
+		key = "wish", group = "Loot", title = "My wishlist", refresh = Refresh,
 		build = function(page)
-			list = UI.Table(page, W - SIDE_W, H - 34, {
+			list = UI.Table(page, W - SIDE_W, H - 24, {
 				{ key = "prio", title = "Prio", w = 30, align = "RIGHT", font = "rank", color = C.amber },
 				{ key = "icon", w = 26, icon = true },
 				{ key = "item", title = "Item", sub = true },
 				{ key = "comp", title = "Competition", w = 118, font = "small", color = C.sec },
 				{ key = "order", title = "Order", w = 112 },
-			}, 44, {
+			}, 32, {
 				empty = "Your wishlist is empty. Add what you want from the list on the right, or shift-click an item into the box.",
 				build = function(row)
-					row.remove = UI.Button(row, "X", 24, 24, nil)
+					row.remove = UI.Button(row, "X", 24, 22, nil)
 					row.remove:SetPoint("RIGHT", -12, 0)
 					row.remove:SetScript("OnClick", function() Store.Remove(row.data.id) end)
 					UI.Tip(row.remove, "Remove from your wishlist")
-					row.down = UI.Button(row, "Down", 46, 24)
+					row.down = UI.Button(row, "Down", 46, 22)
 					row.down:SetPoint("RIGHT", row.remove, "LEFT", -4, 0)
 					row.down:SetScript("OnClick", function() Store.Move(row.data.id, 1) end)
-					row.up = UI.Button(row, "Up", 34, 24)
+					row.up = UI.Button(row, "Up", 34, 22)
 					row.up:SetPoint("RIGHT", row.down, "LEFT", -4, 0)
 					row.up:SetScript("OnClick", function() Store.Move(row.data.id, -1) end)
 					UI.Tip(row.up, "Want it more", "Moves the item one place up.")
@@ -118,7 +118,7 @@ do
 			})
 			list:SetPoint("TOPLEFT")
 			foot = Note(page, "")
-			foot:SetPoint("BOTTOMLEFT", 12, 12)
+			foot:SetPoint("BOTTOMLEFT", 12, 7)
 
 			local side = CreateFrame("Frame", nil, page)
 			side:SetPoint("TOPRIGHT")
@@ -130,22 +130,22 @@ do
 			edge:SetPoint("TOPLEFT")
 			edge:SetPoint("BOTTOMLEFT")
 			local label = UI.Label(side, "Add item")
-			label:SetPoint("TOPLEFT", 12, -12)
-			edit = UI.Edit(side, SIDE_W - 24, 28, "Shift-click an item, or search")
-			edit:SetPoint("TOPLEFT", 12, -30)
+			label:SetPoint("TOPLEFT", 12, -8)
+			edit = UI.Edit(side, SIDE_W - 30, 22, "Shift-click an item, or search")
+			edit:SetPoint("TOPLEFT", 16, -24)
 			edit:HookScript("OnTextChanged", function() UI.Refresh() end)
 			edit:SetScript("OnEnterPressed", function(self) Add(ReadItem(self)) end)
-			addButton = UI.Button(side, "Add to wishlist", SIDE_W - 24, 28, "primary")
-			addButton:SetPoint("TOPLEFT", 12, -64)
+			addButton = UI.Button(side, "Add to wishlist", SIDE_W - 24, 22, "primary")
+			addButton:SetPoint("TOPLEFT", 12, -50)
 			addButton:SetScript("OnClick", function()
 				local id = ReadItem(edit)
 				if id then Add(id) else ns.Print("Shift-click an item into the box, or type its item number.") end
 			end)
-			known = UI.Table(side, SIDE_W, H - 150, {
+			known = UI.Table(side, SIDE_W, H - 78, {
 				{ key = "icon", title = "", w = 24, icon = true },
 				{ key = "item", title = "Known raid loot", sub = true },
 				{ key = "add", title = "", w = 44 },
-			}, 36, {
+			}, 30, {
 				empty = "No match.",
 				build = function(row)
 					row.add = UI.Button(row, "Add", 44, 22, "ghost")
@@ -154,10 +154,7 @@ do
 				end,
 				fill = function(row) row.add:SetOn(not list.locked) end,
 			})
-			known:SetPoint("TOPLEFT", 0, -100)
-			local hint = Note(side, "New drops are added here for the whole guild the first time anyone sees them.")
-			hint:SetPoint("BOTTOMLEFT", 12, 10)
-			hint:SetWidth(SIDE_W - 24)
+			known:SetPoint("TOPLEFT", 0, -78)
 		end,
 	}
 end
@@ -235,8 +232,6 @@ local function Board(mode)
 	return {
 		key = mode, group = "Loot", refresh = Refresh,
 		title = raid and "Raid drops" or "Guild wishlists",
-		subtitle = raid and "Lowest number wins. On a tie the player with less loot wins, then a roll."
-			or "What the guild wants, and who is first in line for each item.",
 		build = function(page)
 			local left = CreateFrame("Frame", nil, page)
 			left:SetPoint("TOPLEFT")
@@ -247,21 +242,21 @@ local function Board(mode)
 			edge:SetWidth(1)
 			edge:SetPoint("TOPRIGHT")
 			edge:SetPoint("BOTTOMRIGHT")
-			items = UI.Table(left, SIDE_W + 20, raid and H - 80 or H, {
+			items = UI.Table(left, SIDE_W + 20, raid and H - 56 or H, {
 				{ key = "icon", title = "", w = 24, icon = true },
 				{ key = "item", title = raid and "Dropped this session" or "Wanted items", sub = true },
 				{ key = "state", title = raid and "" or "Want", w = 50, align = "RIGHT", font = "small", color = C.amber },
-			}, 40, {
+			}, 32, {
 				empty = raid and "Nothing has dropped yet. Drops in a raid show up here by themselves." or "No wishlists yet.",
 				onClick = function(d) picked = d.id UI.Refresh() end,
 				selected = function(d) return d.id == picked end,
 			})
 			items:SetPoint("TOPLEFT")
 			if raid then
-				edit = UI.Edit(left, SIDE_W - 4, 28, "Shift-click the item, then Enter")
-				edit:SetPoint("BOTTOMLEFT", 12, 14)
+				edit = UI.Edit(left, SIDE_W - 10, 22, "Shift-click the item, then Enter")
+				edit:SetPoint("BOTTOMLEFT", 16, 8)
 				edit.label = UI.Label(left, "Add a drop by hand")
-				edit.label:SetPoint("BOTTOMLEFT", edit, "TOPLEFT", 0, 6)
+				edit.label:SetPoint("BOTTOMLEFT", edit, "TOPLEFT", -4, 4)
 				edit:SetScript("OnEnterPressed", function(self)
 					local id = ReadItem(self)
 					if id then
@@ -276,7 +271,7 @@ local function Board(mode)
 			right:SetPoint("BOTTOMRIGHT")
 			local holder = CreateFrame("Frame", nil, right)
 			holder:SetSize(30, 30)
-			holder:SetPoint("TOPLEFT", 14, -14)
+			holder:SetPoint("TOPLEFT", 14, -9)
 			UI.Box(holder, C.raised, C.line)
 			headIcon = holder:CreateTexture(nil, "ARTWORK")
 			headIcon:SetPoint("TOPLEFT", 1, -1)
@@ -284,24 +279,26 @@ local function Board(mode)
 			headIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 			head = UI.Text(right, "bold")
 			head:SetPoint("TOPLEFT", holder, "TOPRIGHT", 10, 0)
+			head:SetWidth(W - SIDE_W - 20 - 68 - (raid and 180 or 0))
+			head:SetWordWrap(false)
 			headSub = UI.Text(right, "small", C.muted)
 			headSub:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -3)
 			if raid then
-				announce = UI.Button(right, "Announce in raid chat", 170, 28)
-				announce:SetPoint("TOPRIGHT", -14, -15)
+				announce = UI.Button(right, "Announce in raid chat", 164, 22)
+				announce:SetPoint("TOPRIGHT", -12, -13)
 				announce:SetScript("OnClick", Announce)
 			end
 			local wide = W - SIDE_W - 20
-			people = UI.Table(right, wide, H - 58, {
+			people = UI.Table(right, wide, H - 46, {
 				{ key = "prio", title = "Prio", w = 30, align = "RIGHT", font = "rank", color = C.amber },
 				{ key = "player", title = "Player", sub = true },
 				{ key = "loot", title = "Loot so far", w = 84, color = C.sec },
 				{ key = "why", title = raid and "Why" or "", w = 150, font = "small", color = C.muted },
 				{ key = "award", title = "", w = 76 },
-			}, 44, {
+			}, 32, {
 				empty = "Nobody is waiting for this item.",
 				build = function(row)
-					row.award = UI.Button(row, "Award", 76, 26, "primary")
+					row.award = UI.Button(row, "Award", 76, 22, "primary")
 					row.award:SetPoint("RIGHT", -12, 0)
 					row.award:SetScript("OnClick", function()
 						local d = row.data
@@ -321,7 +318,7 @@ local function Board(mode)
 					row:SetAlpha(d.c.here and 1 or 0.55)
 				end,
 			})
-			people:SetPoint("TOPLEFT", 0, -58)
+			people:SetPoint("TOPLEFT", 0, -46)
 		end,
 	}
 end
@@ -348,20 +345,20 @@ do
 		list:SetData(rows)
 	end
 	ns.Pages[#ns.Pages + 1] = {
-		key = "history", group = "Loot", nav = "History", title = "Loot history", subtitle = "Everything officers have handed out. An item you received leaves your wishlist.", refresh = Refresh,
+		key = "history", group = "Loot", nav = "History", title = "Loot history", refresh = Refresh,
 		build = function(page)
 			list = UI.Table(page, W, H, {
 				{ key = "when", title = "When", w = 90, color = C.sec },
 				{ key = "icon", title = "", w = 24, icon = true },
 				{ key = "item", title = "Item" },
-				{ key = "to", title = "Went to", w = 170 },
+				{ key = "to", title = "Went to", w = 150 },
 				{ key = "prio", title = "Prio", w = 40, align = "RIGHT", color = C.amber },
-				{ key = "by", title = "Given by", w = 150, color = C.muted },
+				{ key = "by", title = "Given by", w = 140, color = C.muted },
 				{ key = "undo", title = "", w = 56 },
-			}, 34, {
+			}, 26, {
 				empty = "No loot has been handed out yet.",
 				build = function(row)
-					row.undo = UI.Button(row, "Undo", 56, 22)
+					row.undo = UI.Button(row, "Undo", 56, 20)
 					row.undo:SetPoint("RIGHT", -12, 0)
 					row.undo:SetScript("OnClick", function() Store.Undo(row.data.id) end)
 					UI.Tip(row.undo, "Undo this award", "The item goes back on the player's wishlist.")

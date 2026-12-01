@@ -16,11 +16,13 @@ Everything is shared only inside your own guild. A player in another guild who r
 
 ## Guild
 
-**Chat** - Guild chat with the server's own history, and the member list on the right as in the game's guild window.
+**Chat** - Guild chat with the server's own history, and the member list on the right as in the game's guild window. Click a member and their card opens beside the window.
 
 **Home** - What you still have to do, the next raid night, notices from the officers and guild news.
 
-**Members** - Zone, rank and last seen, with a card for the member you click.
+**Info** - The message of the day, the guild information and everything that happened in the guild.
+
+**Members** - Zone, rank and professions, with a card for the member you click.
 
 **Groups** - Say what you are forming and which roles are missing. Guildmates answer with one click.
 
@@ -46,4 +48,6 @@ Everything is shared only inside your own guild. A player in another guild who r
 
 **Officers' pages** - Raid team setup, raid night planning, notices, polls and the loot rules, shown only to officers.
 
-Type /lgs or press the guild key (J).
+**The game's own guild window** - WoW: Forever lets only its own guild window change a rank, a note, the message of the day or who is in the guild. Where your rank may do that, a button takes you there.
+
+The window is the size of the game's guild window. Type /lgs or press the guild key (J).

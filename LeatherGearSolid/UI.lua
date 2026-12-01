@@ -23,9 +23,11 @@ local C = {
 }
 UI.C = C
 
--- The page area, and the room the window keeps around it: title bar, tabs and sub pages above, a status line below
-local BODY_W, BODY_H = 850, 560
-local TOP, BOTTOM, EDGE = 84, 24, 8
+-- The window is the size of the game's own guild window, so it sits where players expect that one.
+-- Around the page area it keeps a title bar, the tabs and the sub pages above, and a status line below.
+local FRAME_W, FRAME_H = 814, 426
+local TOP, BOTTOM, EDGE = 80, 22, 8
+local BODY_W, BODY_H = FRAME_W - EDGE * 2, FRAME_H - TOP - BOTTOM
 UI.CONTENT_W, UI.CONTENT_H = BODY_W, BODY_H
 
 local HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
@@ -218,8 +220,9 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		hover:SetBlendMode("ADD")
 		hover:SetAlpha(0.35)
 		hover:SetAllPoints()
-		row.cells, row.subs = {}, {}
+		row.cells, row.subs, row.widths = {}, {}, {}
 		for _, col in ipairs(cols) do
+			row.widths[col.key] = col.width
 			if col.icon then
 				local tex = row:CreateTexture(nil, "ARTWORK")
 				tex:SetSize(col.width, col.width)
@@ -361,8 +364,26 @@ function UI.Whisper(name)
 	elseif ChatFrameUtil and ChatFrameUtil.SendTell then
 		ChatFrameUtil.SendTell(name)
 	elseif ChatFrame_OpenChat then
-		ChatFrame_OpenChat("/w " .. name .. " ")
+		-- Typed as a line, a surname's space would end the name: /w takes a hyphen there
+		ChatFrame_OpenChat("/w " .. name:gsub(" ", "-") .. " ")
 	end
+end
+
+-- WoW: Forever lets only the game's own guild window change a rank, a note, the message of the day or who
+-- is in the guild: the same call from an addon is refused, from a click too. So those open that window,
+-- as the other guild addons do, and one line in chat says where to click.
+function UI.GameGuildWindow(where)
+	if InCombatLockdown and InCombatLockdown() then
+		ns.Print("The game's guild window cannot be opened in combat.")
+		return false
+	end
+	local open = ToggleGuildFrame or ToggleCommunitiesFrame
+	if not open then return false end
+	if not (CommunitiesFrame and CommunitiesFrame:IsShown()) then open() end
+	local window = _G.LeatherGearSolidFrame
+	if window then window:Hide() end
+	if where then ns.Print(where) end
+	return true
 end
 
 function UI.Invite(name)
@@ -387,6 +408,24 @@ function UI.Dot(parent, x)
 	function tex:Set(online)
 		self:SetShown(online ~= nil)
 		self:SetTexture(online and "Interface\\FriendsFrame\\StatusIcon-Online" or "Interface\\FriendsFrame\\StatusIcon-Offline")
+	end
+	return tex
+end
+
+-- The crown the game's guild window puts after the name of the guild master and of an officer
+function UI.Crown(row, key)
+	local cell, width = row.cells[key], row.widths[key]
+	local tex = row:CreateTexture(nil, "OVERLAY")
+	tex:SetSize(12, 12)
+	function tex:Set(name)
+		local icon = name and ns.RankIcon(name)
+		self:SetShown(icon ~= nil)
+		cell:SetWidth(icon and width - 16 or width)
+		if icon then
+			self:SetTexture(icon)
+			self:ClearAllPoints()
+			self:SetPoint("LEFT", cell, "LEFT", math.min(cell:GetStringWidth() or width, width - 16) + 3, 0)
+		end
 	end
 	return tex
 end
@@ -498,7 +537,6 @@ local function Refresh()
 			if ns.Now() - peer.t < 1800 and (not ns.roster[name] or ns.roster[name].online) then online = online + 1 end
 		end
 	end
-	frame.hint:SetText(page.subtitle or "")
 	frame.sync:SetText((not g and "Not in a guild" or waiting > 0 and ("Sending " .. waiting .. " ...")
 		or (online .. " online with the addon")) .. "   v" .. ns.VERSION)
 	frame.lock:SetShown(g ~= nil and g.settings.lock == true)
@@ -544,7 +582,7 @@ local function Build()
 	local left
 	frame, left = Shell()
 	_G.LeatherGearSolidFrame = frame
-	frame:SetSize(BODY_W + EDGE * 2, BODY_H + TOP + BOTTOM)
+	frame:SetSize(FRAME_W, FRAME_H)
 	frame:SetPoint("CENTER")
 	frame:SetFrameStrata("HIGH")
 	frame:SetToplevel(true)
@@ -629,11 +667,9 @@ local function Build()
 		frame.pages[i] = holder
 	end
 
-	-- The status line: what the page is for on the left, the guild's addon state on the right
-	frame.hint = UI.Text(frame, "small", C.muted)
-	frame.hint:SetPoint("BOTTOMLEFT", EDGE + 6, 8)
+	-- The status line: the guild's addon state
 	frame.sync = UI.Text(frame, "small", C.muted)
-	frame.sync:SetPoint("BOTTOMRIGHT", -EDGE - 6, 8)
+	frame.sync:SetPoint("BOTTOMRIGHT", -EDGE - 6, 7)
 	frame.lock = UI.Text(frame, "small", C.amber)
 	frame.lock:SetPoint("TOPRIGHT", -EDGE - 10, -61)
 	frame.lock:SetText("Wishlists are locked")

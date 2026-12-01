@@ -41,9 +41,8 @@ do
 			end
 			rows[#rows + 1] = {
 				role = row.r, name = row.p, player = row.p or "Open", online = online,
-				playerSub = not row.p and "" or online and "Online" or m and ("Offline " .. UI.Away(m.away)) or "Not in the guild",
 				level = row.p and (m and m.level or row.pl) or "", spec = Store.RowSpec(row) or "", wanted = ns.WantedText(row),
-				wish = not row.p and "" or (w and #w.items > 0) and (#w.items .. " items") or "Empty",
+				wish = not row.p and "" or (w and #w.items > 0) and (#w.items == 1 and "1 item" or #w.items .. " items") or "Empty",
 			}
 		end
 		list:SetData(rows)
@@ -55,17 +54,17 @@ do
 
 	local function Build(page)
 		summary = UI.Text(page, "bold", C.accent)
-		summary:SetPoint("TOPLEFT", PAD + 4, -PAD - 4)
-		local top = PAD + 28
-		list = UI.Table(page, W, H - top - 36, {
+		summary:SetPoint("TOPLEFT", PAD + 4, -10)
+		local top = 30
+		list = UI.Table(page, W, H - top - 30, {
 			{ key = "dot", title = "", w = 14 },
-			{ key = "role", title = "Role", w = 60 },
-			{ key = "player", title = "Player", sub = true },
-			{ key = "level", title = "Lvl", w = 30, align = "RIGHT", color = C.sec },
-			{ key = "spec", title = "Spec", w = 100 },
-			{ key = "wanted", title = "Class", w = 180 },
-			{ key = "wish", title = "Wishlist", w = 70 },
-		}, 36, {
+			{ key = "role", title = "Role", w = 54 },
+			{ key = "player", title = "Player" },
+			{ key = "level", title = "Lvl", w = 26, align = "RIGHT", color = C.sec },
+			{ key = "spec", title = "Spec", w = 96 },
+			{ key = "wanted", title = "Class", w = 190 },
+			{ key = "wish", title = "Wishlist", w = 64 },
+		}, 22, {
 			empty = "The guild has no raid team yet. Officers set it up under Officers, Raid team.",
 			build = function(row) row.dot = UI.Dot(row, 12) end,
 			onClick = function(d, button)
@@ -80,22 +79,20 @@ do
 				else
 					row.cells.player:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
 				end
-				local sc = d.online and C.good or C.muted
-				row.subs.player:SetTextColor(sc[1], sc[2], sc[3])
 				local wc = d.wish == "Empty" and C.amber or C.sec
 				row.cells.wish:SetTextColor(wc[1], wc[2], wc[3])
 			end,
 		})
 		list:SetPoint("TOPLEFT", 0, -top)
 		foot = UI.Note(page, "")
-		foot:SetPoint("BOTTOMLEFT", PAD + 4, 12)
+		foot:SetPoint("BOTTOMLEFT", PAD + 4, 10)
 		edit = UI.Button(page, "Change the team", 130, 22)
-		edit:SetPoint("BOTTOMRIGHT", -PAD, 8)
+		edit:SetPoint("BOTTOMRIGHT", -PAD, 5)
 		edit:SetScript("OnClick", function() UI.Open("team") end)
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "roster", group = "Raids", title = "Raid team", subtitle = "Who has which place in the raid. Right-click a name to whisper.",
+		key = "roster", group = "Raids", title = "Raid team",
 		build = Build, refresh = Refresh,
 	}
 end
@@ -106,7 +103,8 @@ end
 do
 	local events, people, card, pastChip, plan
 	local picked, past = nil, false
-	local LIST_W = 300
+	local LIST_W = 260
+	local CARD_H = 116
 	local LABEL = { yes = "Coming", maybe = "Maybe", no = "Can't" }
 	local ORDER = { yes = 1, maybe = 2, no = 3, none = 4 }
 	local COLOR = { yes = C.good, maybe = C.amber, no = C.bad, none = C.muted }
@@ -171,19 +169,19 @@ do
 	end
 
 	local function Build(page)
-		pastChip = UI.Button(page, "Past raid nights", 120, 24, "chip")
-		pastChip:SetPoint("TOPLEFT", PAD, -PAD)
+		pastChip = UI.Button(page, "Past raid nights", 116, 22, "chip")
+		pastChip:SetPoint("TOPLEFT", PAD, -9)
 		pastChip:SetScript("OnClick", function()
 			past, picked = not past, nil
 			UI.Refresh()
 		end)
-		plan = UI.Button(page, "Plan raid nights", 120, 24)
-		plan:SetPoint("TOPLEFT", PAD + 128, -PAD)
+		plan = UI.Button(page, "Plan raid nights", 116, 22)
+		plan:SetPoint("TOPLEFT", PAD + 122, -9)
 		plan:SetScript("OnClick", function() UI.Open("plan") end)
-		events = UI.Table(page, LIST_W, H - 44, {
+		events = UI.Table(page, LIST_W, H - 38, {
 			{ key = "when", title = "When", sub = true },
-			{ key = "mine", title = "You", w = 70, font = "small" },
-		}, 40, {
+			{ key = "mine", title = "You", w = 62, font = "small" },
+		}, 32, {
 			empty = "Nothing here yet.",
 			selected = function(d) return d.id == picked end,
 			onClick = function(d)
@@ -195,39 +193,39 @@ do
 				row.cells.mine:SetTextColor(c[1], c[2], c[3])
 			end,
 		})
-		events:SetPoint("TOPLEFT", 0, -44)
+		events:SetPoint("TOPLEFT", 0, -38)
 
 		local cardW = W - LIST_W - PAD * 2
-		card = UI.Card(page, nil, cardW, 150)
-		card:SetPoint("TOPLEFT", LIST_W + PAD, -PAD)
+		card = UI.Card(page, nil, cardW, CARD_H)
+		card:SetPoint("TOPLEFT", LIST_W + PAD, -8)
 		card.name = UI.Text(card, "title", C.accent)
-		card.name:SetPoint("TOPLEFT", 14, -12)
+		card.name:SetPoint("TOPLEFT", 14, -10)
 		card.when = UI.Text(card, "bold")
-		card.when:SetPoint("TOPLEFT", 14, -38)
+		card.when:SetPoint("TOPLEFT", 14, -32)
 		card.by = UI.Text(card, "small", C.muted)
-		card.by:SetPoint("TOPRIGHT", -14, -16)
+		card.by:SetPoint("TOPRIGHT", -14, -14)
 		card.note = UI.Note(card, "", C.sec)
-		card.note:SetPoint("TOPLEFT", 14, -60)
+		card.note:SetPoint("TOPLEFT", 14, -50)
 		card.note:SetWidth(cardW - 28)
-		card.note:SetHeight(38)
+		card.note:SetHeight(26)
 		card.buttons = {}
 		for i, answer in ipairs(ns.ANSWERS) do
-			local b = UI.Button(card, answer[2], 92, 24, "chip")
-			b:SetPoint("BOTTOMLEFT", 14 + (i - 1) * 98, 12)
+			local b = UI.Button(card, answer[2], 86, 24, "chip")
+			b:SetPoint("BOTTOMLEFT", 14 + (i - 1) * 92, 10)
 			b.status, b.color = answer[1], answer[3]
 			b:SetScript("OnClick", function() if picked then Share.Sign(picked, answer[1]) end end)
 			card.buttons[i] = b
 		end
 		card.counts = UI.Text(card, "small", C.muted)
-		card.counts:SetPoint("BOTTOMRIGHT", -14, 18)
+		card.counts:SetPoint("BOTTOMRIGHT", -14, 16)
 
-		people = UI.Table(page, cardW + PAD, H - PAD - 150 - 8, {
+		people = UI.Table(page, cardW + PAD, H - 8 - CARD_H - 6, {
 			{ key = "dot", title = "", w = 14 },
 			{ key = "player", title = "Player" },
 			{ key = "answer", title = "Answer", w = 80 },
 			{ key = "role", title = "Team place", w = 80 },
 			{ key = "there", title = "Attendance", w = 80, color = C.sec },
-		}, 24, {
+		}, 20, {
 			empty = "Nobody has answered yet.",
 			build = function(row) row.dot = UI.Dot(row, 12) end,
 			onClick = function(d, button)
@@ -242,7 +240,7 @@ do
 				row.cells.role:SetTextColor(rc[1], rc[2], rc[3])
 			end,
 		})
-		people:SetPoint("TOPLEFT", LIST_W, -(PAD + 150 + 8))
+		people:SetPoint("TOPLEFT", LIST_W, -(8 + CARD_H + 6))
 		local edge = UI.Line(page)
 		edge:SetWidth(1)
 		edge:SetPoint("TOPLEFT", LIST_W, 0)
@@ -250,7 +248,7 @@ do
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "nights", group = "Raids", title = "Raid nights", subtitle = "Say if you are coming, and see who else is.",
+		key = "nights", group = "Raids", title = "Raid nights",
 		build = Build, refresh = Refresh,
 	}
 end
@@ -263,7 +261,7 @@ do
 	local list, card, foot, teamChip
 	local picked, teamOnly = nil, true
 	local Gear = ns.Gear
-	local CARD_W = 300
+	local CARD_W = 392
 
 	local function Refresh()
 		local g, rows, names = ns.G(), {}, {}
@@ -279,10 +277,10 @@ do
 			local sheet, m = Gear.Of(name), ns.roster[name]
 			local empty = sheet and #Gear.Empty(sheet) or nil
 			rows[#rows + 1] = {
-				name = name, player = name, playerSub = role, online = m and m.online or false,
+				name = name, player = name, role = role, online = m and m.online or false,
 				il = sheet and ("%.1f"):format(sheet.il / 10) or "", ilNumber = sheet and sheet.il or -1,
 				empty = sheet and (empty > 0 and empty or "") or "", miss = sheet and (#sheet.miss > 0 and #sheet.miss or "") or "",
-				updated = sheet and UI.Ago(sheet.t) or "Not shared", shared = sheet ~= nil,
+				shared = sheet ~= nil,
 			}
 		end
 		table.sort(rows, function(a, b)
@@ -291,14 +289,13 @@ do
 		end)
 		list:SetData(rows)
 		UI.Lit(teamChip, teamOnly)
-		foot:SetText("Shared by each member's own addon when their gear changes.")
 
 		local name = picked or (rows[1] and rows[1].name)
 		local sheet = name and Gear.Of(name)
 		card.name:SetText(name or "Nobody picked")
 		if name then card.name:SetTextColor(ns.ClassColor(name)) end
 		card.what:SetText(not name and "" or not sheet and "Has not shared gear. It comes from their own addon."
-			or ("Item level %.1f"):format(sheet.il / 10))
+			or ("Item level %.1f, shared %s"):format(sheet.il / 10, UI.Ago(sheet.t)))
 		local missing, empty = {}, {}
 		for _, slot in ipairs(sheet and sheet.miss or {}) do missing[slot] = true end
 		for _, slot in ipairs(sheet and Gear.Empty(sheet) or {}) do empty[slot] = true end
@@ -315,20 +312,20 @@ do
 	end
 
 	local function Build(page)
-		teamChip = UI.Button(page, "Raid team only", 110, 24, "chip")
-		teamChip:SetPoint("TOPLEFT", PAD, -PAD)
+		teamChip = UI.Button(page, "Raid team only", 110, 22, "chip")
+		teamChip:SetPoint("TOPLEFT", PAD, -9)
 		teamChip:SetScript("OnClick", function()
 			teamOnly = not teamOnly
 			UI.Refresh()
 		end)
-		list = UI.Table(page, W - CARD_W - PAD, H - 44 - 28, {
+		list = UI.Table(page, W - CARD_W - PAD, H - 38, {
 			{ key = "dot", title = "", w = 14 },
-			{ key = "player", title = "Player", sub = true },
-			{ key = "il", title = "Item level", w = 60, align = "RIGHT", color = C.accent },
-			{ key = "empty", title = "Empty", w = 46, align = "RIGHT", color = C.bad },
-			{ key = "miss", title = "No enchant", w = 62, align = "RIGHT", color = C.amber },
-			{ key = "updated", title = "Updated", w = 70, font = "small", color = C.muted },
-		}, 36, {
+			{ key = "player", title = "Player" },
+			{ key = "role", title = "Role", w = 48 },
+			{ key = "il", title = "iLvl", w = 38, align = "RIGHT", color = C.accent },
+			{ key = "empty", title = "Empty", w = 40, align = "RIGHT", color = C.bad },
+			{ key = "miss", title = "No ench.", w = 54, align = "RIGHT", color = C.amber },
+		}, 22, {
 			empty = "Nobody to show. The raid team is set under Officers, Raid team.",
 			build = function(row) row.dot = UI.Dot(row, 12) end,
 			selected = function(d) return d.name == picked end,
@@ -340,40 +337,42 @@ do
 			fill = function(row, d)
 				row.dot:Set(d.online)
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
-				local rc = ns.ROLE_COLOR[d.playerSub] or C.muted
-				row.subs.player:SetTextColor(rc[1], rc[2], rc[3])
+				local rc = ns.ROLE_COLOR[d.role] or C.muted
+				row.cells.role:SetTextColor(rc[1], rc[2], rc[3])
 				row:SetAlpha(d.shared and 1 or 0.6)
 			end,
 		})
-		list:SetPoint("TOPLEFT", 0, -44)
-		foot = UI.Note(page, "")
-		foot:SetPoint("BOTTOMLEFT", PAD, 8)
+		list:SetPoint("TOPLEFT", 0, -38)
 
-		card = UI.Card(page, nil, CARD_W, H - PAD * 2)
-		card:SetPoint("TOPRIGHT", -PAD, -PAD)
+		-- Every slot in two columns, so the whole sheet is in view at once
+		card = UI.Card(page, nil, CARD_W, H - 16)
+		card:SetPoint("TOPRIGHT", -PAD, -8)
 		card.name = UI.Text(card, "title")
-		card.name:SetPoint("TOPLEFT", 14, -14)
+		card.name:SetPoint("TOPLEFT", 14, -10)
 		card.name:SetWidth(CARD_W - 28)
 		card.name:SetWordWrap(false)
 		card.what = UI.Note(card, "", C.sec)
-		card.what:SetPoint("TOPLEFT", 14, -40)
+		card.what:SetPoint("TOPLEFT", 14, -31)
 		card.what:SetWidth(CARD_W - 28)
 		local rule = UI.Line(card)
 		rule:SetHeight(1)
-		rule:SetPoint("TOPLEFT", 14, -72)
-		rule:SetPoint("TOPRIGHT", -14, -72)
+		rule:SetPoint("TOPLEFT", 14, -48)
+		rule:SetPoint("TOPRIGHT", -14, -48)
 		card.lines = {}
+		local colW = math.floor((CARD_W - 28 - 12) / 2)
+		local perCol = math.ceil(#Gear.SLOTS / 2)
 		for i, slot in ipairs(Gear.SLOTS) do
+			local col, line_ = math.floor((i - 1) / perCol), (i - 1) % perCol
 			local line = CreateFrame("Frame", nil, card)
-			line:SetSize(CARD_W - 28, 26)
-			line:SetPoint("TOPLEFT", 14, -80 - (i - 1) * 26)
+			line:SetSize(colW, 26)
+			line:SetPoint("TOPLEFT", 14 + col * (colW + 12), -54 - line_ * 27)
 			line.label = UI.Label(line, Gear.NAMES[slot])
 			line.label:SetPoint("TOPLEFT", 0, -1)
 			line.flag = UI.Text(line, "small", C.amber)
 			line.flag:SetPoint("TOPRIGHT", 0, -1)
 			line.value = UI.Text(line, "small")
 			line.value:SetPoint("TOPLEFT", 0, -13)
-			line.value:SetWidth(CARD_W - 28)
+			line.value:SetWidth(colW)
 			line.value:SetWordWrap(false)
 			line:EnableMouse(true)
 			line:SetScript("OnEnter", function(self)
@@ -389,7 +388,7 @@ do
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "gear", group = "Raids", title = "Gear check", subtitle = "Who is geared and enchanted for the raid. Click a player to see every slot.",
+		key = "gear", group = "Raids", title = "Gear check",
 		build = Build, refresh = Refresh,
 	}
 end

@@ -18,9 +18,10 @@ Officers can lock the wishlists before a raid, hand out loot from the drop list 
 ## What is in it
 
 **Guild**
-- Chat: guild chat with the server's own history and the member list on the right, as in the game's guild window.
+- Chat: guild chat with the server's own history and the member list on the right, as in the game's guild window. Click a member and their card opens beside the window.
 - Home: what you still have to do, the next raid night, notices from the officers and guild news.
-- Members: zone, rank and last seen, with a card for the member you click.
+- Info: the message of the day, the guild information and everything that happened in the guild.
+- Members: zone, rank and professions, with a card for the member you click.
 - Groups: say what you are forming and which roles are missing; guildmates answer with one click.
 - Polls: the officers ask, every member has one vote.
 
@@ -40,6 +41,8 @@ Officers can lock the wishlists before a raid, hand out loot from the drop list 
 - Raid team setup, raid night planning with attendance, notices, polls and the loot rules.
 
 Guildmates who share their position show on the world map with their class icon.
+
+WoW: Forever lets only its own guild window change a rank, a note, the message of the day or who is in the guild. Where your rank may do that, a button takes you there. What an addon may and may not do on Forever is written down in `docs/forever-api.md`.
 
 ## Commands
 

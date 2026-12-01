@@ -190,6 +190,7 @@ check("late joiner gets raid nights, answers and profiles", #E.ns.Share.Events()
 check("late joiner does not get the removed notice back", #E.ns.Share.Notices() == 0)
 -- officer rank from the guild's own rank flags
 A.env.GuildControlGetNumRanks = function() return 5 end
+local gameGuildInfo = A.env.C_GuildInfo
 A.env.C_GuildInfo = { GuildControlGetRankFlags = function(order) return { true, true, order <= 3 } end }
 A.ns.autoRank = nil
 local rank, manual = A.ns.OfficerRank()
@@ -197,7 +198,7 @@ check("officer ranks follow officer chat", rank == 2 and manual == false and A.n
 A.env.C_GuildInfo = { GuildControlGetRankFlags = function() return { true, true, true } end }
 A.ns.autoRank = nil
 check("everyone reading officer chat makes nobody an officer by it", A.ns.OfficerRank() == 1)
-A.env.C_GuildInfo = nil
+A.env.C_GuildInfo = gameGuildInfo
 A.ns.autoRank = nil
 -- guild news from the member list
 local gA = A.ns.G()
@@ -313,6 +314,175 @@ B.ns.db.ui.map = true
 Run(60)
 check("switched on again it is shared again", A.ns.Map.Places()["Brom Ashdown"] ~= nil)
 
+-- what the game's own guild window knows: the crown after a name, and the main professions
+local LEADER, ASSISTANT = "Interface\\GroupFrame\\UI-Group-LeaderIcon", "Interface\\GroupFrame\\UI-Group-AssistantIcon"
+local function Club(c)
+	Event(c, "CLUB_MEMBER_UPDATED") Run(5)
+end
+Club(A)
+check("without a role from the game, the guild master and the officer ranks get the icon",
+	A.ns.RankIcon("Dunn Harrow") == LEADER and A.ns.RankIcon("Alda Stonefield") == ASSISTANT and A.ns.RankIcon("Brom Ashdown") == nil)
+A.club["Dunn Harrow"] = { role = 1 }
+A.club["Alda Stonefield"] = { role = 4 }
+A.club["Brom Ashdown"] = { role = 3, p1 = "Tailoring", r1 = 1, p2 = "Enchanting", r2 = 1 }
+A.club["Cira Vale"] = { role = 4, p1 = "Mining", r1 = 1, p2 = "Blacksmithing", r2 = 1 }
+Club(A)
+check("the role the game gives decides the icon, as in the game's guild window",
+	A.ns.RankIcon("Dunn Harrow") == LEADER and A.ns.RankIcon("Alda Stonefield") == nil and A.ns.RankIcon("Brom Ashdown") == ASSISTANT)
+check("a member without the addon shows professions, without the skill the game does not give", ShA.ProfessionText("Cira Vale", true) == "Blacksmithing, Mining")
+check("the skill comes from the member's own addon", ShA.ProfessionText("Brom Ashdown") == "Enchanting, Tailoring 144")
+local skillRows, cira = ShA.Skills(), 0
+for _, row in ipairs(skillRows) do
+	if row.name == "Cira Vale" then cira = cira + 1 end
+end
+check("the professions page lists them all", #skillRows == 4 and cira == 2)
+check("the game is asked to keep its member list fresh", A.focusedMembers == true)
+A.lockdown = true
+A.club["Cira Vale"] = { role = 3 }
+Club(A)
+check("inside an instance the list is kept as it was", A.ns.RankIcon("Cira Vale") == nil and ShA.ProfessionText("Cira Vale", true) == "Blacksmithing, Mining")
+A.lockdown = false
+A.club["Cira Vale"] = { role = 4, p1 = "Mining", r1 = 1, p2 = "Blacksmithing", r2 = 1 }
+Club(A)
+
+-- WoW: Forever takes a rank, a note, an invite or the message of the day only from the game's own guild
+-- window: the addon never makes those calls, and offers the way to that window to those whose rank may
+local function Button(c, text)
+	for _, f in ipairs(c.frames) do
+		local label = rawget(f, "text")
+		local up, seen = f, true
+		while type(up) == "table" do
+			if rawget(up, "shown") == false then seen = false end
+			up = rawget(up, "parent")
+		end
+		if type(label) == "table" and rawget(label, "text") == text and seen then return f end
+	end
+end
+local function Pick(c, name)
+	c.ns.UI.Open("members") Run(1)
+	for _, f in ipairs(c.frames) do
+		local data, cells = rawget(f, "data"), rawget(f, "cells")
+		if data and data.name == name and cells and cells.skills then f.handlers.OnClick(f, "LeftButton") end
+	end
+	Run(1)
+end
+local opened = 0
+A.env.ToggleGuildFrame = function() opened = opened + 1 end
+A.env.CanGuildInvite = function() return true end
+A.env.CanGuildPromote = function() return true end
+A.env.CanEditMOTD = function() return true end
+A.env.C_GuildInfo.CanViewOfficerNote = function() return true end
+B.env.CanGuildInvite = function() return false end
+A.ns.UI.Open("chat") Run(1)
+B.ns.UI.Open("chat") Run(1)
+check("a rank that may invite sees the invite button, another does not", Button(A, "Invite member") ~= nil and Button(B, "Invite member") == nil)
+Button(A, "Invite member").handlers.OnClick() Run(1)
+check("it opens the game's guild window and steps aside", opened == 1 and rawget(A.env.LeatherGearSolidFrame, "shown") == false and A.lastPrint:find("Invite Member"))
+Pick(A, "Brom Ashdown")
+check("an officer gets Manage on a member below them", Button(A, "Manage") ~= nil)
+A.env.CommunitiesFrame = { IsShown = function() return true end }
+Button(A, "Manage").handlers.OnClick() Run(1)
+check("with the game's window already open it is not toggled shut", opened == 1 and A.lastPrint:find("Brom Ashdown"))
+A.env.CommunitiesFrame = nil
+A.env.InCombatLockdown = function() return true end
+Pick(A, "Brom Ashdown")
+Button(A, "Manage").handlers.OnClick() Run(1)
+check("in combat the game's window is left alone", opened == 1 and rawget(A.env.LeatherGearSolidFrame, "shown") == true)
+A.env.InCombatLockdown = function() return false end
+Pick(A, "Dunn Harrow")
+check("there is no Manage on someone above you", Button(A, "Manage") == nil)
+Pick(B, "Cira Vale")
+check("a member without rights gets no Manage on another member", Button(B, "Manage") == nil)
+Pick(B, "Brom Ashdown")
+check("everyone gets Manage on their own card, for their own note", Button(B, "Manage") ~= nil)
+A.env.GetGuildRosterMOTD = function() return "Raid on Wednesday" end
+A.ns.UI.Open("info") Run(1)
+B.ns.UI.Open("info") Run(1)
+check("a rank that may change the message of the day gets Edit, another does not", Button(A, "Edit") ~= nil and Button(B, "Edit") == nil)
+Button(A, "Edit").handlers.OnClick() Run(1)
+check("Edit opens the game's guild window", opened == 2)
+
+-- a line typed in the chat box goes out the way /g does
+A.ns.UI.Open("chat") Run(1)
+for _, f in ipairs(A.frames) do
+	local hint = rawget(f, "hint")
+	if hint and rawget(hint, "text") == "Message the guild" then
+		f:SetText("hello guild")
+		f.handlers.OnEnterPressed(f)
+	end
+end
+check("the chat box sends to guild chat with the game's own chat call", A.said and A.said[1] == "hello guild" and A.said[2] == "GUILD")
+
+-- on the chat page a click on a member opens their card beside the window, as the game's guild window does
+local function ChatRow(c, name)
+	c.ns.UI.Open("chat") Run(1)
+	for _, f in ipairs(c.frames) do
+		local data, cells = rawget(f, "data"), rawget(f, "cells")
+		if data and data.name == name and cells and cells.level and not cells.skills and not cells.zone then return f end
+	end
+end
+local function Detail(c)
+	for _, f in ipairs(c.frames) do
+		if rawget(f, "Fill") and rawget(f, "bg") and rawget(f, "points")[1] and rawget(f, "points")[1][2] == c.env.LeatherGearSolidFrame then return f end
+	end
+end
+local chatRow = ChatRow(A, "Brom Ashdown")
+chatRow.handlers.OnClick(chatRow, "LeftButton") Run(1)
+local side = Detail(A)
+check("a click on a member in the chat list opens their card beside the window",
+	side and rawget(side, "shown") == true and rawget(side, "member") == "Brom Ashdown" and rawget(side, "points")[1][1] == "TOPLEFT" and rawget(side, "points")[1][3] == "TOPRIGHT")
+check("Manage is there too", (function()
+	for _, f in ipairs(A.frames) do
+		local label = rawget(f, "text")
+		if rawget(f, "parent") == side and type(label) == "table" and rawget(label, "text") == "Manage" then return rawget(f, "shown") end
+	end
+end)() == true)
+A.env.UIParent.GetRight = function() return 1000 end
+A.env.LeatherGearSolidFrame.GetRight = function() return 900 end
+chatRow.handlers.OnClick(chatRow, "LeftButton") Run(1)
+check("a second click closes it", rawget(side, "shown") == false)
+chatRow.handlers.OnClick(chatRow, "LeftButton") Run(1)
+check("with no room on the right it opens on the left", rawget(side, "shown") == true and rawget(side, "points")[1][1] == "TOPRIGHT" and rawget(side, "points")[1][3] == "TOPLEFT")
+A.ns.UI.Open("home") Run(1)
+A.ns.UI.Open("chat") Run(1)
+check("it does not stay open after leaving the page", rawget(side, "shown") == false)
+
+-- the window is the size of the game's guild window, and nothing on any page reaches outside its page
+A.ns.UI.Open("chat") Run(1)
+local window = A.env.LeatherGearSolidFrame
+check("the window is as large as the game's guild window", rawget(window, "w") == 814 and rawget(window, "h") == 426)
+local outside, placed = {}, 0
+for _, c in ipairs({ A, B }) do
+	local W, H = c.ns.UI.CONTENT_W, c.ns.UI.CONTENT_H
+	for _, page in ipairs(c.ns.Pages) do
+		c.ns.UI.Open(page.key) Run(1)
+		local holder
+		for _, f in ipairs(c.frames) do
+			if rawget(f, "built") == true and rawget(f, "shown") then holder = f end
+		end
+		if holder then
+			holder.rect = { l = 0, t = 0, r = W, b = H }
+			for _, o in ipairs(OBJECTS) do
+				local up, inside = o, false
+				while type(up) == "table" do
+					if up == holder then inside = true break end
+					up = rawget(up, "parent")
+				end
+				local rect = inside and o ~= holder and Rect(o)
+				if rect then
+					placed = placed + 1
+					if rect.l < -1 or rect.t < -1 or rect.r > W + 1 or rect.b > H + 1 then
+						outside[#outside + 1] = ("%s: %d,%d to %d,%d %s"):format(page.key, rect.l, rect.t, rect.r, rect.b, tostring(rawget(o, "text")))
+					end
+				end
+			end
+			holder.rect = nil
+		end
+	end
+end
+check("everything on every page sits inside its page (" .. placed .. " placed)", #outside == 0 and placed > 1500)
+for i = 1, math.min(#outside, 25) do print("  outside " .. outside[i]) end
+
 -- every page opens, and every button on it can be pressed, for an officer and for a member
 local function Visible(f)
 	while type(f) == "table" do
@@ -347,6 +517,8 @@ check("a member is kept out of the officers' pages", (function()
 	B.ns.UI.Open("team") Run(1)
 	return B.ns.db.ui.page == "team" and B.env.LeatherGearSolidFrame ~= nil
 end)())
+check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
+if FORBIDDEN then print("  called: " .. FORBIDDEN) end
 check("no lua errors at end", not ERRORS)
 print("fails", FAILS or 0)
 os.exit((FAILS or 0) == 0 and not ERRORS and 0 or 1)
