@@ -597,6 +597,9 @@ local function RankName(index)
 	return "rank " .. (index + 1)
 end
 
+-- Any member's wishlist, with the same tools a member has for their own
+ns.Pages[#ns.Pages + 1] = ns.WishPage(true)
+
 -- Loot rules ---------------------------------------------------------------------
 
 do
@@ -642,7 +645,7 @@ do
 			.. "2. On the same number, the player who has received less loot wins.\n"
 			.. "3. If that is the same too, they roll for it.\n"
 			.. "4. An item you receive leaves your wishlist, and the rest move up.\n"
-			.. "Officers hand out loot under Loot, Raid drops, and can undo an award under Loot, Loot history.")
+			.. "Officers hand out loot under Raids, Raid drops, and can undo an award under Raids, Loot history.")
 	end
 
 	ns.Pages[#ns.Pages + 1] = {

@@ -27,96 +27,124 @@ local function ReadItem(edit)
 	return id
 end
 
--- My wishlist ----------------------------------------------------------------
+-- A wishlist with its tools: my own under Raids, and any member's for the officers ---------------
 
-do
-	local list, known, edit, foot, addButton
+local function WishPage(officers)
+	local list, known, edit, foot, addButton, pick, popup, names, search
 
-	local function Competition(id)
+	-- Whose list the page holds: mine, or on the officers' page the member picked there
+	local function Who()
+		if not officers then return ns.Me() end
+		local name = ns.wishTarget
+		return name and (not ns.rosterReady or ns.roster[name] ~= nil) and name or nil
+	end
+
+	local function Competition(id, who)
 		local others, best = 0, nil
 		for _, c in ipairs(Store.Wanters(id)) do
-			if c.name ~= ns.Me() then
+			if c.name ~= who then
 				others = others + 1
 				best = math.min(best or c.prio, c.prio)
 			end
 		end
-		if others == 0 then return "Only you" end
+		if others == 0 then return officers and "Nobody else" or "Only you" end
 		return ("%d other%s, best %d"):format(others, others == 1 and "" or "s", best)
 	end
 
 	local function Refresh()
-		local me, locked = ns.Me(), Store.Locked()
+		local who = Who()
+		local open = who ~= nil and Store.CanEdit(who) == true
 		local rows, onList, place = {}, {}, 0
-		for _, id in ipairs(Store.List(me)) do
+		for _, id in ipairs(who and Store.List(who) or {}) do
 			onList[id] = true
-			local got = Store.Got(me, id)
+			local got = Store.Got(who, id)
 			if not got then place = place + 1 end
 			rows[#rows + 1] = {
 				id = id, tip = id, prio = got and "" or place, icon = Icon(id), item = ns.ItemText(id),
 				itemSub = got and "Received" or (ns.Slot(id) ~= "" and ns.Slot(id) or (ns.seedSource[id] or "")),
-				comp = got and "" or Competition(id), got = got,
+				comp = got and "" or Competition(id, who), got = got,
 			}
 		end
-		list.locked = locked
+		list.open, list.who = open, who
 		list:SetData(rows)
-		foot:SetText(#rows == 0 and "" or ("%d of %d items"):format(#rows, ns.MAX_WISH))
-		addButton:SetOn(not locked)
+		foot:SetText((not who or #rows == 0) and "" or ("%d of %d items"):format(#rows, ns.MAX_WISH))
+		addButton:SetOn(open)
 
-		local g, search = ns.G(), edit:GetText():lower()
-		if ns.ItemID(search) then search = "" end
+		local g, find = ns.G(), edit:GetText():lower()
+		if ns.ItemID(find) then find = "" end
 		local items = {}
 		if g then
 			for id, entry in pairs(g.catalog) do
 				local name = ns.Item(id)
-				if not onList[id] and (search == "" or name:lower():find(search, 1, true)) then
+				if not onList[id] and (find == "" or name:lower():find(find, 1, true)) then
 					items[#items + 1] = { id = id, tip = id, icon = Icon(id), item = ns.ItemText(id), itemSub = entry.s, name = name }
 				end
 			end
 		end
 		table.sort(items, function(a, b) return a.name < b.name end)
 		known:SetData(items)
+
+		if officers then
+			pick.text:SetText(who or "Pick a member")
+			if popup:IsShown() then
+				local want, members = search:GetText():lower(), {}
+				for name in pairs(ns.roster) do
+					if want == "" or name:lower():find(want, 1, true) then
+						local n = #Store.List(name)
+						members[#members + 1] = { name = name, player = name, n = n > 0 and n or "" }
+					end
+				end
+				table.sort(members, function(a, b) return a.name < b.name end)
+				names:SetData(members)
+			end
+		end
 	end
 
 	local function Add(id)
 		if not id then return end
-		local ok, why = Store.Add(id)
+		local ok, why = Store.Add(id, list.who)
 		if not ok and why then ns.Print(why) end
 	end
 
-	ns.Pages[#ns.Pages + 1] = {
-		key = "wish", group = "Loot", title = "My wishlist", refresh = Refresh,
+	return {
+		key = officers and "wishes" or "wish", group = officers and "Officers" or "Raids",
+		nav = officers and "Wishlists" or nil, title = officers and "Member wishlists" or "My wishlist", refresh = Refresh,
 		build = function(page)
-			list = UI.Table(page, W - SIDE_W, H - 24, {
+			local bar = officers and 34 or 0
+			list = UI.Table(page, W - SIDE_W, H - 24 - bar, {
 				{ key = "prio", title = "Prio", w = 30, align = "RIGHT", font = "rank", color = C.amber },
 				{ key = "icon", w = 26, icon = true },
 				{ key = "item", title = "Item", sub = true },
 				{ key = "comp", title = "Competition", w = 118, font = "small", color = C.sec },
 				{ key = "order", title = "Order", w = 112 },
 			}, 32, {
-				empty = "Your wishlist is empty. Add what you want from the list on the right, or shift-click an item into the box.",
+				empty = officers and "Nothing on this wishlist." or "Your wishlist is empty. Add what you want from the list on the right, or shift-click an item into the box.",
+				drag = {
+					on = function() return list.open end,
+					drop = function(d, to) Store.Place(d.id, to, list.who) end,
+				},
 				build = function(row)
 					row.remove = UI.Button(row, "X", 24, 22, nil)
 					row.remove:SetPoint("RIGHT", -12, 0)
-					row.remove:SetScript("OnClick", function() Store.Remove(row.data.id) end)
-					UI.Tip(row.remove, "Remove from your wishlist")
+					row.remove:SetScript("OnClick", function() Store.Remove(row.data.id, list.who) end)
+					UI.Tip(row.remove, officers and "Remove from the wishlist" or "Remove from your wishlist")
 					row.down = UI.Button(row, "Down", 46, 22)
 					row.down:SetPoint("RIGHT", row.remove, "LEFT", -4, 0)
-					row.down:SetScript("OnClick", function() Store.Move(row.data.id, 1) end)
+					row.down:SetScript("OnClick", function() Store.Move(row.data.id, 1, list.who) end)
 					row.up = UI.Button(row, "Up", 34, 22)
 					row.up:SetPoint("RIGHT", row.down, "LEFT", -4, 0)
-					row.up:SetScript("OnClick", function() Store.Move(row.data.id, -1) end)
+					row.up:SetScript("OnClick", function() Store.Move(row.data.id, -1, list.who) end)
 					UI.Tip(row.up, "Want it more", "Moves the item one place up.")
 					UI.Tip(row.down, "Want it less", "Moves the item one place down.")
 				end,
 				fill = function(row, d, index)
-					local open = not list.locked
-					row.up:SetOn(open and index > 1)
-					row.down:SetOn(open and index < #list.list)
-					row.remove:SetOn(open)
+					row.up:SetOn(list.open and index > 1)
+					row.down:SetOn(list.open and index < #list.list)
+					row.remove:SetOn(list.open)
 					row:SetAlpha(d.got and 0.5 or 1)
 				end,
 			})
-			list:SetPoint("TOPLEFT")
+			list:SetPoint("TOPLEFT", 0, -bar)
 			foot = Note(page, "")
 			foot:SetPoint("BOTTOMLEFT", 12, 7)
 
@@ -152,12 +180,51 @@ do
 					row.add:SetPoint("RIGHT", -12, 0)
 					row.add:SetScript("OnClick", function() Add(row.data.id) end)
 				end,
-				fill = function(row) row.add:SetOn(not list.locked) end,
+				fill = function(row) row.add:SetOn(list.open) end,
 			})
 			known:SetPoint("TOPLEFT", 0, -78)
+
+			if not officers then return end
+			-- Whose list: a button that opens the guild's members to pick from
+			local label2 = UI.Label(page, "Member")
+			label2:SetPoint("TOPLEFT", 12, -11)
+			pick = UI.Button(page, "Pick a member", 220, 22)
+			pick:SetPoint("TOPLEFT", 70, -6)
+			popup = CreateFrame("Frame", nil, page)
+			popup:SetFrameStrata("DIALOG")
+			popup:SetSize(260, 300)
+			popup:SetPoint("TOPLEFT", pick, "BOTTOMLEFT", 0, -2)
+			popup:EnableMouse(true)
+			UI.Box(popup, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
+			popup:Hide()
+			search = UI.Edit(popup, 236, 22, "Search a member", "search")
+			search:SetPoint("TOPLEFT", 14, -8)
+			search:HookScript("OnTextChanged", function() UI.Refresh() end)
+			names = UI.Table(popup, 260, 262, {
+				{ key = "cls", w = 16, class = true },
+				{ key = "player" },
+				{ key = "n", w = 24, align = "RIGHT", font = "small", color = C.amber },
+			}, 20, {
+				noHeader = true, empty = "No match.",
+				fill = function(row, d) row.cells.player:SetTextColor(ns.ClassColor(d.name)) end,
+				onClick = function(d)
+					ns.wishTarget = d.name
+					popup:Hide()
+					UI.Refresh()
+				end,
+			})
+			names:SetPoint("TOPLEFT", 0, -34)
+			pick:SetScript("OnClick", function()
+				popup:SetShown(not popup:IsShown())
+				UI.Refresh()
+			end)
+			page:HookScript("OnHide", function() popup:Hide() end)
 		end,
 	}
 end
+
+ns.Pages[#ns.Pages + 1] = WishPage(false)
+ns.WishPage = WishPage
 
 -- Guild wishlists and Raid drops share one board: items on the left, who wants the picked one on the right
 
@@ -208,7 +275,7 @@ local function Board(mode)
 					loot = c.got .. " received", why = WHY[c.winner and "winner" or c.tie and "tie" or (not c.here) and "away" or ""] or "", c = c }
 			end
 		end
-		people.officer = officer and raid
+		people.officer = officer
 		people:SetData(list)
 		headIcon:SetTexture(picked and Icon(picked) or 134400)
 		head:SetText(picked and ns.ItemText(picked) or "No item picked")
@@ -232,7 +299,7 @@ local function Board(mode)
 	end
 
 	return {
-		key = mode, group = "Loot", refresh = Refresh,
+		key = mode, group = "Raids", refresh = Refresh,
 		title = raid and "Raid drops" or "Guild wishlists",
 		build = function(page)
 			local left = CreateFrame("Frame", nil, page)
@@ -300,6 +367,17 @@ local function Board(mode)
 			}, 32, {
 				empty = "Nobody is waiting for this item.",
 				build = function(row)
+					if not raid then
+						-- An officer goes from a name here straight to that member's list
+						row.award = UI.Button(row, "Edit", 76, 22)
+						row.award:SetPoint("RIGHT", -12, 0)
+						row.award:SetScript("OnClick", function()
+							ns.wishTarget = row.data.name
+							UI.Open("wishes")
+						end)
+						UI.Tip(row.award, "Change this member's wishlist")
+						return
+					end
 					row.award = UI.Button(row, "Award", 76, 22, "primary")
 					row.award:SetPoint("RIGHT", -12, 0)
 					row.award:SetScript("OnClick", function()
@@ -347,7 +425,7 @@ do
 		list:SetData(rows)
 	end
 	ns.Pages[#ns.Pages + 1] = {
-		key = "history", group = "Loot", nav = "History", title = "Loot history", refresh = Refresh,
+		key = "history", group = "Raids", nav = "Loot history", title = "Loot history", refresh = Refresh,
 		build = function(page)
 			list = UI.Table(page, W, H, {
 				{ key = "when", title = "When", w = 90, color = C.sec },

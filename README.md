@@ -13,7 +13,7 @@ Every member keeps a wishlist. Number 1 is what you want most; higher numbers ma
 3. If that is the same too, they roll for it.
 4. An item you receive leaves your wishlist, and the rest move up.
 
-Officers can lock the wishlists before a raid, hand out loot from the drop list and undo an award.
+Officers can lock the wishlists before a raid, change a member's wishlist, hand out loot from the drop list and undo an award.
 
 ## What is in it
 
@@ -28,9 +28,8 @@ Officers can lock the wishlists before a raid, hand out loot from the drop list 
 - Raid team: who has which place, and how well each role is covered.
 - Raid nights: answer Coming, Maybe or Can't, and see who else is coming.
 - Gear check: item level, empty slots and missing enchants for each raider.
-
-**Loot**
-- My wishlist, Guild wishlists, Raid drops and the loot history.
+- My wishlist: add items, then drag them into order or move them with Up and Down.
+- Guild wishlists, Raid drops and the loot history.
 
 **Professions**
 - Professions: who in the guild can make what.
@@ -38,6 +37,7 @@ Officers can lock the wishlists before a raid, hand out loot from the drop list 
 
 **Officers**
 - Raid team setup, raid night planning with attendance, notices, polls and the loot rules.
+- Wishlists: any member's wishlist, to add to, take from and put in order.
 
 Guildmates who share their position show on the world map with their class icon.
 

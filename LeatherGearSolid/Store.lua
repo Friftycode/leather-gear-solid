@@ -71,24 +71,11 @@ function Store.Wishers()
 	return out
 end
 
-local function Mine(g)
-	local me = ns.Me()
-	g.wish[me] = g.wish[me] or { t = 0, items = {} }
-	return g.wish[me]
-end
-
 local function SendWish(g, name)
 	local w = g.wish[name]
 	if not w then return end
 	heardWish[name], heardWishAt[name] = w.t, GetTime()
-	Comm.Send({ k = "W", n = name, t = w.t, i = w.items })
-end
-
-local function Changed(g)
-	local w = Mine(g)
-	Touch(w)
-	ns.Fire("WISH")
-	ns.Debounce("wish", 2, function() SendWish(g, ns.Me()) end)
+	Comm.Send({ k = "W", n = name, t = w.t, i = w.items, by = w.by })
 end
 
 function Store.Locked()
@@ -96,46 +83,83 @@ function Store.Locked()
 	return g ~= nil and g.settings.lock == true
 end
 
-function Store.Add(id)
-	local g = ns.G()
+-- Whether the list of this member (ours when no name is given) may be changed here: our own while the lists
+-- are open, any member's by an officer, lock or no lock
+function Store.CanEdit(name)
+	local g, me = ns.G(), ns.Me()
+	name = name or me
 	if not g then return false, "You are not in a guild." end
-	if g.settings.lock then return false, "Wishlists are locked by an officer." end
-	local w = Mine(g)
-	for _, have in ipairs(w.items) do
-		if have == id then return false, "Already on your wishlist." end
+	if name == me then
+		if g.settings.lock then return false, "Wishlists are locked by an officer." end
+		return true
 	end
-	if #w.items >= ns.MAX_WISH then return false, ("Your wishlist is full (%d items)."):format(ns.MAX_WISH) end
-	w.items[#w.items + 1] = id
-	Store.Learn(id, ns.seedSource[id] or "Added by hand")
-	Changed(g)
+	if not ns.IsOfficer(me) then return false, "Only officers can change another member's wishlist." end
+	if not Listed(name) then return false, name .. " is not in the guild." end
 	return true
 end
 
-function Store.Remove(id)
+local function Changed(g, name)
+	local me = ns.Me()
+	local w = g.wish[name]
+	Touch(w)
+	-- Said with the list, so the owner's own addon takes an officer's change instead of putting its copy back
+	w.by = name ~= me and me or nil
+	ns.Fire("WISH")
+	ns.Debounce("wish" .. name, 2, function() SendWish(g, name) end)
+end
+
+function Store.Add(id, name)
+	local ok, why = Store.CanEdit(name)
+	if not ok then return false, why end
+	local g, mine = ns.G(), name == nil or name == ns.Me()
+	name = name or ns.Me()
+	g.wish[name] = g.wish[name] or { t = 0, items = {} }
+	local w = g.wish[name]
+	for _, have in ipairs(w.items) do
+		if have == id then return false, mine and "Already on your wishlist." or "Already on that wishlist." end
+	end
+	if #w.items >= ns.MAX_WISH then return false, ("%s wishlist is full (%d items)."):format(mine and "Your" or "That", ns.MAX_WISH) end
+	w.items[#w.items + 1] = id
+	Store.Learn(id, ns.seedSource[id] or "Added by hand")
+	Changed(g, name)
+	return true
+end
+
+-- The list and where the item stands on it, when it may be changed
+local function Find(id, name)
+	if not Store.CanEdit(name) then return end
 	local g = ns.G()
-	if not g or g.settings.lock then return end
-	local w = Mine(g)
-	for i, have in ipairs(w.items) do
-		if have == id then
-			table.remove(w.items, i)
-			Changed(g)
-			return
-		end
+	name = name or ns.Me()
+	local w = g.wish[name]
+	for i, have in ipairs(w and w.items or {}) do
+		if have == id then return g, name, w, i end
 	end
 end
 
-function Store.Move(id, delta)
-	local g = ns.G()
-	if not g or g.settings.lock then return end
-	local w = Mine(g)
-	for i, have in ipairs(w.items) do
-		local to = i + delta
-		if have == id and to >= 1 and to <= #w.items then
-			w.items[i], w.items[to] = w.items[to], w.items[i]
-			Changed(g)
-			return
-		end
-	end
+function Store.Remove(id, name)
+	local g, who, w, i = Find(id, name)
+	if not g then return end
+	table.remove(w.items, i)
+	Changed(g, who)
+end
+
+function Store.Move(id, delta, name)
+	local g, who, w, i = Find(id, name)
+	local to = g and i + delta
+	if not g or to < 1 or to > #w.items then return end
+	w.items[i], w.items[to] = w.items[to], w.items[i]
+	Changed(g, who)
+end
+
+-- To a place of its own choosing, the others closing up behind it
+function Store.Place(id, to, name)
+	local g, who, w, i = Find(id, name)
+	if not g then return end
+	to = math.max(1, math.min(#w.items, math.floor(tonumber(to) or i)))
+	if to == i then return end
+	table.remove(w.items, i)
+	table.insert(w.items, to, id)
+	Changed(g, who)
 end
 
 -- Awards -------------------------------------------------------------------
@@ -560,7 +584,7 @@ local function OfferWish(g, name)
 			if done or answered or g.wish[name] ~= w then return nil end
 			done = true
 			heardWish[name], heardWishAt[name] = w.t, GetTime()
-			return { k = "W", n = name, t = w.t, i = w.items }
+			return { k = "W", n = name, t = w.t, i = w.items, by = w.by }
 		end, 2)
 	end)
 end
@@ -681,16 +705,21 @@ local function CleanItems(list)
 	return items
 end
 
-local function OnWish(g, m)
+local function OnWish(g, m, sender)
 	local name, t = m.n, m.t
 	if type(name) ~= "string" or not Sane(t) or #name > 48 then return end
 	if ns.rosterReady and not ns.roster[name] then return end
 	heardWish[name], heardWishAt[name] = math.max(heardWish[name] or 0, t), GetTime()
 	local items = CleanItems(m.i)
 	local mine = g.wish[name]
+	-- Set when an officer was the last to change the list
+	local by = type(m.by) == "string" and m.by ~= name and Store.Trusted(m.by, sender) and m.by:sub(1, 48) or nil
 	if name == ns.Me() and mine and mine.t > 0 then
+		if by and t > mine.t then
+			mine.t, mine.items, mine.by = t, items, by
+			ns.Fire("WISH")
 		-- Someone passed on a copy of our own list. Ours is the truth, so answer a wrong copy with a newer stamp
-		if t >= mine.t and not SameList(items, mine.items) then
+		elseif t >= mine.t and not SameList(items, mine.items) then
 			mine.t = t + 1
 			SendWish(g, name)
 		elseif t > mine.t then
@@ -699,9 +728,9 @@ local function OnWish(g, m)
 		return
 	end
 	if mine and mine.t >= t then return end
-	-- A list changed after the lock waits; it comes through again once lists are open
-	if g.settings.lock and mine and t > g.settings.t and not SameList(items, mine.items) then return end
-	g.wish[name] = { t = t, items = items }
+	-- A list its owner changed after the lock waits; it comes through again once lists are open
+	if g.settings.lock and not by and mine and t > g.settings.t and not SameList(items, mine.items) then return end
+	g.wish[name] = { t = t, items = items, by = by }
 	ns.Fire("WISH")
 end
 

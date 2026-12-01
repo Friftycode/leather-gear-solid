@@ -436,10 +436,10 @@ end
 A.ns.UI.Open("members") Run(1)
 local listed, marked = Listed()
 check("the left list holds the pages of the picked tab", listed == 5 and marked == "members")
-check("there is a name tab for every group and one for the settings", #rawget(window, "tabs") == 6)
+check("there is a name tab for every group and one for the settings", #rawget(window, "tabs") == 5)
 rawget(window, "strip"):SetTab(2) Run(1)
-check("a name tab opens its own pages", Group() == "Raids" and Listed() == 3)
-rawget(window, "strip"):SetTab(6) Run(1)
+check("a name tab opens its own pages, the loot pages among the raid ones", Group() == "Raids" and Listed() == 7)
+rawget(window, "strip"):SetTab(5) Run(1)
 check("the last name tab is the settings", A.ns.db.ui.page == "settings" and Listed() == 0)
 A.ns.UI.Open("members") Run(1)
 rawget(window, "head"):Click() Run(1)
@@ -538,7 +538,7 @@ check("nothing on a member's Home leads to an officers' page", (function()
 	B.ns.UI.Open("home") Run(1)
 	for _, f in ipairs(B.frames) do
 		local target = rawget(f, "page")
-		if (target == "team" or target == "plan" or target == "notices" or target == "makepoll" or target == "rules") and rawget(f, "shown") then return false end
+		if (target == "team" or target == "plan" or target == "notices" or target == "makepoll" or target == "rules" or target == "wishes") and rawget(f, "shown") then return false end
 	end
 	return true
 end)())
@@ -717,6 +717,115 @@ check("several answering the same question share the list instead of each sendin
 	M.ns.Comm.Send({ k = "Q", c = 6999 }) Run(600)
 	-- The list is some 230 messages long; four guildmates each sending all of it would be over 900
 	return sent - before < 450
+end)())
+-- dragging a line of the wishlist to another place
+local function WishTable(c, key)
+	c.ns.UI.Open(key) Run(1)
+	for _, f in ipairs(c.frames) do
+		local rows = rawget(f, "rows")
+		if rawget(f, "StartDrag") and Visible(f) then return f, rows end
+	end
+end
+check("a wishlist line dragged to another place lands there, for everyone", (function()
+	local S = M.ns.Store
+	for _, id in ipairs({ 17064, 17068, 17075, 17078 }) do S.Add(id) end
+	Run(5)
+	local t, rows = WishTable(M, "wish")
+	if not t then return false end
+	-- The fourth line let go above the first
+	t.DragSlot = function() return 0, 0 end
+	rows[4].handlers.OnDragStart(rows[4])
+	rows[4].handlers.OnDragStop(rows[4]) Run(1)
+	local first = S.List("Mira Dale")[1] == 17078 and S.List("Mira Dale")[2] == 17064
+	-- The first line let go under the third
+	t.DragSlot = function() return 3, 3 end
+	rows[1].handlers.OnDragStart(rows[1])
+	rows[1].handlers.OnDragStop(rows[1]) Run(1)
+	local list = S.List("Mira Dale")
+	local third = list[1] == 17064 and list[2] == 17068 and list[3] == 17078 and list[4] == 17075
+	-- Let go outside the list, or right where it was: nothing moves
+	t.DragSlot = function() return nil end
+	rows[2].handlers.OnDragStart(rows[2])
+	rows[2].handlers.OnDragStop(rows[2]) Run(1)
+	t.DragSlot = function() return 1, 1 end
+	rows[2].handlers.OnDragStart(rows[2])
+	rows[2].handlers.OnDragStop(rows[2]) Run(1)
+	local still = S.List("Mira Dale")[2] == 17068
+	Run(10)
+	local theirs = G.ns.Store.List("Mira Dale")
+	return first and third and still and theirs[1] == 17064 and theirs[3] == 17078 and theirs[4] == 17075
+end)())
+check("a locked list cannot be dragged", (function()
+	G.ns.Store.SetLock(true) Run(10)
+	local t, rows = WishTable(M, "wish")
+	t.DragSlot = function() return 0, 0 end
+	rows[3].handlers.OnDragStart(rows[3])
+	rows[3].handlers.OnDragStop(rows[3]) Run(1)
+	local kept = M.ns.Store.List("Mira Dale")[3] == 17078
+	G.ns.Store.SetLock(false) Run(10)
+	return kept
+end)())
+check("an officer changes a member's wishlist, and the member's own addon takes it", (function()
+	local S = O.ns.Store
+	local added = S.Add(17067, "Mira Dale")
+	S.Place(17067, 1, "Mira Dale")
+	S.Remove(17075, "Mira Dale")
+	S.Move(17068, -1, "Mira Dale")
+	Run(10)
+	local function Same(c)
+		local l = c.ns.Store.List("Mira Dale")
+		return #l == 4 and l[1] == 17067 and l[2] == 17068 and l[3] == 17064 and l[4] == 17078
+	end
+	return added and Same(O) and Same(M) and Same(G) and M.ns.G().wish["Mira Dale"].by == "Olaf Reed"
+end)())
+check("the member can still change the list afterwards, and that reaches the officer", (function()
+	M.ns.Store.Move(17078, -1) Run(10)
+	local l = O.ns.Store.List("Mira Dale")
+	return l[3] == 17078 and l[4] == 17064 and O.ns.G().wish["Mira Dale"].by == nil
+end)())
+check("an officer can change a member's list while the lists are locked, the member cannot", (function()
+	G.ns.Store.SetLock(true) Run(10)
+	local refused = M.ns.Store.Add(17966) == false
+	local ok = O.ns.Store.Add(17966, "Mira Dale") Run(10)
+	local there = M.ns.Store.List("Mira Dale")[5] == 17966 and G.ns.Store.List("Mira Dale")[5] == 17966
+	G.ns.Store.SetLock(false) Run(10)
+	return refused and ok and there
+end)())
+check("a member cannot change another member's wishlist, by the addon or by a message", (function()
+	local before = table.concat(G.ns.Store.List("Mira Dale"), ",")
+	local P2 = clients[#clients]
+	local refused = P2.ns.Store.Add(17075, "Mira Dale") == false and not P2.ns.Store.Remove(17067, "Mira Dale")
+	local now = G.env.GetServerTime()
+	-- Under a name that is no officer's: Mira's own addon puts her list back for everyone
+	P2.ns.Comm.Send({ k = "W", n = "Mira Dale", t = now + 60, i = { 17075 }, by = "Pia Holt" })
+	Run(20)
+	return refused and table.concat(M.ns.Store.List("Mira Dale"), ",") == before and table.concat(G.ns.Store.List("Mira Dale"), ",") == before
+end)())
+check("the officers' page holds the picked member's list and its tools work on that list", (function()
+	O.ns.wishTarget = "Mira Dale"
+	local t, rows = WishTable(O, "wishes")
+	if not t or not rows[1].data or rows[1].data.id ~= 17067 then return false end
+	t.DragSlot = function() return 2, 2 end
+	rows[1].handlers.OnDragStart(rows[1])
+	rows[1].handlers.OnDragStop(rows[1]) Run(1)
+	Run(10)
+	local l = M.ns.Store.List("Mira Dale")
+	return l[1] == 17068 and l[2] == 17067
+end)())
+check("on the guild's wishlists an officer has a way to a member's list, a member has not", (function()
+	local function Edit(c)
+		c.ns.UI.Open("guild") Run(1)
+		for _, f in ipairs(c.frames) do
+			local label = rawget(f, "text")
+			if type(label) == "table" then label = rawget(label, "text") end
+			if label == "Edit" and f.handlers.OnClick and Visible(f) then return f end
+		end
+	end
+	local button = Edit(O)
+	if not button or Edit(M) then return false end
+	O.ns.wishTarget = nil
+	button.handlers.OnClick(button, "LeftButton") Run(1)
+	return O.ns.wishTarget ~= nil and O.ns.db.ui.page == "wishes"
 end)())
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end

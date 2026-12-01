@@ -8,7 +8,7 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 
 ## Loot by wishlist
 
-- **Rank what you want** - Number 1 is the item you want most. Higher numbers matter less.
+- **Rank what you want** - Number 1 is the item you want most. Higher numbers matter less. Drag the items into order.
 - **Clear rules** - Among the players in the raid the lowest number wins. On the same number the player with less loot so far wins, then a roll.
 - **Raid drops** - Drops are listed as they fall, with who is first in line. Officers hand out loot with one click and can undo it.
 - **Lock** - Officers lock the wishlists before a raid, so nobody changes their order while loot is handed out.
@@ -38,6 +38,7 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 - **Raid team** - Add places, set role and wanted classes, and put members in them with a click.
 - **Raid nights** - Plan the next ones with day, time and a note.
 - **Notices and polls** - Post what the guild should know and ask what it thinks.
+- **Wishlists** - Change any member's wishlist: add, remove and put in order.
 - **Loot rules** - Lock the wishlists and choose which ranks count as officers.
 
 ## Also

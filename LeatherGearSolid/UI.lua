@@ -259,12 +259,15 @@ end
 -- A list with a fixed pool of rows; the mouse wheel moves an offset through the data. A row whose data has
 -- tip, an item number, shows that item's tooltip under the mouse.
 -- cols: { key, title, w (or flex), align, font, color, icon, sub, class }. opts: build, fill, onClick, selected, empty, noHeader
+-- opts.drag = { on = may lines be moved now, drop = function(data, place) }: a line can be dragged to another place.
 -- A class column shows the class icon of the row's member.
 function UI.Table(parent, width, height, cols, rowH, opts)
 	opts = opts or {}
 	local t = CreateFrame("Frame", nil, parent)
 	t:SetSize(width, height)
 	t.list, t.offset, t.rows = {}, 0, {}
+	-- The line being dragged and where it came from, while one is
+	local dragging
 	local fixed, flexible = 24 + 8 * (#cols - 1), 0
 	for _, col in ipairs(cols) do
 		if col.w then fixed = fixed + col.w else flexible = flexible + 1 end
@@ -338,13 +341,20 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		-- A line about an item shows the game's own tooltip for it, as an item does anywhere else
 		row:SetScript("OnEnter", function(self)
 			local id = self.data and self.data.tip
-			if not id then return end
+			if not id or dragging then return end
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:SetHyperlink("item:" .. id)
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", GameTooltip_Hide)
 		if opts.build then opts.build(row) end
+		if opts.drag then
+			row:RegisterForDrag("LeftButton")
+			row:SetScript("OnDragStart", function(self)
+				if self.data and #t.list > 1 and (not opts.drag.on or opts.drag.on()) then t:StartDrag(self.data, self.index) end
+			end)
+			row:SetScript("OnDragStop", function() t:StopDrag(true) end)
+		end
 		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 		row:SetScript("OnClick", function(self, button)
 			if opts.onClick and self.data then opts.onClick(self.data, button) end
@@ -372,7 +382,10 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 				if row.classIcon then row.classIcon:Set(d.name or d.leader) end
 				row.bg:SetColorTexture(0, 0, 0, index % 2 == 1 and 0.2 or 0)
 				row.mark:SetShown(opts.selected and opts.selected(d) or false)
+				if opts.drag then row:SetAlpha(1) end
 				if opts.fill then opts.fill(row, d, index) end
+				-- The line being dragged stays in its place, faded, as the game's own lists show it
+				if dragging and (d == dragging.data or (d.id ~= nil and d.id == dragging.data.id)) then row:SetAlpha(0.35) end
 				row:Show()
 			else
 				row:Hide()
@@ -390,6 +403,85 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		self.offset = self.offset - delta * 2
 		self:Paint()
 	end)
+
+	if opts.drag then
+		local line = t:CreateTexture(nil, "OVERLAY")
+		line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.9)
+		line:SetHeight(2)
+		line:Hide()
+		-- The item's icon goes with the mouse, as an item picked up from a bag does
+		local held = CreateFrame("Frame", nil, t)
+		held:SetFrameStrata("TOOLTIP")
+		held:SetSize(30, 30)
+		held:Hide()
+		held.icon = held:CreateTexture(nil, "ARTWORK")
+		held.icon:SetAllPoints()
+		held.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+		-- How many lines stand above the mouse, and how far down the list the mouse is in lines. Nothing when
+		-- the mouse has left the list sideways: letting go there leaves everything as it was.
+		function t:DragSlot()
+			local x, y = GetCursorPosition()
+			local scale, listTop, left, right = self:GetEffectiveScale(), self:GetTop(), self:GetLeft(), self:GetRight()
+			if not (x and scale and listTop and left and right) then return nil end
+			x, y = x / scale, y / scale
+			if x < left - 40 or x > right + 40 then return nil end
+			local at = (listTop - top - y) / rowH
+			local slot = self.offset + math.max(0, math.min(visible, math.floor(at + 0.5)))
+			return math.min(slot, #self.list), at
+		end
+
+		local function Track(self, elapsed)
+			local drag = dragging
+			local slot, at = self:DragSlot()
+			-- Held past the top or the bottom, the list rolls on, so a line can go further than what is in view
+			drag.wait = (drag.wait or 0) - elapsed
+			if slot and drag.wait <= 0 and ((at < 0 and self.offset > 0) or (at > visible and self.offset < #self.list - visible)) then
+				drag.wait = 0.08
+				self.offset = self.offset + (at < 0 and -1 or 1)
+				self:Paint()
+				slot = self:DragSlot()
+			end
+			-- Right above or right below itself is where the line already is
+			local moves = slot and slot ~= drag.from and slot ~= drag.from - 1
+			line:SetShown(moves or false)
+			if moves then
+				local y = -top - (slot - self.offset) * rowH + 1
+				line:ClearAllPoints()
+				line:SetPoint("TOPLEFT", 8, y)
+				line:SetPoint("TOPRIGHT", -8, y)
+			end
+			local x, y = GetCursorPosition()
+			local scale = held:GetEffectiveScale()
+			held:ClearAllPoints()
+			held:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / scale + 10, y / scale - 6)
+		end
+
+		function t:StartDrag(data, index)
+			dragging = { data = data, from = index }
+			GameTooltip:Hide()
+			held.icon:SetTexture(data.icon or 134400)
+			held:Show()
+			self:Paint()
+			self:SetScript("OnUpdate", Track)
+		end
+
+		function t:StopDrag(drop)
+			local drag = dragging
+			if not drag then return end
+			dragging = nil
+			self:SetScript("OnUpdate", nil)
+			line:Hide()
+			held:Hide()
+			local slot = drop and self:DragSlot()
+			self:Paint()
+			if slot and slot ~= drag.from and slot ~= drag.from - 1 then
+				opts.drag.drop(drag.data, slot < drag.from and slot + 1 or slot)
+			end
+		end
+
+		t:SetScript("OnHide", function(self) self:StopDrag(false) end)
+	end
 	return t
 end
 
@@ -568,7 +660,7 @@ end
 -- list on the left, and the page itself in the inset on the right. Only the page you are on is drawn, so
 -- the window never shows everything at once. A page is built the first time it opens.
 
-local TABS = { "Guild", "Raids", "Loot", "Professions", "Officers" }
+local TABS = { "Guild", "Raids", "Professions", "Officers" }
 local SETTINGS = "Settings"
 local frame, body, current
 
@@ -930,9 +1022,10 @@ if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil,
 
 -- Minimap button ---------------------------------------------------------------
 
--- Where the hole of the minimap button's ring is, from the icon the button library places (18 across, one
--- above the button's middle), and how wide an icon has to be to fill it. Measured in the game.
-local HOLE_X, HOLE_Y, HOLE = 1.2, -1.2, 22
+-- Where the hole of the minimap button's ring is, from the icon the button library places, and how wide a
+-- round icon has to be to fill it and still end under the ring. Measured in the game, twice: the hole is 21
+-- across, the ring 25.5, and the library's icon sits 1.25 right of and 1 below the hole's middle.
+local HOLE_X, HOLE_Y, HOLE = -1.25, 1, 23.5
 
 local function BuildMinimap()
 	local broker = LibStub and LibStub("LibDataBroker-1.1", true)
@@ -948,9 +1041,9 @@ local function BuildMinimap()
 			OnClick = UI.Toggle, OnTooltipShow = Tooltip,
 		})
 		if launcher and pcall(icon.Register, icon, "LeatherGearSolid", launcher, ns.db.ui.minimap) then
-			-- The library sets a square icon a little up and left of the ring's hole and smaller than it, which
-			-- shows on a round one: ours is moved onto the hole and made to fill it. The library only makes the
-			-- button once it is to be shown.
+			-- The library sets a square icon a little off the ring's hole and smaller than it, which shows on a
+			-- round one: ours is moved onto the hole and made to fill it. The library only makes the button
+			-- once it is to be shown.
 			local function Seat()
 				local button = type(icon.GetMinimapButton) == "function" and icon:GetMinimapButton("LeatherGearSolid")
 				local tex = type(button) == "table" and button.icon
@@ -983,7 +1076,7 @@ local function BuildMinimap()
 	tex:SetSize(HOLE, HOLE)
 	tex:SetTexture(ART .. "Minimap.tga")
 	tex:SetTexCoord(0.05, 0.95, 0.05, 0.95)
-	tex:SetPoint("CENTER", HOLE_X, 1 + HOLE_Y)
+	tex:SetPoint("CENTER", HOLE_X, HOLE_Y)
 	local function Place()
 		local angle = math.rad(ns.db.ui.minimap.minimapPos or 215)
 		local radius = Minimap:GetWidth() / 2 + 5
