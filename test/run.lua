@@ -554,6 +554,26 @@ check("every officer action is refused for a member", (function()
 	return refused and #(g.raid and g.raid.rows or {}) == places and not g.settings.lock and not g.settings.manual
 		and #ShB.Notices() == notices and #ShB.Events() == events and #ShB.Polls() == polls
 end)())
+check("an item line on the wishlist, the guild's wishlists and the loot history shows that item's tooltip", (function()
+	local asked
+	A.env.GameTooltip.SetHyperlink = function(_, link) asked = link end
+	A.ns.Store.Award(17067, A.ns.Me(), 1) Run(2)
+	local seen = 0
+	for _, key in ipairs({ "wish", "guild", "history" }) do
+		A.ns.UI.Open(key) Run(1)
+		local found
+		for _, f in ipairs(A.frames) do
+			local data = rawget(f, "data")
+			if not found and data and data.tip and Visible(f) and f.handlers.OnEnter then
+				asked = nil
+				f.handlers.OnEnter(f)
+				found = asked == "item:" .. data.tip
+			end
+		end
+		if found then seen = seen + 1 end
+	end
+	return seen == 3
+end)())
 check("every art file the addon names ships with it", (function()
 	local seen = 0
 	for _, file in ipairs({ "LeatherGearSolid/UI.lua", "LeatherGearSolid/LeatherGearSolid.toc" }) do

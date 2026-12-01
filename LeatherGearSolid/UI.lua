@@ -256,7 +256,8 @@ function UI.Filter(parent, choices, state, onChange, defaults)
 	return b
 end
 
--- A list with a fixed pool of rows; the mouse wheel moves an offset through the data.
+-- A list with a fixed pool of rows; the mouse wheel moves an offset through the data. A row whose data has
+-- tip, an item number, shows that item's tooltip under the mouse.
 -- cols: { key, title, w (or flex), align, font, color, icon, sub, class }. opts: build, fill, onClick, selected, empty, noHeader
 -- A class column shows the class icon of the row's member.
 function UI.Table(parent, width, height, cols, rowH, opts)
@@ -334,6 +335,15 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 				end
 			end
 		end
+		-- A line about an item shows the game's own tooltip for it, as an item does anywhere else
+		row:SetScript("OnEnter", function(self)
+			local id = self.data and self.data.tip
+			if not id then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetHyperlink("item:" .. id)
+			GameTooltip:Show()
+		end)
+		row:SetScript("OnLeave", GameTooltip_Hide)
 		if opts.build then opts.build(row) end
 		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 		row:SetScript("OnClick", function(self, button)
@@ -920,6 +930,10 @@ if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil,
 
 -- Minimap button ---------------------------------------------------------------
 
+-- Where the hole of the minimap button's ring is, from the icon the button library places (18 across, one
+-- above the button's middle), and how wide an icon has to be to fill it. Measured in the game.
+local HOLE_X, HOLE_Y, HOLE = 1.2, -1.2, 22
+
 local function BuildMinimap()
 	local broker = LibStub and LibStub("LibDataBroker-1.1", true)
 	local icon = LibStub and LibStub("LibDBIcon-1.0", true)
@@ -934,7 +948,25 @@ local function BuildMinimap()
 			OnClick = UI.Toggle, OnTooltipShow = Tooltip,
 		})
 		if launcher and pcall(icon.Register, icon, "LeatherGearSolid", launcher, ns.db.ui.minimap) then
-			UI.minimap = { Show = function() icon:Show("LeatherGearSolid") end, Hide = function() icon:Hide("LeatherGearSolid") end }
+			-- The library sets a square icon a little up and left of the ring's hole and smaller than it, which
+			-- shows on a round one: ours is moved onto the hole and made to fill it. The library only makes the
+			-- button once it is to be shown.
+			local function Seat()
+				local button = type(icon.GetMinimapButton) == "function" and icon:GetMinimapButton("LeatherGearSolid")
+				local tex = type(button) == "table" and button.icon
+				if type(tex) ~= "table" or type(tex.GetPoint) ~= "function" or button.seated then return end
+				local point, rel, relPoint, x, y = tex:GetPoint(1)
+				if not point then return end
+				button.seated = true
+				tex:ClearAllPoints()
+				tex:SetPoint(point, rel, relPoint, (x or 0) + HOLE_X, (y or 0) + HOLE_Y)
+				tex:SetSize(HOLE, HOLE)
+			end
+			Seat()
+			UI.minimap = {
+				Show = function() icon:Show("LeatherGearSolid") Seat() end,
+				Hide = function() icon:Hide("LeatherGearSolid") end,
+			}
 			return
 		end
 	end
@@ -948,9 +980,10 @@ local function BuildMinimap()
 	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 	border:SetPoint("TOPLEFT")
 	local tex = b:CreateTexture(nil, "ARTWORK")
-	tex:SetSize(18, 18)
+	tex:SetSize(HOLE, HOLE)
 	tex:SetTexture(ART .. "Minimap.tga")
-	tex:SetPoint("CENTER")
+	tex:SetTexCoord(0.05, 0.95, 0.05, 0.95)
+	tex:SetPoint("CENTER", HOLE_X, 1 + HOLE_Y)
 	local function Place()
 		local angle = math.rad(ns.db.ui.minimap.minimapPos or 215)
 		local radius = Minimap:GetWidth() / 2 + 5

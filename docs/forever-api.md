@@ -55,7 +55,9 @@ build 1.60.1 (71139), branch `forever` of Gethe/wow-ui-source. The Forever flavo
 | Search box | `SearchBoxTemplate` | the recipe list |
 | Filter button | `DropdownButton` with `WowStyle1FilterDropdownTemplate`, filled with `SetupMenu` and `CreateCheckbox` | the recipe list |
 
-The portrait is a 62 by 62 texture under a round mask that sits 2 above its centre (`PortraitContainer.CircleMask`), so `Art/Portrait.tga` fills the whole square and draws its mark 2 high. `SetPortraitToAsset` is a plain `SetTexture` on this client. The game draws a `.tga` with no smaller copies of it, so a texture much larger than its place on screen comes out grainy: `Portrait.tga` is 128 for a 62 place, `Minimap.tga` 32 for a 18 place.
+The portrait is a 62 by 62 texture under a round mask (`PortraitContainer.CircleMask`), but what shows is the hole of the ring Forever draws over it: 48 across, with its middle 1.25 left of and 2.5 above the middle of the texture (measured in the game against a known texture). `Art/Portrait.tga` fills the whole square and draws its mark around that point. `SetPortraitToAsset` is a plain `SetTexture` on this client. The game draws a `.tga` with no smaller copies of it, so a texture much larger than its place on screen comes out grainy: `Portrait.tga` is 128 for a 62 place, `Minimap.tga` 32 for a 22 place.
+
+The minimap button library (LibDBIcon) sets its icon 18 across and one above the button's middle. On Forever the ring's hole is 21 across and sits 1.2 right of and 1.2 below that icon, which a square icon hides and a round one shows. `UI.lua` moves our icon onto the hole and makes it 22 across.
 
 Not used: the icon tabs on the right side (`LargeSideTabButtonTemplate`), and `Profession-Background-Template2`,
 which is drawn for the game's own 750 wide window and its fixed panes.

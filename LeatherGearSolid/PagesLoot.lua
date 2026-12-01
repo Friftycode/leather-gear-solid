@@ -52,7 +52,7 @@ do
 			local got = Store.Got(me, id)
 			if not got then place = place + 1 end
 			rows[#rows + 1] = {
-				id = id, prio = got and "" or place, icon = Icon(id), item = ns.ItemText(id),
+				id = id, tip = id, prio = got and "" or place, icon = Icon(id), item = ns.ItemText(id),
 				itemSub = got and "Received" or (ns.Slot(id) ~= "" and ns.Slot(id) or (ns.seedSource[id] or "")),
 				comp = got and "" or Competition(id), got = got,
 			}
@@ -69,7 +69,7 @@ do
 			for id, entry in pairs(g.catalog) do
 				local name = ns.Item(id)
 				if not onList[id] and (search == "" or name:lower():find(search, 1, true)) then
-					items[#items + 1] = { id = id, icon = Icon(id), item = ns.ItemText(id), itemSub = entry.s, name = name }
+					items[#items + 1] = { id = id, tip = id, icon = Icon(id), item = ns.ItemText(id), itemSub = entry.s, name = name }
 				end
 			end
 		end
@@ -172,7 +172,7 @@ local function Board(mode)
 		local rows = {}
 		if raid then
 			for _, d in ipairs(ns.drops) do
-				rows[#rows + 1] = { id = d.item, icon = Icon(d.item), item = ns.ItemText(d.item),
+				rows[#rows + 1] = { id = d.item, tip = d.item, icon = Icon(d.item), item = ns.ItemText(d.item),
 					itemSub = date("%H:%M", d.t) .. (d.to and ("  given to " .. d.to) or ""), state = d.to and "Awarded" or "Open", drop = d }
 			end
 		elseif g then
@@ -183,7 +183,7 @@ local function Board(mode)
 				end
 			end
 			for id, n in pairs(count) do
-				rows[#rows + 1] = { id = id, icon = Icon(id), item = ns.ItemText(id), itemSub = ns.Slot(id), state = n, name = ns.Item(id) }
+				rows[#rows + 1] = { id = id, tip = id, icon = Icon(id), item = ns.ItemText(id), itemSub = ns.Slot(id), state = n, name = ns.Item(id) }
 			end
 			table.sort(rows, function(a, b)
 				if a.state ~= b.state then return a.state > b.state end
@@ -335,7 +335,7 @@ do
 		if g then
 			for _, a in pairs(g.awards) do
 				if not a.x then
-					rows[#rows + 1] = { id = a.id, at = a.at, when = date("%d.%m %H:%M", a.at), icon = Icon(a.item), item = ns.ItemText(a.item),
+					rows[#rows + 1] = { id = a.id, tip = a.item, at = a.at, when = date("%d.%m %H:%M", a.at), icon = Icon(a.item), item = ns.ItemText(a.item),
 						to = a.to, prio = a.p > 0 and a.p or "", by = a.by }
 				end
 			end
