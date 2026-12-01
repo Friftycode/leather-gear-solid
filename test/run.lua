@@ -554,6 +554,25 @@ check("every officer action is refused for a member", (function()
 	return refused and #(g.raid and g.raid.rows or {}) == places and not g.settings.lock and not g.settings.manual
 		and #ShB.Notices() == notices and #ShB.Events() == events and #ShB.Polls() == polls
 end)())
+check("every art file the addon names ships with it", (function()
+	local seen = 0
+	for _, file in ipairs({ "LeatherGearSolid/UI.lua", "LeatherGearSolid/LeatherGearSolid.toc" }) do
+		local h = io.open(file, "rb")
+		local text = h:read("*a")
+		h:close()
+		for name in text:gmatch("([%w_]+%.tga)") do
+			local art = io.open("LeatherGearSolid/Art/" .. name, "rb")
+			if not art then return false end
+			-- Uncompressed, 32 bit, sides a power of two: the only kind the game is sure to draw
+			local head = art:read(18)
+			art:close()
+			local w, hgt = head:byte(13) + head:byte(14) * 256, head:byte(15) + head:byte(16) * 256
+			if head:byte(3) ~= 2 or head:byte(17) ~= 32 or w ~= hgt or (w ~= 64 and w ~= 128 and w ~= 256) then return false end
+			seen = seen + 1
+		end
+	end
+	return seen >= 3
+end)())
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
 check("no lua errors at end", not ERRORS)

@@ -659,9 +659,11 @@ function UI.Refresh()
 	ns.Debounce("refresh", 0.05, Refresh)
 end
 
--- The game's own window frame where this client has one, with our icon as its portrait
+local ART = "Interface\\AddOns\\LeatherGearSolid\\Art\\"
+
+-- The game's own window frame where this client has one, with our logo as its portrait
 local function Shell()
-	local icon = "Interface\\Icons\\INV_Chest_Leather_06"
+	local icon = ART .. "Portrait.tga"
 	for _, template in ipairs({ "PortraitFrameTemplate", "BasicFrameTemplateWithInset" }) do
 		local ok, f = pcall(CreateFrame, "Frame", nil, UIParent, template)
 		if ok and f then
@@ -928,7 +930,7 @@ local function BuildMinimap()
 	end
 	if broker and icon then
 		local launcher = broker:NewDataObject("LeatherGearSolid", {
-			type = "launcher", text = "Leather Gear Solid", icon = "Interface\\Icons\\INV_Chest_Leather_06",
+			type = "launcher", text = "Leather Gear Solid", icon = ART .. "Icon.tga",
 			OnClick = UI.Toggle, OnTooltipShow = Tooltip,
 		})
 		if launcher and pcall(icon.Register, icon, "LeatherGearSolid", launcher, ns.db.ui.minimap) then
@@ -947,7 +949,7 @@ local function BuildMinimap()
 	border:SetPoint("TOPLEFT")
 	local tex = b:CreateTexture(nil, "ARTWORK")
 	tex:SetSize(18, 18)
-	tex:SetTexture("Interface\\Icons\\INV_Chest_Leather_06")
+	tex:SetTexture(ART .. "Icon.tga")
 	tex:SetPoint("CENTER")
 	local function Place()
 		local angle = math.rad(ns.db.ui.minimap.minimapPos or 215)
