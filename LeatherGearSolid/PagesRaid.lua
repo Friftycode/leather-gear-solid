@@ -58,6 +58,7 @@ do
 		local top = 30
 		list = UI.Table(page, W, H - top - 30, {
 			{ key = "dot", title = "", w = 14 },
+			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "role", title = "Role", w = 54 },
 			{ key = "player", title = "Player" },
 			{ key = "level", title = "Lvl", w = 26, align = "RIGHT", color = C.sec },
@@ -221,6 +222,7 @@ do
 
 		people = UI.Table(page, cardW + PAD, H - 8 - CARD_H - 6, {
 			{ key = "dot", title = "", w = 14 },
+			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player", title = "Player" },
 			{ key = "answer", title = "Answer", w = 80 },
 			{ key = "role", title = "Team place", w = 80 },
@@ -320,6 +322,7 @@ do
 		end)
 		list = UI.Table(page, W - CARD_W - PAD, H - 38, {
 			{ key = "dot", title = "", w = 14 },
+			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player", title = "Player" },
 			{ key = "role", title = "Role", w = 48 },
 			{ key = "il", title = "iLvl", w = 38, align = "RIGHT", color = C.accent },

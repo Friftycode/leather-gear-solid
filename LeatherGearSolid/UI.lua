@@ -23,10 +23,10 @@ local C = {
 }
 UI.C = C
 
--- The window opens from the minimap button or /lgs and is the size of the game's guild window. The guild
--- key is left to the game: its own window is where chat and guild management are.
+-- The window opens from the minimap button or /lgs. The guild key is left to the game: its own window is
+-- where chat and guild management are.
 -- Around the page area it keeps a title bar, the tabs and the sub pages above, and a status line below.
-local FRAME_W, FRAME_H = 814, 426
+local FRAME_W, FRAME_H = 880, 520
 local TOP, BOTTOM, EDGE = 80, 22, 8
 local BODY_W, BODY_H = FRAME_W - EDGE * 2, FRAME_H - TOP - BOTTOM
 UI.CONTENT_W, UI.CONTENT_H = BODY_W, BODY_H
@@ -168,7 +168,8 @@ function UI.Edit(parent, width, height, placeholder, plain)
 end
 
 -- A list with a fixed pool of rows; the mouse wheel moves an offset through the data.
--- cols: { key, title, w (or flex), align, font, color, icon, sub }. opts: build, fill, onClick, selected, empty, noHeader
+-- cols: { key, title, w (or flex), align, font, color, icon, sub, class }. opts: build, fill, onClick, selected, empty, noHeader
+-- A class column shows the class icon of the row's member.
 function UI.Table(parent, width, height, cols, rowH, opts)
 	opts = opts or {}
 	local t = CreateFrame("Frame", nil, parent)
@@ -192,6 +193,12 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		x = x + col.width + 8
 	end
 	if not opts.noHeader then
+		-- The column names sit on a quiet band, so the list under it reads as one block
+		local band = t:CreateTexture(nil, "BACKGROUND")
+		band:SetColorTexture(C.raised[1], C.raised[2], C.raised[3], 0.45)
+		band:SetPoint("TOPLEFT", 6, -2)
+		band:SetPoint("TOPRIGHT", -6, -2)
+		band:SetHeight(23)
 		local rule = UI.Line(t)
 		rule:SetHeight(1)
 		rule:SetPoint("TOPLEFT", 6, -25)
@@ -221,9 +228,11 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		hover:SetBlendMode("ADD")
 		hover:SetAlpha(0.35)
 		hover:SetAllPoints()
-		row.cells, row.subs, row.widths = {}, {}, {}
+		row.cells, row.subs, row.widths, row.xs = {}, {}, {}, {}
+		row.classIcon = false
 		for _, col in ipairs(cols) do
-			row.widths[col.key] = col.width
+			row.widths[col.key], row.xs[col.key] = col.width, col.x
+			if col.class then row.classIcon = UI.ClassIcon(row, col.key) end
 			if col.icon then
 				local tex = row:CreateTexture(nil, "ARTWORK")
 				tex:SetSize(col.width, col.width)
@@ -271,6 +280,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 						if row.subs[col.key] then row.subs[col.key]:SetText(d[col.key .. "Sub"] or "") end
 					end
 				end
+				if row.classIcon then row.classIcon:Set(d.name or d.leader) end
 				row.bg:SetColorTexture(0, 0, 0, index % 2 == 1 and 0.2 or 0)
 				row.mark:SetShown(opts.selected and opts.selected(d) or false)
 				if opts.fill then opts.fill(row, d, index) end
@@ -413,6 +423,23 @@ function UI.Dot(parent, x)
 	return tex
 end
 
+-- A member's class icon, the round one the game uses on its own lists and maps
+function UI.ClassIcon(row, key)
+	local tex = row:CreateTexture(nil, "ARTWORK")
+	tex:SetSize(16, 16)
+	tex:SetPoint("LEFT", row.xs[key], 0)
+	function tex:Set(name)
+		local m = name and ns.roster[name]
+		local coords = m and m.classFile and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[m.classFile]
+		self:SetShown(coords ~= nil)
+		if coords then
+			self:SetTexture("Interface\\TargetingFrame\\UI-Classes-Circles")
+			self:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+		end
+	end
+	return tex
+end
+
 -- The crown the game's guild window puts after the name of the guild master and of an officer
 function UI.Crown(row, key)
 	local cell, width = row.cells[key], row.widths[key]
@@ -540,6 +567,14 @@ local function Refresh()
 	end
 	frame.sync:SetText((not g and "Not in a guild" or waiting > 0 and ("Sending " .. waiting .. " ...")
 		or (online .. " online with the addon")) .. "   v" .. ns.VERSION)
+	local members, here = 0, 0
+	for _, m in pairs(ns.roster) do
+		members = members + 1
+		if m.online then here = here + 1 end
+	end
+	local guild = g and GetGuildInfo("player")
+	frame.guild:SetText(type(guild) == "string" and not ns.IsSecret(guild) and members > 0
+		and ("%s   %d members, %d online"):format(guild, members, here) or "")
 	frame.lock:SetShown(g ~= nil and g.settings.lock == true)
 	local holder = frame.pages[current]
 	if page.refresh and holder.built and not holder.broken then page.refresh() end
@@ -644,6 +679,8 @@ local function Build()
 	body = CreateFrame("Frame", nil, frame)
 	body:SetPoint("TOPLEFT", EDGE, -TOP)
 	body:SetSize(BODY_W, BODY_H)
+	-- The page sits in a darker inset with a thin edge, as the panels of the game's own windows do
+	UI.Box(body, { 0, 0, 0, 0.22 }, { C.line[1], C.line[2], C.line[3], 0.55 })
 
 	frame.subs, frame.pages = {}, {}
 	for i, page in ipairs(ns.Pages) do
@@ -668,7 +705,9 @@ local function Build()
 		frame.pages[i] = holder
 	end
 
-	-- The status line: the guild's addon state
+	-- The status line: the guild and who is on, and the guild's addon state
+	frame.guild = UI.Text(frame, "small", C.muted)
+	frame.guild:SetPoint("BOTTOMLEFT", EDGE + 6, 7)
 	frame.sync = UI.Text(frame, "small", C.muted)
 	frame.sync:SetPoint("BOTTOMRIGHT", -EDGE - 6, 7)
 	frame.lock = UI.Text(frame, "small", C.amber)

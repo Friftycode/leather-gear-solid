@@ -190,6 +190,7 @@ do
 
 		list = UI.Table(page, LEFT_W, H - CARD_H - 14, {
 			{ key = "dot", title = "", w = 14 },
+			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player", title = "Leader", w = 136, sub = true },
 			{ key = "what", title = "Forming" },
 			{ key = "need", title = "Needs", w = 110, color = C.sec },

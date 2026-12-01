@@ -412,10 +412,10 @@ A.env.LeatherGearSolidFrame:Hide()
 A.env.SlashCmdList.LEATHERGEARSOLID() Run(1)
 check("/lgs opens the window", rawget(A.env.LeatherGearSolidFrame, "shown") == true)
 
--- the window is the size of the game's guild window, and nothing on any page reaches outside its page
+-- nothing on any page reaches outside its page
 A.ns.UI.Open("home") Run(1)
 local window = A.env.LeatherGearSolidFrame
-check("the window is as large as the game's guild window", rawget(window, "w") == 814 and rawget(window, "h") == 426)
+check("the window has its size", rawget(window, "w") == 880 and rawget(window, "h") == 520)
 local outside, placed = {}, 0
 for _, c in ipairs({ A, B }) do
 	local W, H = c.ns.UI.CONTENT_W, c.ns.UI.CONTENT_H

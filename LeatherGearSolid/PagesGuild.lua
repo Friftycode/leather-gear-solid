@@ -135,15 +135,16 @@ do
 		motd:SetHeight(26)
 		motd:SetJustifyV("TOP")
 
-		local top = -56
+		local top = -58
 		local gap = 28
 		local leftW = math.floor((W - PAD * 2 - 8 - gap) / 2)
 		local rightX = PAD + 4 + leftW + gap
+		local rightW = W - rightX - PAD - 4
 
-		todo = UI.Section(page, "For you", leftW, 96)
+		todo = UI.Section(page, "For you", leftW, 120)
 		todo:SetPoint("TOPLEFT", PAD + 4, top)
 		todo.lines = {}
-		for i = 1, 3 do
+		for i = 1, 4 do
 			local line = CreateFrame("Frame", nil, todo)
 			line:SetSize(leftW, 22)
 			line:SetPoint("TOPLEFT", 0, -24 - (i - 1) * 24)
@@ -158,8 +159,8 @@ do
 			todo.lines[i] = line
 		end
 
-		raid = UI.Section(page, "Next raid night", leftW, 120)
-		raid:SetPoint("TOPLEFT", todo, "BOTTOMLEFT", 0, -12)
+		raid = UI.Section(page, "Next raid night", leftW, 122)
+		raid:SetPoint("TOPLEFT", todo, "BOTTOMLEFT", 0, -14)
 		raid.event = false
 		raid.name = UI.Text(raid, "title")
 		raid.name:SetPoint("TOPLEFT", 0, -24)
@@ -174,42 +175,20 @@ do
 		raid.buttons = {}
 		for i, answer in ipairs(ANSWERS) do
 			local b = UI.Button(raid, answer[2], 80, 24, "chip")
-			b:SetPoint("TOPLEFT", (i - 1) * 86, -92)
+			b:SetPoint("TOPLEFT", (i - 1) * 86, -94)
 			b.status, b.color = answer[1], answer[3]
 			b:SetScript("OnClick", function() if raid.event then Share.Sign(raid.event.id, answer[1]) end end)
 			raid.buttons[i] = b
 		end
 		raid.more = UI.Button(raid, "Who is coming", 110, 22)
-		raid.more:SetPoint("TOPRIGHT", 0, -93)
+		raid.more:SetPoint("TOPRIGHT", 0, -95)
 		raid.more:SetScript("OnClick", function() UI.Open("nights") end)
 
-		local rightW = W - rightX - PAD - 4
-		local noticesH = 148
-		notices = UI.Section(page, "Notices", rightW, noticesH)
-		notices:SetPoint("TOPLEFT", rightX, top)
-		notices.empty = UI.Note(notices, "Nothing from the officers right now.")
-		notices.empty:SetPoint("TOPLEFT", 0, -26)
-		notices.boxes = {}
-		for i = 1, 2 do
-			local box = CreateFrame("Frame", nil, notices)
-			box:SetSize(rightW, 58)
-			box:SetPoint("TOPLEFT", 0, -24 - (i - 1) * 62)
-			box.title = UI.Text(box, "bold")
-			box.title:SetPoint("TOPLEFT")
-			box.meta = UI.Text(box, "small", C.muted)
-			box.meta:SetPoint("TOPRIGHT")
-			box.text = UI.Text(box, "body", C.sec)
-			box.text:SetPoint("TOPLEFT", 0, -16)
-			box.text:SetWidth(rightW)
-			box.text:SetHeight(40)
-			box.text:SetJustifyV("TOP")
-			notices.boxes[i] = box
-		end
-
-		local newsH = H + top - noticesH - 12 - 6
-		local wall = UI.Section(page, "Guild news", rightW, newsH)
-		wall:SetPoint("TOPLEFT", notices, "BOTTOMLEFT", 0, -12)
-		news = UI.Table(wall, rightW + 12, newsH - 22, {
+		-- Under the raid: the latest of what happened in the guild; the whole list is on the Info page
+		local newsH = H + top - 120 - 14 - 122 - 14 - 8
+		local wall = UI.Section(page, "Guild news", leftW, newsH)
+		wall:SetPoint("TOPLEFT", raid, "BOTTOMLEFT", 0, -14)
+		news = UI.Table(wall, leftW + 12, newsH - 22, {
 			{ key = "text" },
 			{ key = "when", w = 70, align = "RIGHT", font = "small", color = C.muted },
 		}, 20, {
@@ -220,6 +199,36 @@ do
 			end,
 		})
 		news:SetPoint("TOPLEFT", -12, -22)
+
+		-- The right column is the officers' notices, with room to read them
+		local noticesH = H + top - 8
+		local boxH = math.floor((noticesH - 24) / 3)
+		notices = UI.Section(page, "Notices", rightW, noticesH)
+		notices:SetPoint("TOPLEFT", rightX, top)
+		notices.empty = UI.Note(notices, "Nothing from the officers right now.")
+		notices.empty:SetPoint("TOPLEFT", 0, -26)
+		notices.boxes = {}
+		for i = 1, 3 do
+			local box = CreateFrame("Frame", nil, notices)
+			box:SetSize(rightW, boxH - 8)
+			box:SetPoint("TOPLEFT", 0, -26 - (i - 1) * boxH)
+			box.title = UI.Text(box, "bold")
+			box.title:SetPoint("TOPLEFT")
+			box.meta = UI.Text(box, "small", C.muted)
+			box.meta:SetPoint("TOPRIGHT")
+			box.text = UI.Text(box, "body", C.sec)
+			box.text:SetPoint("TOPLEFT", 0, -18)
+			box.text:SetWidth(rightW)
+			box.text:SetHeight(boxH - 8 - 20)
+			box.text:SetJustifyV("TOP")
+			if i > 1 then
+				local rule = UI.Line(box, { C.line[1], C.line[2], C.line[3], 0.4 })
+				rule:SetHeight(1)
+				rule:SetPoint("TOPLEFT", 0, 6)
+				rule:SetPoint("TOPRIGHT", 0, 6)
+			end
+			notices.boxes[i] = box
+		end
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
@@ -497,6 +506,7 @@ do
 		local listW = W - CARD_W - PAD
 		list = UI.Table(page, listW, H - 38, {
 			{ key = "dot", title = "", w = 14 },
+			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player", title = "Name" },
 			{ key = "level", title = "Lvl", w = 22, align = "RIGHT", color = C.sec },
 			{ key = "zone", title = "Zone", w = 92, color = C.sec },
@@ -584,6 +594,7 @@ do
 		local top = -y + 28 + 26
 		list = UI.Table(page, W, H - top, {
 			{ key = "dot", title = "", w = 14 },
+			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player", title = "Member", w = 220 },
 			{ key = "prof", title = "Profession", w = 150 },
 			{ key = "skill", title = "Skill", w = 50, align = "RIGHT", color = C.accent },

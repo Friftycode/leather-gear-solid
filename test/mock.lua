@@ -84,6 +84,7 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	env.UIParent, env.Minimap, env.GameTooltip, env.ItemRefTooltip = Stub(), Stub(), Stub(), Stub()
 	env.GameFontHighlight, env.DEFAULT_CHAT_FRAME = Stub(), { AddMessage = function(_, t) c.lastPrint = t; if VERBOSE then print("[" .. first .. "] " .. t) end end }
 	env.UISpecialFrames, env.SlashCmdList = {}, {}
+	env.CLASS_ICON_TCOORDS = setmetatable({}, { __index = function() return { 0, 0.25, 0, 0.25 } end })
 	env.tinsert, env.wipe = table.insert, function(t) for k in pairs(t) do t[k] = nil end return t end
 	env.hooksecurefunc = function() end
 	env.GetTime = function() return clock end

@@ -263,6 +263,7 @@ do
 		end
 		members = UI.Table(page, PICK_W + PAD, H - 98, {
 			{ key = "dot", w = 14 },
+			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player" },
 			{ key = "level", w = 22, align = "RIGHT", color = C.sec },
 		}, 20, {
