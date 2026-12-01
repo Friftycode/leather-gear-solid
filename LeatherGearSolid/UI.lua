@@ -25,11 +25,12 @@ UI.C = C
 
 -- The window opens from the minimap button or /lgs. The guild key is left to the game: its own window is
 -- where chat and guild management are.
--- It is laid out as the game's profession window: name tabs across the top, the pages of the picked tab as
--- a list on the left, and the page itself in the inset on the right.
+-- It is laid out as the game's profession window, with that window's own measures: 594 high, the panes
+-- start 72 under the top edge and 5 in from the left, 2 apart, the list runs to 5 above the bottom edge and
+-- the inset is 484 high, which leaves a strip under it. Name tabs sit where that window has its skill bar.
 local FRAME_W, FRAME_H = 960, 594
-local TOP, NAV_W, PAD = 62, 160, 8
-local BODY_W, BODY_H = FRAME_W - 5 - NAV_W - 2 - 7 - PAD * 2, FRAME_H - TOP - 5 - PAD * 2
+local TOP, NAV_W, PAD, INSET_H = 72, 160, 8, 484
+local BODY_W, BODY_H = FRAME_W - 5 - NAV_W - 2 - 2 - PAD * 2, INSET_H - PAD * 2
 UI.CONTENT_W, UI.CONTENT_H = BODY_W, BODY_H
 
 local HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
@@ -637,17 +638,16 @@ local function Refresh()
 			if ns.Now() - peer.t < 1800 and (not ns.roster[name] or ns.roster[name].online) then online = online + 1 end
 		end
 	end
-	frame.sync:SetText(not g and "Not in a guild" or waiting > 0 and ("Sending " .. waiting .. " ...")
-		or (online .. " online with the addon"))
+	frame.sync:SetText((not g and "Not in a guild" or waiting > 0 and ("Sending " .. waiting .. " ...")
+		or (online .. " online with the addon")) .. "   Version " .. ns.VERSION)
 	local members, here = 0, 0
 	for _, m in pairs(ns.roster) do
 		members = members + 1
 		if m.online then here = here + 1 end
 	end
 	local guild = g and GetGuildInfo("player")
-	local known = type(guild) == "string" and not ns.IsSecret(guild) and members > 0
-	frame.guild:SetText(known and guild or "")
-	frame.count:SetText(known and ("%d members, %d online"):format(members, here) or "")
+	frame.guild:SetText(type(guild) == "string" and not ns.IsSecret(guild) and members > 0
+		and ("%s   %d members, %d online"):format(guild, members, here) or "")
 	frame.lock:SetShown(g ~= nil and g.settings.lock == true)
 	local holder = frame.pages[current]
 	if page.refresh and holder.built and not holder.broken then page.refresh() end
@@ -852,20 +852,13 @@ local function Build()
 		frame.pages[i] = holder
 	end
 
-	-- Under the list: the guild and who is on, and the guild's addon state
-	local function Status(color, y)
-		local fs = UI.Text(nav, "small", color)
-		fs:SetPoint("BOTTOMLEFT", 10, y)
-		fs:SetWidth(NAV_W - 18)
-		fs:SetWordWrap(false)
-		return fs
-	end
-	local version = Status(C.muted, 9)
-	version:SetText("Version " .. ns.VERSION)
-	frame.sync = Status(C.muted, 23)
-	frame.count = Status(C.sec, 41)
-	frame.guild = Status(C.accent, 55)
-	frame.lock = Status(C.amber, 75)
+	-- In the strip under the inset: the guild and who is on, and the guild's addon state
+	frame.guild = UI.Text(frame, "small", C.sec)
+	frame.guild:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 6, -24)
+	frame.sync = UI.Text(frame, "small", C.muted)
+	frame.sync:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -6, -24)
+	frame.lock = UI.Text(frame, "small", C.amber)
+	frame.lock:SetPoint("BOTTOM", inset, "BOTTOM", 0, -24)
 	frame.lock:SetText("Wishlists are locked")
 	frame:Hide()
 	-- Who is online only stays right while the guild list is asked for again
