@@ -1,51 +1,46 @@
 # Leather Gear Solid
 
-A guild addon for WoW Forever. It keeps the practical side of a raiding guild in one window: the raid team, raid nights with signups, and a loot system built on wishlists with priorities. Guild chat and the guild key (J) stay with the game's own guild window.
+One window for a raiding guild on WoW Forever: who is on the raid team, who is coming on raid night, and who gets the loot.
 
-Everything is shared only inside your own guild. A player in another guild who runs the addon sees their own guild's data, never yours.
+It is built from the same parts as the game's own profession window, so it looks and works like something you already know. Open it from the minimap button or type /lgs.
+
+Only your own guild sees your guild's data. Everyone who wants to take part needs the addon.
 
 ## Loot by wishlist
 
-**Your wishlist** - Number 1 is what you want most. Higher numbers matter less.
-
-**Who gets the item** - Among the players in the raid the lowest number wins. On the same number the player with less loot wins, then a roll.
-
-**Raid drops** - Drops are listed as they fall, with who is first in line. Officers hand out loot with one click and can undo it.
-
-**Lock** - Officers lock the wishlists before a raid, so nobody changes their order while loot is handed out.
-
-## Guild
-
-**Home** - What you still have to do, the next raid night, notices from the officers and guild news.
-
-**Info** - The message of the day, the guild information and everything that happened in the guild.
-
-**Members** - Zone, rank and professions, with a card for the member you click.
-
-**Groups** - Say what you are forming and which roles are missing. Guildmates answer with one click.
-
-**Polls** - The officers ask, every member has one vote.
+- **Rank what you want** - Number 1 is the item you want most. Higher numbers matter less.
+- **Clear rules** - Among the players in the raid the lowest number wins. On the same number the player with less loot so far wins, then a roll.
+- **Raid drops** - Drops are listed as they fall, with who is first in line. Officers hand out loot with one click and can undo it.
+- **Lock** - Officers lock the wishlists before a raid, so nobody changes their order while loot is handed out.
+- **History** - Everything that was handed out, to whom and by whom.
 
 ## Raids
 
-**Raid team** - Who has which place and how well each role is covered.
+- **Raid team** - Every place with its role, class and player, and how well each role is covered.
+- **Raid nights** - Answer Coming, Maybe or Can't, and see who else is coming. Officers record attendance.
+- **Gear check** - Item level, empty slots and missing enchants for each raider.
 
-**Raid nights** - Answer Coming, Maybe or Can't, and see who else is coming. Officers record attendance.
+## Guild
 
-**Gear check** - Item level, empty slots and missing enchants for each raider.
+- **Home** - What you still have to do, the next raid night, notices from the officers and guild news.
+- **Members** - Search and filter the guild by name, zone, rank or profession, with a card for the member you click.
+- **Groups** - Say what you are forming and which roles are missing. Guildmates join with one click.
+- **Polls** - The officers ask, every member has one vote.
+- **Info** - The message of the day and the guild information.
 
 ## Professions
 
-**Crafters** - Who in the guild can make what.
+- **Crafters** - Who in the guild has which profession.
+- **Bank** - The guild bank as a member last saw it, searchable from anywhere.
 
-**Bank** - The guild bank as a member last saw it, searchable anywhere.
+## For officers
 
-## More
+- **Raid team** - Add places, set role and wanted classes, and put members in them with a click.
+- **Raid nights** - Plan the next ones with day, time and a note.
+- **Notices and polls** - Post what the guild should know and ask what it thinks.
+- **Loot rules** - Lock the wishlists and choose which ranks count as officers.
 
-**Guildmates on the map** - Members who share their position show on the world map with their class icon.
+## Also
 
-**Officers' pages** - Raid team setup, raid night planning, notices, polls and the loot rules, shown only to officers.
-
-**The game's own guild window** - WoW: Forever lets only its own guild window change a rank, a note, the message of the day or who is in the guild. Where your rank may do that, a button takes you there.
-
-Open it from the minimap button or type /lgs.
+- **Guildmates on the map** - Members who share their position show on the world map with their class icon.
+- **Rank and notes** - WoW Forever lets only its own guild window change a rank, a note or the message of the day. Where your rank may do that, a button takes you there.

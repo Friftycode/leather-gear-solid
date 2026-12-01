@@ -350,45 +350,69 @@ local function FillCard(card, name)
 	card.invite:SetPoint("BOTTOMLEFT", 14 + width + 6, 10)
 	if not m then
 		card.what:SetText("Not in the guild list")
+		card.icon:Hide()
 		for _, line in ipairs(card.lines) do line:Hide() end
 		return
 	end
 	card.what:SetText(("Level %d %s"):format(m.level, m.class or ""))
-	lines[#lines + 1] = { "Rank", m.rank }
-	lines[#lines + 1] = m.online and { "Zone", m.zone } or { "Last seen", UI.Away(m.away) .. " ago" }
-	if m.note ~= "" then lines[#lines + 1] = { "Note", m.note } end
-	if m.onote ~= "" and SeesOfficerNote() then lines[#lines + 1] = { "Officer note", m.onote } end
-	local skills = Share.ProfessionText(name, false, "\n")
-	if skills ~= "" then lines[#lines + 1] = { "Professions", skills } end
+	local coords = m.classFile and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[m.classFile]
+	card.icon:SetShown(coords ~= nil)
+	if coords then card.icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4]) end
+
+	-- Grouped under headings, as the game's own detail panes are: a heading only shows when it has lines
+	local function Group(title, entries)
+		if #entries == 0 then return end
+		lines[#lines + 1] = { head = title }
+		for _, entry in ipairs(entries) do lines[#lines + 1] = entry end
+	end
+	local guild = { { "Rank", m.rank }, m.online and { "Zone", m.zone } or { "Last seen", UI.Away(m.away) .. " ago" } }
+	if m.note ~= "" then guild[#guild + 1] = { "Note", m.note } end
+	if m.onote ~= "" and SeesOfficerNote() then guild[#guild + 1] = { "Officer note", m.onote } end
 	local profile = Share.Profile(name)
-	if profile and profile.main then lines[#lines + 1] = { "Main", profile.main } end
+	if profile and profile.main then guild[#guild + 1] = { "Main", profile.main } end
 	local alts = {}
 	for other, p in pairs(g and g.profiles or {}) do
 		if p.main == name then alts[#alts + 1] = other end
 	end
 	if #alts > 0 then
 		table.sort(alts)
-		lines[#lines + 1] = { "Alts", table.concat(alts, ", ") }
+		guild[#guild + 1] = { "Alts", table.concat(alts, ", ") }
 	end
+	Group("Guild", guild)
+	local skills = Share.ProfessionText(name, false, "\n")
+	Group("Professions", skills ~= "" and { { false, skills } } or {})
 	if g then
+		local raid = {}
 		local slot, row = TeamSlot(g, name)
-		if slot then lines[#lines + 1] = { "Raid team", row.r .. (Store.RowSpec(row) and (", " .. Store.RowSpec(row)) or "") } end
+		if slot then raid[#raid + 1] = { "Raid team", row.r .. (Store.RowSpec(row) and (", " .. Store.RowSpec(row)) or "") } end
 		local came, taken = Share.Attendance(name)
-		if taken > 0 then lines[#lines + 1] = { "Raid nights", came .. " of " .. taken } end
+		if taken > 0 then raid[#raid + 1] = { "Raid nights", came .. " of " .. taken } end
 		local w = g.wish[name]
-		lines[#lines + 1] = { "Wishlist", w and #w.items > 0 and (#w.items == 1 and "1 item" or #w.items .. " items") or "Empty" }
-		lines[#lines + 1] = { "Loot received", tostring(Store.GotCount(name)) }
-		if profile then lines[#lines + 1] = { "Onyxia key", profile.ony and "Has it" or "Not yet" } end
+		raid[#raid + 1] = { "Wishlist", w and #w.items > 0 and (#w.items == 1 and "1 item" or #w.items .. " items") or "Empty" }
+		raid[#raid + 1] = { "Loot received", tostring(Store.GotCount(name)) }
+		if profile then raid[#raid + 1] = { "Onyxia key", profile.ony and "Has it" or "Not yet" } end
+		Group("Raid and loot", raid)
 		local peer = g.peers[name]
-		lines[#lines + 1] = { "Addon", name == ns.Me() and ("v" .. ns.VERSION) or peer and ("v" .. peer.v) or "Not seen" }
+		Group("Addon", { { "Version", name == ns.Me() and ns.VERSION or peer and peer.v or "Not seen" } })
 	end
 	-- What does not fit above the buttons is left out, so the least telling lines come last
-	local y, floor = -56, -(card.height - 40)
+	local y, floor = -58, -(card.height - 40)
 	for i, line in ipairs(card.lines) do
 		local data = lines[i]
-		local height = 14
-		if data then
-			line.label:SetText(data[1])
+		local height, gap = 14, 4
+		line.head:SetShown(data ~= nil and data.head ~= nil)
+		line.rule:SetShown(data ~= nil and data.head ~= nil)
+		line.label:SetShown(data ~= nil and data.head == nil)
+		line.value:SetShown(data ~= nil and data.head == nil)
+		if data and data.head then
+			line.head:SetText(data.head)
+			height, gap = 18, 5
+			if i > 1 then y = y - 7 end
+		elseif data then
+			line.label:SetText(data[1] or "")
+			line.value:ClearAllPoints()
+			line.value:SetPoint("TOPLEFT", data[1] and CARD_LABEL_W or 0, 1)
+			line.value:SetWidth(card.width - 28 - (data[1] and CARD_LABEL_W or 0))
 			line.value:SetText(data[2] or "")
 			height = math.max(14, math.ceil(line.value:GetStringHeight() or 14))
 		end
@@ -398,7 +422,7 @@ local function FillCard(card, name)
 			line:ClearAllPoints()
 			line:SetPoint("TOPLEFT", 14, y)
 			line:SetHeight(height)
-			y = y - height - 5
+			y = y - height - gap
 		elseif data then
 			floor = 0
 		end
@@ -408,23 +432,30 @@ end
 local function MemberCard(parent, width, height)
 	local card = UI.Card(parent, nil, width, height)
 	card.width, card.height = width, height
+	-- The class icon beside the name, as the profession window puts a recipe's icon beside its name
+	card.icon = card:CreateTexture(nil, "ARTWORK")
+	card.icon:SetSize(34, 34)
+	card.icon:SetPoint("TOPLEFT", 12, -10)
+	card.icon:SetTexture("Interface\\TargetingFrame\\UI-Classes-Circles")
 	card.name = UI.Text(card, "title")
-	card.name:SetPoint("TOPLEFT", 14, -10)
+	card.name:SetPoint("TOPLEFT", 54, -11)
 	card.name:SetWordWrap(false)
-	card.cells, card.widths = { name = card.name }, { name = width - 28 }
+	card.cells, card.widths = { name = card.name }, { name = width - 68 }
 	card.crown = UI.Crown(card, "name")
 	card.what = UI.Text(card, "body", C.sec)
-	card.what:SetPoint("TOPLEFT", 14, -30)
-	local rule = UI.Line(card)
-	rule:SetHeight(1)
-	rule:SetPoint("TOPLEFT", 14, -49)
-	rule:SetPoint("TOPRIGHT", -14, -49)
+	card.what:SetPoint("TOPLEFT", 54, -30)
 	card.lines = {}
-	for i = 1, 14 do
+	for i = 1, 20 do
 		local line = CreateFrame("Frame", nil, card)
 		line:SetSize(width - 28, 14)
-		line.label = UI.Label(line, "")
-		line.label:SetPoint("TOPLEFT")
+		line.head = UI.Text(line, "bold", C.accent)
+		line.head:SetPoint("TOPLEFT")
+		line.rule = UI.Line(line)
+		line.rule:SetHeight(1)
+		line.rule:SetPoint("BOTTOMLEFT", 0, 0)
+		line.rule:SetPoint("BOTTOMRIGHT", 0, 0)
+		line.label = UI.Text(line, "small", C.muted)
+		line.label:SetPoint("TOPLEFT", 0, -1)
 		line.value = UI.Text(line, "body")
 		line.value:SetPoint("TOPLEFT", CARD_LABEL_W, 1)
 		line.value:SetWidth(width - 28 - CARD_LABEL_W)

@@ -508,9 +508,51 @@ for _, c in ipairs({ A, B }) do
 end
 check("every button on every page works (" .. pressed .. " presses)", not broken)
 if broken then print(broken) end
+-- a plain member gets none of the officers' tools, on screen or underneath
+check("the member in these tests is not an officer", B.ns.IsOfficer(B.ns.Me()) == false and A.ns.IsOfficer(A.ns.Me()) == true)
+local memberWindow = B.env.LeatherGearSolidFrame
+local function ShownPage(c, w)
+	for i, holder in ipairs(rawget(w, "pages")) do
+		if rawget(holder, "shown") then return c.ns.Pages[i].key end
+	end
+end
 check("a member is kept out of the officers' pages", (function()
-	B.ns.UI.Open("team") Run(1)
-	return B.ns.db.ui.page == "team" and B.env.LeatherGearSolidFrame ~= nil
+	for _, page in ipairs(B.ns.Pages) do
+		if page.group == "Officers" then
+			B.ns.UI.Open(page.key) Run(1)
+			if ShownPage(B, memberWindow) ~= "home" then return false end
+		end
+	end
+	return true
+end)())
+check("a member has no Officers tab, an officer has", (function()
+	local function Tab(w)
+		for _, tab in ipairs(rawget(w, "tabs")) do
+			if tab.name == "Officers" then return rawget(tab, "shown") end
+		end
+	end
+	A.ns.UI.Open("home") Run(1)
+	return Tab(memberWindow) == false and Tab(A.env.LeatherGearSolidFrame) == true
+end)())
+check("nothing on a member's Home leads to an officers' page", (function()
+	B.ns.UI.Open("home") Run(1)
+	for _, f in ipairs(B.frames) do
+		local target = rawget(f, "page")
+		if (target == "team" or target == "plan" or target == "notices" or target == "makepoll" or target == "rules") and rawget(f, "shown") then return false end
+	end
+	return true
+end)())
+check("every officer action is refused for a member", (function()
+	local g = B.ns.G()
+	local places, notices, events, polls = #(g.raid and g.raid.rows or {}), #ShB.Notices(), #ShB.Events(), #ShB.Polls()
+	local at = B.env.GetServerTime() + 86400
+	local refused = not SB.RaidAdd() and not SB.RaidRole(1, "Tank") and not SB.RaidPlayer(1, "Brom Ashdown") and not SB.RaidRemove(1)
+		and not SB.RaidName("Mine") and not SB.SetRaid({}, "Mine") and not SB.SetLock(true) and not SB.SetRank(5)
+		and not SB.Award(17067, "Brom Ashdown", 1) and not ShB.PostNotice("x", "y") and not ShB.SaveEvent(nil, at, "x")
+		and not ShB.CreatePoll("Q?", { "a", "b" }, 3)
+	Run(3)
+	return refused and #(g.raid and g.raid.rows or {}) == places and not g.settings.lock and not g.settings.manual
+		and #ShB.Notices() == notices and #ShB.Events() == events and #ShB.Polls() == polls
 end)())
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
