@@ -373,13 +373,11 @@ A.env.CanGuildPromote = function() return true end
 A.env.CanEditMOTD = function() return true end
 A.env.C_GuildInfo.CanViewOfficerNote = function() return true end
 B.env.CanGuildInvite = function() return false end
-A.ns.UI.Open("chat") Run(1)
-B.ns.UI.Open("chat") Run(1)
-check("a rank that may invite sees the invite button, another does not", Button(A, "Invite member") ~= nil and Button(B, "Invite member") == nil)
-Button(A, "Invite member").handlers.OnClick() Run(1)
-check("it opens the game's guild window and steps aside", opened == 1 and rawget(A.env.LeatherGearSolidFrame, "shown") == false and A.lastPrint:find("Invite Member"))
 Pick(A, "Brom Ashdown")
 check("an officer gets Manage on a member below them", Button(A, "Manage") ~= nil)
+Button(A, "Manage").handlers.OnClick() Run(1)
+check("it opens the game's guild window and steps aside", opened == 1 and rawget(A.env.LeatherGearSolidFrame, "shown") == false and A.lastPrint:find("Brom Ashdown"))
+Pick(A, "Brom Ashdown")
 A.env.CommunitiesFrame = { IsShown = function() return true end }
 Button(A, "Manage").handlers.OnClick() Run(1)
 check("with the game's window already open it is not toggled shut", opened == 1 and A.lastPrint:find("Brom Ashdown"))
@@ -402,53 +400,20 @@ check("a rank that may change the message of the day gets Edit, another does not
 Button(A, "Edit").handlers.OnClick() Run(1)
 check("Edit opens the game's guild window", opened == 2)
 
--- a line typed in the chat box goes out the way /g does
-A.ns.UI.Open("chat") Run(1)
-for _, f in ipairs(A.frames) do
-	local hint = rawget(f, "hint")
-	if hint and rawget(hint, "text") == "Message the guild" then
-		f:SetText("hello guild")
-		f.handlers.OnEnterPressed(f)
+-- the guild key and guild chat are the game's: the window opens from the minimap button or /lgs
+check("there is no chat page", (function()
+	for _, page in ipairs(A.ns.Pages) do
+		if page.key == "chat" then return false end
 	end
-end
-check("the chat box sends to guild chat with the game's own chat call", A.said and A.said[1] == "hello guild" and A.said[2] == "GUILD")
-
--- on the chat page a click on a member opens their card beside the window, as the game's guild window does
-local function ChatRow(c, name)
-	c.ns.UI.Open("chat") Run(1)
-	for _, f in ipairs(c.frames) do
-		local data, cells = rawget(f, "data"), rawget(f, "cells")
-		if data and data.name == name and cells and cells.level and not cells.skills and not cells.zone then return f end
-	end
-end
-local function Detail(c)
-	for _, f in ipairs(c.frames) do
-		if rawget(f, "Fill") and rawget(f, "bg") and rawget(f, "points")[1] and rawget(f, "points")[1][2] == c.env.LeatherGearSolidFrame then return f end
-	end
-end
-local chatRow = ChatRow(A, "Brom Ashdown")
-chatRow.handlers.OnClick(chatRow, "LeftButton") Run(1)
-local side = Detail(A)
-check("a click on a member in the chat list opens their card beside the window",
-	side and rawget(side, "shown") == true and rawget(side, "member") == "Brom Ashdown" and rawget(side, "points")[1][1] == "TOPLEFT" and rawget(side, "points")[1][3] == "TOPRIGHT")
-check("Manage is there too", (function()
-	for _, f in ipairs(A.frames) do
-		local label = rawget(f, "text")
-		if rawget(f, "parent") == side and type(label) == "table" and rawget(label, "text") == "Manage" then return rawget(f, "shown") end
-	end
-end)() == true)
-A.env.UIParent.GetRight = function() return 1000 end
-A.env.LeatherGearSolidFrame.GetRight = function() return 900 end
-chatRow.handlers.OnClick(chatRow, "LeftButton") Run(1)
-check("a second click closes it", rawget(side, "shown") == false)
-chatRow.handlers.OnClick(chatRow, "LeftButton") Run(1)
-check("with no room on the right it opens on the left", rawget(side, "shown") == true and rawget(side, "points")[1][1] == "TOPRIGHT" and rawget(side, "points")[1][3] == "TOPLEFT")
-A.ns.UI.Open("home") Run(1)
-A.ns.UI.Open("chat") Run(1)
-check("it does not stay open after leaving the page", rawget(side, "shown") == false)
+	return A.ns.Pages[1].key == "home"
+end)())
+check("the guild key is never taken over", KEYS == nil)
+A.env.LeatherGearSolidFrame:Hide()
+A.env.SlashCmdList.LEATHERGEARSOLID() Run(1)
+check("/lgs opens the window", rawget(A.env.LeatherGearSolidFrame, "shown") == true)
 
 -- the window is the size of the game's guild window, and nothing on any page reaches outside its page
-A.ns.UI.Open("chat") Run(1)
+A.ns.UI.Open("home") Run(1)
 local window = A.env.LeatherGearSolidFrame
 check("the window is as large as the game's guild window", rawget(window, "w") == 814 and rawget(window, "h") == 426)
 local outside, placed = {}, 0

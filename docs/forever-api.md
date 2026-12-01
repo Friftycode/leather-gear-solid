@@ -33,6 +33,6 @@ Forever, so a secure macro button cannot run them either (DragonGildMaster). A p
 | Whisper, group invite | `ChatFrame_SendTell(name)`, `C_PartyInfo.InviteUnit(name)` | the bare name, surname and all |
 | Addon messages | `C_ChatInfo.SendAddonMessage(prefix, text, "GUILD")` | not in a chat lockdown |
 | Open the game's guild window | `ToggleGuildFrame()` | not in combat; nothing else of that window is touched, or it taints |
-| The guild key | `SetOverrideBindingClick` | not in combat |
+| The guild key | `SetOverrideBindingClick` | not in combat. Not used: the key is left to the game |
 
 A frame with a secure button in it cannot be closed in combat, so the window has none.

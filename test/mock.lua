@@ -150,6 +150,8 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	env.C_Club.SendMessage = Forbidden("C_Club.SendMessage")
 	env.StaticPopup_Show = Forbidden("StaticPopup_Show")
 	env.SendChatMessage = function(text, kind) c.said = { text, kind } end
+	env.SetOverrideBindingClick = function() KEYS = true end
+	env.SetOverrideBinding = env.SetOverrideBindingClick
 	local ns = {}
 	c.ns = ns
 	for _, file in ipairs(FILES) do

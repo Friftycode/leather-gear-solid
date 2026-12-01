@@ -1,6 +1,6 @@
 # Leather Gear Solid
 
-A guild addon for WoW Forever. It opens on the guild key (J) and keeps what a raiding guild needs in one window: guild chat with the member list beside it, the raid team, raid nights with signups, and a loot system built on wishlists with priorities.
+A guild addon for WoW Forever. It keeps the practical side of a raiding guild in one window: the raid team, raid nights with signups, and a loot system built on wishlists with priorities. Guild chat and the guild key (J) stay with the game's own guild window.
 
 Everything is shared only inside your own guild. A player in another guild who runs the addon sees their own guild's data, never yours.
 
@@ -15,8 +15,6 @@ Everything is shared only inside your own guild. A player in another guild who r
 **Lock** - Officers lock the wishlists before a raid, so nobody changes their order while loot is handed out.
 
 ## Guild
-
-**Chat** - Guild chat with the server's own history, and the member list on the right as in the game's guild window. Click a member and their card opens beside the window.
 
 **Home** - What you still have to do, the next raid night, notices from the officers and guild news.
 
@@ -50,4 +48,4 @@ Everything is shared only inside your own guild. A player in another guild who r
 
 **The game's own guild window** - WoW: Forever lets only its own guild window change a rank, a note, the message of the day or who is in the guild. Where your rank may do that, a button takes you there.
 
-The window is the size of the game's guild window. Type /lgs or press the guild key (J).
+Open it from the minimap button or type /lgs.

@@ -23,7 +23,8 @@ local C = {
 }
 UI.C = C
 
--- The window is the size of the game's own guild window, so it sits where players expect that one.
+-- The window opens from the minimap button or /lgs and is the size of the game's guild window. The guild
+-- key is left to the game: its own window is where chat and guild management are.
 -- Around the page area it keeps a title bar, the tabs and the sub pages above, and a status line below.
 local FRAME_W, FRAME_H = 814, 426
 local TOP, BOTTOM, EDGE = 80, 22, 8
@@ -715,40 +716,6 @@ end
 for _, signal in ipairs({ "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS" }) do
 	ns.Listen(signal, UI.Refresh)
 end
-
--- The guild key ----------------------------------------------------------------
--- The key that opens the game's guild window (J) opens this one instead. Only the key is taken over: the
--- game's own functions stay untouched, so nothing of theirs is tainted.
-
-local keyOwner, keysApplied
-
-function UI.ApplyGuildKey()
-	if not (SetOverrideBindingClick and ClearOverrideBindings and GetBindingKey) or not ns.db then return end
-	if InCombatLockdown and InCombatLockdown() then
-		UI.keysWaiting = true
-		return
-	end
-	UI.keysWaiting = false
-	local keys = {}
-	if ns.db.ui.guildKey ~= false and IsInGuild() then keys = { GetBindingKey("TOGGLEGUILDTAB") } end
-	local state = table.concat(keys, " ")
-	if state == keysApplied then return end
-	keysApplied = state
-	if not keyOwner then
-		keyOwner = CreateFrame("Frame")
-		local button = CreateFrame("Button", "LeatherGearSolidKeyButton", UIParent)
-		button:SetScript("OnClick", function() UI.Toggle("chat") end)
-	end
-	ClearOverrideBindings(keyOwner)
-	for _, key in ipairs(keys) do SetOverrideBindingClick(keyOwner, true, key, "LeatherGearSolidKeyButton") end
-end
-
-ns.On("PLAYER_ENTERING_WORLD", function() ns.After(3, UI.ApplyGuildKey) end)
-ns.On("UPDATE_BINDINGS", function() ns.Debounce("keys", 0.5, UI.ApplyGuildKey) end)
-ns.On("PLAYER_GUILD_UPDATE", function() ns.Debounce("keys", 0.5, UI.ApplyGuildKey) end)
-ns.On("PLAYER_REGEN_ENABLED", function()
-	if UI.keysWaiting then UI.ApplyGuildKey() end
-end)
 
 -- Shift-clicking an item anywhere puts its link in our box while that box has focus
 local function TakeLink(link)

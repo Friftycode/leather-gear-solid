@@ -644,7 +644,6 @@ do
 		local ui = ns.db.ui
 		rows.alert.button.text:SetText(ui.alert and "On" or "Off")
 		rows.minimap.button.text:SetText(ui.minimap and ui.minimap.hide and "Hidden" or "Shown")
-		rows.key.button.text:SetText(ui.guildKey ~= false and "This window" or "The game's window")
 		rows.map.button.text:SetText(ui.map ~= false and "On" or "Off")
 		rows.bank.button.text:SetText(ui.bankShare ~= false and "On" or "Off")
 		rows.groups.button.text:SetText(ui.groupNotice ~= false and "On" or "Off")
@@ -657,29 +656,23 @@ do
 		local left, right = 16, 16 + colW + 28
 		local function Y(i) return -12 - (i - 1) * ROW_H end
 
-		rows.key = SettingRow(page, left, Y(1), colW, "The guild key (J) opens", function()
-			ns.db.ui.guildKey = ns.db.ui.guildKey == false
-			UI.ApplyGuildKey()
-			UI.Refresh()
-		end)
-		rows.key.note:SetText("Opens this window in place of the game's guild window. /lgs always opens it.")
-		rows.alert = SettingRow(page, left, Y(2), colW, "Notice when a wishlist item drops", function()
+		rows.alert = SettingRow(page, left, Y(1), colW, "Notice when a wishlist item drops", function()
 			ns.db.ui.alert = not ns.db.ui.alert
 			UI.Refresh()
 		end)
 		rows.alert.note:SetText("A small notice and a sound when something from your wishlist drops in a raid.")
-		rows.groups = SettingRow(page, left, Y(3), colW, "Chat line when a guild group forms", function()
+		rows.groups = SettingRow(page, left, Y(2), colW, "Chat line when a guild group forms", function()
 			ns.db.ui.groupNotice = ns.db.ui.groupNotice == false
 			UI.Refresh()
 		end)
 		rows.groups.note:SetText("One line in chat when a guildmate starts a group under Guild, Groups.")
-		rows.minimap = SettingRow(page, left, Y(4), colW, "Minimap button", function()
+		rows.minimap = SettingRow(page, left, Y(3), colW, "Minimap button", function()
 			local m = ns.db.ui.minimap
 			m.hide = not m.hide
 			UI.ApplyMinimap()
 			UI.Refresh()
 		end)
-		rows.minimap.note:SetText("Open the window with /lgs or the guild key when the button is hidden.")
+		rows.minimap.note:SetText("Open the window with /lgs when the button is hidden.")
 
 		rows.map = SettingRow(page, right, Y(1), colW, "Guildmates on the world map", function()
 			ns.db.ui.map = ns.db.ui.map == false
