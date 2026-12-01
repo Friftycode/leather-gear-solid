@@ -48,7 +48,7 @@ Guildmates who share their position show on the world map with their class icon.
 
 ## Install
 
-Copy the `LeatherGearSolid` folder into `World of Warcraft/_forever_/Interface/AddOns`, or install it from CurseForge.
+Install it from [CurseForge](https://www.curseforge.com/wow/addons/leather-gear-solid), or copy the `LeatherGearSolid` folder into `World of Warcraft/_forever_/Interface/AddOns`.
 
 ## Tests
 
