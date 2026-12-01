@@ -36,3 +36,24 @@ Forever, so a secure macro button cannot run them either (DragonGildMaster). A p
 | The guild key | `SetOverrideBindingClick` | not in combat. Not used: the key is left to the game |
 
 A frame with a secure button in it cannot be closed in combat, so the window has none.
+
+## The window's art
+
+The window is built from the same parts as the game's profession window, read from the interface source of
+build 1.60.1 (71139), branch `forever` of Gethe/wow-ui-source. The Forever flavor is called `camelot` there.
+
+| Part | Template or art | Where the game uses it |
+|---|---|---|
+| Frame, title, portrait, close button | `PortraitFrameTemplate` | `ProfessionsFrameBase` |
+| Backdrop | atlas `Profession-Background-Overview` on `Bg`, set with `SetTextureWithAddressModeOptions`; `TopTileStreaks` hidden | `ProfessionsMixin:OverrideArt` (Camelot) |
+| Name tabs on top | `TabSystemTopButtonTemplate`, which asks its parent for `GetTabWidthConstraints`, `SetTab` and `PlayTabSelectSound` | `TabSystemTemplate` |
+| List on the left | atlas `Professions-background-summarylist` | `ProfessionsRecipeListTemplate` |
+| Heading in the list | `ListHeaderVisualTemplate` (`SetHeaderText`, `SetTitleColor`, `CollapseButton:UpdateCollapsedState`) | `ProfessionsRecipeListCategoryTemplate` |
+| Picked line, line under the mouse | atlases `Professions_Recipe_Active`, `Professions_Recipe_Hover` | `ProfessionsRecipeListRecipeTemplate` |
+| Inset on the right | atlas `common-insideframe`, anchored to the pane | `SchematicFormCraftingTemplate` (Camelot), the who list, the character sheet |
+| Red button | `SharedButtonSmallTemplate` (atlas `128-RedButton`) | `ProfessionsCraftingPageMixin:GetButtonTemplate` (Camelot) |
+| Search box | `SearchBoxTemplate` | the recipe list |
+| Filter button | `DropdownButton` with `WowStyle1FilterDropdownTemplate`, filled with `SetupMenu` and `CreateCheckbox` | the recipe list |
+
+Not used: the icon tabs on the right side (`LargeSideTabButtonTemplate`), and `Profession-Background-Template2`,
+which is drawn for the game's own 750 wide window and its fixed panes.

@@ -456,7 +456,7 @@ end
 do
 	local list, card, search, foot
 	local toggles, picked = { online = false, cap = false }, nil
-	local CARD_W = 226
+	local CARD_W = 220
 
 	local function Refresh()
 		local g, rows, on = ns.G(), {}, 0
@@ -487,21 +487,31 @@ do
 	end
 
 	local function Build(page)
-		search = UI.Edit(page, 180, 22, "Name, zone, rank, profession")
+		-- Search and Filter over the list, as the profession window has them over its recipes
+		search = UI.Edit(page, 190, 22, "Name, zone, rank, profession", "search")
 		search:SetPoint("TOPLEFT", PAD + 4, -9)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		toggles.chips = {}
-		for i, def in ipairs({ { "online", "Online only", 90 }, { "cap", "Level " .. ns.LEVEL_CAP, 70 } }) do
-			local chip = UI.Button(page, def[2], def[3], 22, "chip")
-			chip:SetPoint("TOPLEFT", PAD + 194 + (i - 1) * 96, -9)
-			chip:SetScript("OnClick", function()
-				toggles[def[1]] = not toggles[def[1]]
-				UI.Refresh()
-			end)
-			toggles.chips[def[1]] = chip
+		local choices = { { "online", "Online only", 90 }, { "cap", "Level " .. ns.LEVEL_CAP, 70 } }
+		local filter = UI.Filter(page, choices, toggles, UI.Refresh)
+		local after = PAD + 204
+		if filter then
+			filter:SetPoint("LEFT", search, "RIGHT", 8, 0)
+			after = after + 104
+		else
+			for i, def in ipairs(choices) do
+				local chip = UI.Button(page, def[2], def[3], 22, "chip")
+				chip:SetPoint("TOPLEFT", after + (i - 1) * 96, -9)
+				chip:SetScript("OnClick", function()
+					toggles[def[1]] = not toggles[def[1]]
+					UI.Refresh()
+				end)
+				toggles.chips[def[1]] = chip
+			end
+			after = after + 2 * 96 - 2
 		end
 		foot = UI.Note(page, "")
-		foot:SetPoint("TOPLEFT", PAD + 194 + 2 * 96 - 12, -14)
+		foot:SetPoint("TOPLEFT", after, -14)
 
 		local listW = W - CARD_W - PAD
 		list = UI.Table(page, listW, H - 38, {
@@ -509,9 +519,9 @@ do
 			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player", title = "Name" },
 			{ key = "level", title = "Lvl", w = 22, align = "RIGHT", color = C.sec },
-			{ key = "zone", title = "Zone", w = 92, color = C.sec },
-			{ key = "rank", title = "Rank", w = 76, color = C.sec },
-			{ key = "skills", title = "Professions", w = 148, font = "small" },
+			{ key = "zone", title = "Zone", w = 88, color = C.sec },
+			{ key = "rank", title = "Rank", w = 74, color = C.sec },
+			{ key = "skills", title = "Professions", w = 138, font = "small" },
 		}, 20, {
 			empty = "Nobody matches. The guild list may still be loading.",
 			build = function(row)
@@ -586,7 +596,7 @@ do
 			chips[name] = chip
 			x = x + width + 4
 		end
-		search = UI.Edit(page, 200, 22, "Search a member")
+		search = UI.Edit(page, 200, 22, "Search a member", "search")
 		search:SetPoint("TOPLEFT", PAD + 4, y - 28)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		foot = UI.Note(page, "")

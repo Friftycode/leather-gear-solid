@@ -25,10 +25,11 @@ UI.C = C
 
 -- The window opens from the minimap button or /lgs. The guild key is left to the game: its own window is
 -- where chat and guild management are.
--- Around the page area it keeps a title bar, the tabs and the sub pages above, and a status line below.
-local FRAME_W, FRAME_H = 880, 520
-local TOP, BOTTOM, EDGE = 80, 22, 8
-local BODY_W, BODY_H = FRAME_W - EDGE * 2, FRAME_H - TOP - BOTTOM
+-- It is laid out as the game's profession window: name tabs across the top, the pages of the picked tab as
+-- a list on the left, and the page itself in the inset on the right.
+local FRAME_W, FRAME_H = 960, 594
+local TOP, NAV_W, PAD = 62, 160, 8
+local BODY_W, BODY_H = FRAME_W - 5 - NAV_W - 2 - 7 - PAD * 2, FRAME_H - TOP - 5 - PAD * 2
 UI.CONTENT_W, UI.CONTENT_H = BODY_W, BODY_H
 
 local HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
@@ -36,6 +37,40 @@ local FONTS = {
 	body = "GameFontHighlight", small = "GameFontHighlightSmall", bold = "GameFontNormal",
 	title = "GameFontNormalLarge", rank = "GameFontNormalLarge",
 }
+
+-- The game's own art by name. false when this client has no such piece, so the caller draws its own.
+function UI.HasAtlas(name)
+	return C_Texture ~= nil and C_Texture.GetAtlasInfo ~= nil and C_Texture.GetAtlasInfo(name) ~= nil
+end
+
+function UI.Atlas(tex, name)
+	if not UI.HasAtlas(name) then return false end
+	tex:SetAtlas(name)
+	return true
+end
+
+-- The mark on the picked line of a list and the glow under the mouse, as the profession window's list has them
+function UI.RowMarks(row, inset)
+	inset = inset or 0
+	row.mark = row:CreateTexture(nil, "BORDER")
+	row.mark:SetPoint("TOPLEFT", inset, 0)
+	row.mark:SetPoint("BOTTOMRIGHT", -inset, 0)
+	if not UI.Atlas(row.mark, "Professions_Recipe_Active") then
+		row.mark:SetTexture(HIGHLIGHT)
+		row.mark:SetBlendMode("ADD")
+		row.mark:SetVertexColor(1, 0.82, 0, 0.75)
+	end
+	local hover = row:CreateTexture(nil, "HIGHLIGHT")
+	hover:SetPoint("TOPLEFT", inset, 0)
+	hover:SetPoint("BOTTOMRIGHT", -inset, 0)
+	if UI.Atlas(hover, "Professions_Recipe_Hover") then
+		hover:SetAlpha(0.5)
+	else
+		hover:SetTexture(HIGHLIGHT)
+		hover:SetBlendMode("ADD")
+		hover:SetAlpha(0.35)
+	end
+end
 
 function UI.Text(parent, kind, color)
 	local fs = parent:CreateFontString(nil, "OVERLAY", FONTS[kind or "body"])
@@ -86,18 +121,27 @@ function UI.Box(frame, bg, border)
 	return frame
 end
 
--- An action is the game's own red button. style "chip" is a choice that stays lit while it is on (UI.Lit):
+-- An action is the game's own red button, the one the profession window uses. style "chip" is a choice that stays lit while it is on (UI.Lit):
 -- the game has no button for that, so it is drawn here, dark with a gold edge when lit.
 function UI.Button(parent, text, width, height, style)
 	local b
 	if style ~= "chip" then
-		local ok, native = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
-		if ok and native then
-			b = native
-			b:SetSize(width, math.min(height or 22, 24))
-			b:SetText(text)
-			b.text = b:GetFontString()
-			function b:SetOn(enabled) self:SetEnabled(enabled) end
+		-- The profession window's own red button first, then the older panel button
+		for _, template in ipairs({ "SharedButtonSmallTemplate", "UIPanelButtonTemplate" }) do
+			local ok, native = pcall(CreateFrame, "Button", nil, parent, template)
+			-- The three-part button only draws once it has found its art
+			if ok and native and template == "SharedButtonSmallTemplate" and type(native.leftAtlasInfo) ~= "table" then
+				native:Hide()
+				ok = false
+			end
+			if ok and native then
+				b = native
+				b:SetSize(width, math.min(height or 22, 24))
+				b:SetText(text)
+				b.text = b:GetFontString()
+				function b:SetOn(enabled) self:SetEnabled(enabled) end
+				break
+			end
 		end
 	end
 	if not b or not b.text then
@@ -138,15 +182,17 @@ function UI.Tip(frame, title, line)
 	frame:HookScript("OnLeave", GameTooltip_Hide)
 end
 
--- The game's own input box; plain is for a few lines of text, which that box cannot hold
+-- The game's own input box. plain true is for a few lines of text, which that box cannot hold;
+-- plain "search" is the game's search box, with its magnifying glass and its clear button.
 function UI.Edit(parent, width, height, placeholder, plain)
-	local e
-	if not plain then
-		local ok, native = pcall(CreateFrame, "EditBox", nil, parent, "InputBoxTemplate")
+	local e, search
+	if plain ~= true then
+		local ok, native = pcall(CreateFrame, "EditBox", nil, parent, plain == "search" and "SearchBoxTemplate" or "InputBoxTemplate")
 		if ok and native then
 			e = native
 			e:SetSize(width, height or 22)
-			e:SetTextInsets(2, 2, 0, 0)
+			search = plain == "search" and type(e.Instructions) == "table"
+			if not search then e:SetTextInsets(2, 2, 0, 0) end
 		end
 	end
 	if not e then
@@ -155,16 +201,56 @@ function UI.Edit(parent, width, height, placeholder, plain)
 		UI.Box(e, { 0, 0, 0, 0.45 }, C.line)
 		e:SetTextInsets(8, 8, 0, 0)
 	end
-	e:SetFontObject("GameFontHighlight")
 	e:SetAutoFocus(false)
-	e.hint = e:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	e.hint:SetPoint("LEFT", e.edges and 8 or 3, 0)
-	e.hint:SetText(placeholder or "")
+	if not search then e:SetFontObject("GameFontHighlight") end
+	if search then
+		e.hint = e.Instructions
+		e.hint:SetText(placeholder or "")
+	else
+		e.hint = e:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		e.hint:SetPoint("LEFT", e.edges and 8 or 3, 0)
+		e.hint:SetText(placeholder or "")
+		e:HookScript("OnTextChanged", function(self) self.hint:SetShown(self:GetText() == "") end)
+	end
 	e:SetScript("OnEscapePressed", e.ClearFocus)
 	e:SetScript("OnEnterPressed", e.ClearFocus)
 	e:HookScript("OnEditFocusGained", function(self) UI.activeEdit = self end)
-	e:HookScript("OnTextChanged", function(self) self.hint:SetShown(self:GetText() == "") end)
 	return e
+end
+
+-- The game's Filter button, as on the profession window's list: a menu of choices that can each be ticked.
+-- choices: { { key, label } }, ticked in state. nil on a client without that button, where chips do the job.
+function UI.Filter(parent, choices, state, onChange)
+	if not WowStyle1FilterDropdownMixin then return nil end
+	local ok, b = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1FilterDropdownTemplate")
+	if not ok or not b then return nil end
+	local function Plain()
+		for _, choice in ipairs(choices) do
+			if state[choice[1]] then return false end
+		end
+		return true
+	end
+	local filled = type(b.SetupMenu) == "function" and pcall(b.SetupMenu, b, function(_, root)
+		for _, choice in ipairs(choices) do
+			root:CreateCheckbox(choice[2], function() return state[choice[1]] == true end, function()
+				state[choice[1]] = not state[choice[1]]
+				onChange()
+			end)
+		end
+	end)
+	if not filled then
+		b:Hide()
+		return nil
+	end
+	-- Its small red cross puts every choice back
+	if type(b.SetIsDefaultCallback) == "function" and type(b.SetDefaultCallback) == "function" then
+		pcall(b.SetIsDefaultCallback, b, Plain)
+		pcall(b.SetDefaultCallback, b, function()
+			for _, choice in ipairs(choices) do state[choice[1]] = false end
+			onChange()
+		end)
+	end
+	return b
 end
 
 -- A list with a fixed pool of rows; the mouse wheel moves an offset through the data.
@@ -195,7 +281,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 	if not opts.noHeader then
 		-- The column names sit on a quiet band, so the list under it reads as one block
 		local band = t:CreateTexture(nil, "BACKGROUND")
-		band:SetColorTexture(C.raised[1], C.raised[2], C.raised[3], 0.45)
+		band:SetColorTexture(0, 0, 0, 0.35)
 		band:SetPoint("TOPLEFT", 6, -2)
 		band:SetPoint("TOPRIGHT", -6, -2)
 		band:SetHeight(23)
@@ -217,17 +303,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		row:SetPoint("TOPRIGHT", 0, -top - (i - 1) * rowH)
 		row:SetHeight(rowH)
 		row.bg = UI.Fill(row, { 0, 0, 0, 0 })
-		-- The picked row and the row under the mouse use the highlight of the game's own lists
-		row.mark = row:CreateTexture(nil, "BORDER")
-		row.mark:SetTexture(HIGHLIGHT)
-		row.mark:SetBlendMode("ADD")
-		row.mark:SetVertexColor(1, 0.82, 0, 0.75)
-		row.mark:SetAllPoints()
-		local hover = row:CreateTexture(nil, "HIGHLIGHT")
-		hover:SetTexture(HIGHLIGHT)
-		hover:SetBlendMode("ADD")
-		hover:SetAlpha(0.35)
-		hover:SetAllPoints()
+		UI.RowMarks(row)
 		row.cells, row.subs, row.widths, row.xs = {}, {}, {}, {}
 		row.classIcon = false
 		for _, col in ipairs(cols) do
@@ -475,10 +551,12 @@ function UI.AgoShort(seconds)
 end
 
 -- Window ---------------------------------------------------------------------
--- Two levels and no more: a few tabs across the top, and under the picked tab its own pages. Only the page
--- you are on is drawn, so the window never shows everything at once. A page is built the first time it opens.
+-- Laid out as the game's own profession window: name tabs across the top, the pages of the picked tab as a
+-- list on the left, and the page itself in the inset on the right. Only the page you are on is drawn, so
+-- the window never shows everything at once. A page is built the first time it opens.
 
 local TABS = { "Guild", "Raids", "Loot", "Workshop", "Officers" }
+local SETTINGS = "Settings"
 local frame, body, current
 
 local function PageIndex(key)
@@ -497,54 +575,48 @@ local function TabPage(tab)
 	end
 end
 
-local function Underline(button)
-	local line = button:CreateTexture(nil, "ARTWORK")
-	line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 1)
-	line:SetHeight(2)
-	line:SetPoint("BOTTOMLEFT", 6, 0)
-	line:SetPoint("BOTTOMRIGHT", -6, 0)
-	return line
-end
-
 local function Refresh()
 	if not frame or not frame:IsShown() then return end
 	local g, officer = ns.G(), ns.IsOfficer(ns.Me())
 	-- A rank that stopped counting as an officer leaves the officers' pages
 	if ns.Pages[current].group == "Officers" and not officer then current = 1 end
 	local page = ns.Pages[current]
+	local group = page.group or SETTINGS
 
-	local x = frame.tabLeft
+	local x = 0
 	for _, tab in ipairs(frame.tabs) do
 		local shown = tab.name ~= "Officers" or officer
-		local on = tab.name == page.group
 		tab:SetShown(shown)
 		if shown then
 			tab:ClearAllPoints()
-			tab:SetPoint("TOPLEFT", x, -26)
-			x = x + tab:GetWidth() + 2
+			if tab.name == SETTINGS then
+				tab:SetPoint("BOTTOMRIGHT", frame.strip, "BOTTOMRIGHT", 0, 0)
+			else
+				tab:SetPoint("BOTTOMLEFT", frame.strip, "BOTTOMLEFT", x, 0)
+				x = x + tab:GetWidth() + 1
+			end
+			tab:SetTabSelected(tab.name == group)
 		end
-		-- Picked: white text, a lit back and a gold line under it
-		tab.back:SetShown(on)
-		tab.line:SetShown(on)
-		local c = on and C.text or C.accent
-		tab.text:SetTextColor(c[1], c[2], c[3])
 	end
 
-	local sx = 14
+	-- The list on the left: the picked tab as its heading, its pages under it
+	frame.head:SetHeaderText(group)
+	frame.head:Fold(frame.folded)
+	local y = -35
 	for _, sub in ipairs(frame.subs) do
-		local shown = sub.page.group ~= nil and sub.page.group == page.group
+		local shown = sub.page.group ~= nil and sub.page.group == page.group and not frame.folded
 		sub:SetShown(shown)
 		if shown then
 			local on = sub.page == page
 			sub:ClearAllPoints()
-			sub:SetPoint("TOPLEFT", sx, -56)
-			sx = sx + sub:GetWidth() + 4
-			sub.line:SetShown(on)
+			sub:SetPoint("TOPLEFT", 4, y)
+			sub:SetPoint("TOPRIGHT", -4, y)
+			y = y - 20
+			sub.mark:SetShown(on)
 			local c = on and C.text or C.sec
 			sub.text:SetTextColor(c[1], c[2], c[3])
 		end
 	end
-	frame.settingsLine:SetShown(page.group == nil)
 
 	for i, holder in ipairs(frame.pages) do
 		local on = i == current
@@ -565,16 +637,17 @@ local function Refresh()
 			if ns.Now() - peer.t < 1800 and (not ns.roster[name] or ns.roster[name].online) then online = online + 1 end
 		end
 	end
-	frame.sync:SetText((not g and "Not in a guild" or waiting > 0 and ("Sending " .. waiting .. " ...")
-		or (online .. " online with the addon")) .. "   v" .. ns.VERSION)
+	frame.sync:SetText(not g and "Not in a guild" or waiting > 0 and ("Sending " .. waiting .. " ...")
+		or (online .. " online with the addon"))
 	local members, here = 0, 0
 	for _, m in pairs(ns.roster) do
 		members = members + 1
 		if m.online then here = here + 1 end
 	end
 	local guild = g and GetGuildInfo("player")
-	frame.guild:SetText(type(guild) == "string" and not ns.IsSecret(guild) and members > 0
-		and ("%s   %d members, %d online"):format(guild, members, here) or "")
+	local known = type(guild) == "string" and not ns.IsSecret(guild) and members > 0
+	frame.guild:SetText(known and guild or "")
+	frame.count:SetText(known and ("%d members, %d online"):format(members, here) or "")
 	frame.lock:SetShown(g ~= nil and g.settings.lock == true)
 	local holder = frame.pages[current]
 	if page.refresh and holder.built and not holder.broken then page.refresh() end
@@ -600,6 +673,16 @@ local function Shell()
 			local portrait = template == "PortraitFrameTemplate"
 			if portrait and type(f.SetPortraitToAsset) == "function" then pcall(f.SetPortraitToAsset, f, icon) end
 			if type(f.CloseButton) == "table" then f.CloseButton:SetScript("OnClick", function() f:Hide() end) end
+			-- The profession window swaps the stone backdrop for its own and drops the streaks under the title
+			local backdrop = "Profession-Background-Overview"
+			if portrait and type(f.Bg) == "table" and UI.HasAtlas(backdrop) then
+				if SetTextureWithAddressModeOptions then
+					pcall(SetTextureWithAddressModeOptions, f.Bg, backdrop)
+				else
+					f.Bg:SetAtlas(backdrop)
+				end
+				if type(f.TopTileStreaks) == "table" then f.TopTileStreaks:Hide() end
+			end
 			return f, portrait and 62 or 12
 		end
 	end
@@ -612,6 +695,79 @@ local function Shell()
 	close:SetPoint("TOPRIGHT", -3, -2)
 	close:SetScript("OnClick", function() f:Hide() end)
 	return f, 12
+end
+
+-- A name tab of the game's own kind, hanging on top of the panes. It asks the strip it sits on what the
+-- game's tabs ask their tab system.
+local function GameTab(strip, id, name)
+	local ok, tab = pcall(CreateFrame, "Button", nil, strip, "TabSystemTopButtonTemplate")
+	if not ok or not tab then return nil end
+	if type(tab.Init) ~= "function" or type(tab.SetTabSelected) ~= "function" or not pcall(tab.Init, tab, id, name) then
+		tab:Hide()
+		return nil
+	end
+	return tab
+end
+
+-- The same tab drawn here, for a client without that template
+local function PlainTab(strip, id, name)
+	local tab = CreateFrame("Button", nil, strip)
+	tab.text = tab:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	tab.text:SetPoint("CENTER", 0, -1)
+	tab.text:SetText(name)
+	tab:SetSize(math.max(76, (tab.text:GetStringWidth() or 50) + 30), 28)
+	UI.Box(tab, { 0, 0, 0, 0.4 }, C.line)
+	local hover = tab:CreateTexture(nil, "HIGHLIGHT")
+	hover:SetAllPoints()
+	hover:SetColorTexture(1, 0.85, 0.4, 0.10)
+	function tab:SetTabSelected(on)
+		local c = on and C.text or C.accent
+		self.text:SetTextColor(c[1], c[2], c[3])
+		self.bg:SetColorTexture(on and C.raised[1] or 0, on and C.raised[2] or 0, on and C.raised[3] or 0, on and 1 or 0.4)
+	end
+	tab:SetScript("OnClick", function() strip:SetTab(id) end)
+	return tab
+end
+
+-- The heading of the list on the left: the bar the profession window puts over each group of recipes
+local function ListHead(parent, onClick)
+	local ok, head = pcall(CreateFrame, "Button", nil, parent, "ListHeaderVisualTemplate")
+	if ok and head and type(head.SetHeaderText) == "function" and type(head.CheckHighlightTitle) == "function" then
+		if type(head.SetTitleColor) == "function" and NORMAL_FONT_COLOR then pcall(head.SetTitleColor, head, false, NORMAL_FONT_COLOR) end
+		head:SetScript("OnEnter", function(self) self:CheckHighlightTitle(true) end)
+		head:SetScript("OnLeave", function(self) self:CheckHighlightTitle(false) end)
+		function head:Fold(folded)
+			local button = self.CollapseButton
+			if type(button) == "table" and type(button.UpdateCollapsedState) == "function" then button:UpdateCollapsedState(folded and true or false) end
+		end
+	else
+		if ok and head then head:Hide() end
+		head = CreateFrame("Button", nil, parent)
+		UI.Fill(head, { C.raised[1], C.raised[2], C.raised[3], 0.9 })
+		head.label = UI.Text(head, "bold", C.accent)
+		head.label:SetPoint("LEFT", 8, 0)
+		head.sign = UI.Text(head, "bold", C.accent)
+		head.sign:SetPoint("RIGHT", -8, 0)
+		function head:SetHeaderText(text) self.label:SetText(text) end
+		function head:Fold(folded) self.sign:SetText(folded and "+" or "-") end
+	end
+	head:SetHeight(25)
+	head:SetScript("OnClick", onClick)
+	return head
+end
+
+-- The inset the page sits in: the frame the game draws inside its own windows
+function UI.Inset(f)
+	UI.Fill(f, { 0, 0, 0, 0.3 })
+	local art = f:CreateTexture(nil, "BORDER")
+	art:SetAllPoints()
+	if UI.Atlas(art, "common-insideframe") then return f end
+	art:Hide()
+	local ok, slices = pcall(CreateFrame, "Frame", nil, f, "NineSlicePanelTemplate")
+	if ok and slices and NineSliceUtil and NineSliceUtil.ApplyLayoutByName and pcall(NineSliceUtil.ApplyLayoutByName, slices, "InsetFrameTemplate") then return f end
+	if ok and slices then slices:Hide() end
+	UI.Box(f, nil, { C.line[1], C.line[2], C.line[3], 0.7 })
+	return f
 end
 
 local function Build()
@@ -629,73 +785,64 @@ local function Build()
 	frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
 	frame:SetClampedToScreen(true)
 	tinsert(UISpecialFrames, "LeatherGearSolidFrame")
-	frame.tabLeft = left
 
-	-- The strip the sub pages sit on joins the picked tab above it, so the two read as one
-	local strip = frame:CreateTexture(nil, "ARTWORK")
-	strip:SetColorTexture(C.raised[1], C.raised[2], C.raised[3], 0.55)
-	strip:SetPoint("TOPLEFT", EDGE, -52)
-	strip:SetPoint("TOPRIGHT", -EDGE, -52)
-	strip:SetHeight(26)
-
-	frame.tabs = {}
-	for i, name in ipairs(TABS) do
-		local tab = CreateFrame("Button", nil, frame)
+	-- The name tabs sit on a strip whose lower edge is the top of the panes
+	local strip = CreateFrame("Frame", nil, frame)
+	strip:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", left, -TOP)
+	strip:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -12, -TOP)
+	strip:SetHeight(32)
+	strip.names = {}
+	function strip:GetTabWidthConstraints() return 76, 160 end
+	function strip:SetTab(id)
+		local name = self.names[id]
+		local key = name == SETTINGS and "settings" or name and TabPage(name)
+		if key then UI.Open(key) end
+	end
+	function strip:PlayTabSelectSound()
+		if PlaySound and SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB then PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB) end
+	end
+	frame.strip, frame.tabs = strip, {}
+	for i = 1, #TABS + 1 do
+		local name = TABS[i] or SETTINGS
+		strip.names[i] = name
+		local tab = GameTab(strip, i, name) or PlainTab(strip, i, name)
 		tab.name = name
-		tab.text = tab:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-		tab.text:SetPoint("CENTER")
-		tab.text:SetText(name)
-		tab:SetSize(math.max(64, (tab.text:GetStringWidth() or 50) + 30), 26)
-		tab.back = tab:CreateTexture(nil, "BACKGROUND")
-		tab.back:SetColorTexture(C.raised[1], C.raised[2], C.raised[3], 0.55)
-		tab.back:SetAllPoints()
-		tab.line = Underline(tab)
-		local hover = tab:CreateTexture(nil, "HIGHLIGHT")
-		hover:SetTexture(HIGHLIGHT)
-		hover:SetBlendMode("ADD")
-		hover:SetAlpha(0.3)
-		hover:SetAllPoints()
-		tab:SetScript("OnClick", function()
-			local key = TabPage(name)
-			if key then UI.Open(key) end
-		end)
 		frame.tabs[i] = tab
 	end
 
-	local settings = CreateFrame("Button", nil, frame)
-	settings.text = settings:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	settings.text:SetPoint("CENTER")
-	settings.text:SetText("Settings")
-	settings:SetSize(70, 22)
-	settings:SetPoint("TOPRIGHT", -EDGE - 4, -28)
-	local settingsHover = settings:CreateTexture(nil, "HIGHLIGHT")
-	settingsHover:SetTexture(HIGHLIGHT)
-	settingsHover:SetBlendMode("ADD")
-	settingsHover:SetAlpha(0.3)
-	settingsHover:SetAllPoints()
-	settings:SetScript("OnClick", function() UI.Open("settings") end)
-	frame.settingsLine = Underline(settings)
+	-- Left: the pages of the picked tab, as the profession window lists its recipes
+	local nav = CreateFrame("Frame", nil, frame)
+	nav:SetPoint("TOPLEFT", 5, -TOP)
+	nav:SetSize(NAV_W, FRAME_H - TOP - 5)
+	local back = nav:CreateTexture(nil, "BACKGROUND")
+	back:SetAllPoints()
+	if not UI.Atlas(back, "Professions-background-summarylist") then back:SetColorTexture(0, 0, 0, 0.3) end
+	frame.folded = false
+	frame.head = ListHead(nav, function()
+		frame.folded = not frame.folded
+		UI.Refresh()
+	end)
+	frame.head:SetPoint("TOPLEFT", 4, -6)
+	frame.head:SetPoint("TOPRIGHT", -4, -6)
 
-	body = CreateFrame("Frame", nil, frame)
-	body:SetPoint("TOPLEFT", EDGE, -TOP)
+	-- Right: the page, in the inset
+	local inset = CreateFrame("Frame", nil, frame)
+	inset:SetPoint("TOPLEFT", 5 + NAV_W + 2, -TOP)
+	inset:SetSize(BODY_W + PAD * 2, BODY_H + PAD * 2)
+	UI.Inset(inset)
+	body = CreateFrame("Frame", nil, inset)
+	body:SetPoint("TOPLEFT", PAD, -PAD)
 	body:SetSize(BODY_W, BODY_H)
-	-- The page sits in a darker inset with a thin edge, as the panels of the game's own windows do
-	UI.Box(body, { 0, 0, 0, 0.22 }, { C.line[1], C.line[2], C.line[3], 0.55 })
 
 	frame.subs, frame.pages = {}, {}
 	for i, page in ipairs(ns.Pages) do
-		local sub = CreateFrame("Button", nil, frame)
+		local sub = CreateFrame("Button", nil, nav)
 		sub.page = page
+		sub:SetHeight(20)
+		UI.RowMarks(sub)
 		sub.text = sub:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-		sub.text:SetPoint("CENTER")
+		sub.text:SetPoint("LEFT", 14, 0)
 		sub.text:SetText(page.nav or page.title)
-		sub:SetSize((sub.text:GetStringWidth() or 60) + 22, 22)
-		sub.line = Underline(sub)
-		local hover = sub:CreateTexture(nil, "HIGHLIGHT")
-		hover:SetTexture(HIGHLIGHT)
-		hover:SetBlendMode("ADD")
-		hover:SetAlpha(0.3)
-		hover:SetAllPoints()
 		sub:SetScript("OnClick", function() UI.Open(page.key) end)
 		frame.subs[i] = sub
 		local holder = CreateFrame("Frame", nil, body)
@@ -705,13 +852,20 @@ local function Build()
 		frame.pages[i] = holder
 	end
 
-	-- The status line: the guild and who is on, and the guild's addon state
-	frame.guild = UI.Text(frame, "small", C.muted)
-	frame.guild:SetPoint("BOTTOMLEFT", EDGE + 6, 7)
-	frame.sync = UI.Text(frame, "small", C.muted)
-	frame.sync:SetPoint("BOTTOMRIGHT", -EDGE - 6, 7)
-	frame.lock = UI.Text(frame, "small", C.amber)
-	frame.lock:SetPoint("TOPRIGHT", -EDGE - 10, -61)
+	-- Under the list: the guild and who is on, and the guild's addon state
+	local function Status(color, y)
+		local fs = UI.Text(nav, "small", color)
+		fs:SetPoint("BOTTOMLEFT", 10, y)
+		fs:SetWidth(NAV_W - 18)
+		fs:SetWordWrap(false)
+		return fs
+	end
+	local version = Status(C.muted, 9)
+	version:SetText("Version " .. ns.VERSION)
+	frame.sync = Status(C.muted, 23)
+	frame.count = Status(C.sec, 41)
+	frame.guild = Status(C.accent, 55)
+	frame.lock = Status(C.amber, 75)
 	frame.lock:SetText("Wishlists are locked")
 	frame:Hide()
 	-- Who is online only stays right while the guild list is asked for again

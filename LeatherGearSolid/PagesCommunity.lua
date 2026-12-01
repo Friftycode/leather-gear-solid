@@ -60,7 +60,7 @@ do
 
 	local function Build(page)
 		local listW = 240
-		search = UI.Edit(page, 220, 22, "Search the whole bank")
+		search = UI.Edit(page, 220, 22, "Search the whole bank", "search")
 		search:SetPoint("TOPLEFT", listW + PAD + 4, -9)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		gold = UI.Text(page, "body", C.accent)

@@ -415,7 +415,37 @@ check("/lgs opens the window", rawget(A.env.LeatherGearSolidFrame, "shown") == t
 -- nothing on any page reaches outside its page
 A.ns.UI.Open("home") Run(1)
 local window = A.env.LeatherGearSolidFrame
-check("the window has its size", rawget(window, "w") == 880 and rawget(window, "h") == 520)
+check("the window has its size", rawget(window, "w") == 960 and rawget(window, "h") == 594)
+
+-- laid out as the profession window: name tabs on top, the pages of the picked tab listed on the left
+local function Listed()
+	local n, marked = 0, nil
+	for _, sub in ipairs(rawget(window, "subs")) do
+		if rawget(sub, "shown") then
+			n = n + 1
+			if rawget(rawget(sub, "mark"), "shown") then marked = sub.page.key end
+		end
+	end
+	return n, marked
+end
+local function Group()
+	for _, page in ipairs(A.ns.Pages) do
+		if page.key == A.ns.db.ui.page then return page.group end
+	end
+end
+A.ns.UI.Open("members") Run(1)
+local listed, marked = Listed()
+check("the left list holds the pages of the picked tab", listed == 5 and marked == "members")
+check("there is a name tab for every group and one for the settings", #rawget(window, "tabs") == 6)
+rawget(window, "strip"):SetTab(2) Run(1)
+check("a name tab opens its own pages", Group() == "Raids" and Listed() == 3)
+rawget(window, "strip"):SetTab(6) Run(1)
+check("the last name tab is the settings", A.ns.db.ui.page == "settings" and Listed() == 0)
+A.ns.UI.Open("members") Run(1)
+rawget(window, "head"):Click() Run(1)
+check("the heading of the list folds it", Listed() == 0)
+rawget(window, "head"):Click() Run(1)
+check("and opens it again", Listed() == 5)
 local outside, placed = {}, 0
 for _, c in ipairs({ A, B }) do
 	local W, H = c.ns.UI.CONTENT_W, c.ns.UI.CONTENT_H

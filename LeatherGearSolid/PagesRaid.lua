@@ -263,7 +263,7 @@ do
 	local list, card, foot, teamChip
 	local picked, teamOnly = nil, true
 	local Gear = ns.Gear
-	local CARD_W = 392
+	local CARD_W = 360
 
 	local function Refresh()
 		local g, rows, names = ns.G(), {}, {}

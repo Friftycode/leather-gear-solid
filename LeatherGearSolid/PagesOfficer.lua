@@ -23,7 +23,7 @@ do
 	local roleButtons, classChips = {}, {}
 	local picked, loaded, armed
 	local toggles = { fits = true, cap = true, free = true }
-	local SLOT_W, CARD_W = 300, 250
+	local SLOT_W, CARD_W = 286, 236
 	local PICK_W = W - SLOT_W - CARD_W - PAD * 2
 
 	local function Row()
@@ -246,7 +246,7 @@ do
 		title:SetText("Guild members")
 		hint = UI.Note(page, "")
 		hint:SetPoint("TOPLEFT", x, -27)
-		search = UI.Edit(page, PICK_W - PAD - 4, 22, "Search a name")
+		search = UI.Edit(page, PICK_W - PAD - 4, 22, "Search a name", "search")
 		search:SetPoint("TOPLEFT", x + 4, -43)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		toggles.chips = {}
