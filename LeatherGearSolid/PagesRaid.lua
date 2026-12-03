@@ -23,6 +23,8 @@ end
 
 do
 	local list, summary, foot, edit
+	-- Twenty places, a full Hyjal Summit team, show without scrolling
+	local ROW_H = 19
 
 	local function Refresh()
 		local g, me, rows = ns.G(), ns.Me(), {}
@@ -65,7 +67,7 @@ do
 			{ key = "spec", title = "Spec", w = 96 },
 			{ key = "wanted", title = "Class", w = 190 },
 			{ key = "wish", title = "Wishlist", w = 64 },
-		}, 22, {
+		}, ROW_H, {
 			empty = "The guild has no raid team yet. Officers set it up under Officers, Raid team.",
 			build = function(row) row.dot = UI.Dot(row, 12) end,
 			onClick = function(d, button)

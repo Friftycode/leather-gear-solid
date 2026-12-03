@@ -491,16 +491,17 @@ local function RecruiterRows()
 	for i, row in ipairs(source.roster) do
 		rows[i] = { r = row.role, c = row.classes, s = row.specs, p = row.player, pc = row.playerClass, pl = row.playerLevel }
 	end
-	return rows
+	return rows, source.raidName
 end
 
 function Store.HasRecruiter()
 	return RecruiterRows() ~= nil
 end
 
+-- The Recruiter's roster comes with the name of the raid it is for
 function Store.ImportRecruiter()
-	local rows = RecruiterRows()
-	return rows ~= nil and Store.SetRaid(rows)
+	local rows, name = RecruiterRows()
+	return rows ~= nil and Store.SetRaid(rows, name)
 end
 
 -- Only when the guild has no team at all, and late enough that another officer's team has arrived first

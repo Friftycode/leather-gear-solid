@@ -101,7 +101,7 @@ B.ns.G().awards["z"] = { id = "z", t = 5, at = 5, item = 1, to = "Nobody", by = 
 A.ns.Store.Hello()
 -- raid roster: officers import and edit, members receive, members cannot change it
 clients[#clients + 1] = A
-A.env.ForeverRecruiterDB = { roster = {
+A.env.ForeverRecruiterDB = { raidName = "Hyjal Summit", roster = {
 	{ role = "Tank", classes = { "Paladin" }, filled = true, player = "Dunn Harrow", playerClass = "Paladin", playerLevel = 60 },
 	{ role = "Healer", classes = { "Priest", "Druid" }, specs = { Priest = "Holy" }, player = "Brom Ashdown", playerClass = "Priest" },
 	{ role = "DPS", classes = { "Paladin" }, specs = { Paladin = "Ret" } },
@@ -112,6 +112,7 @@ Run(15)
 local function RB() return B.ns.G().raid end
 check("roster reaches members", RB() and #RB().rows == 3 and RB().rows[2].p == "Brom Ashdown" and RB().rows[3].p == nil)
 check("spec comes over from the recruiter", RB().rows[2].sp == "Holy" and RB().rows[3].sp == "Ret" and RB().rows[1].sp == nil)
+check("the raid's name comes over from the recruiter", A.ns.G().raid.name == "Hyjal Summit" and RB().name == "Hyjal Summit")
 check("member cannot change roster", B.ns.Store.SetRaid({}) == false and B.ns.Store.RaidRole(1, "DPS") == false and B.ns.Store.RaidAdd() == false)
 local before = sent
 A.ns.Store.RaidRole(3, "Healer") A.ns.Store.RaidClass(3, "Shaman") A.ns.Store.RaidClass(3, "Paladin") A.ns.Store.RaidSpec(3, "  Resto ")
@@ -843,6 +844,25 @@ check("on the guild's wishlists an officer has a way to a member's list, a membe
 	O.ns.wishTarget = nil
 	button.handlers.OnClick(button, "LeftButton") Run(1)
 	return O.ns.wishTarget ~= nil and O.ns.db.ui.page == "wishes"
+end)())
+check("a team of twenty reaches a member whole, with the raid's name", (function()
+	local roster = {}
+	for i = 1, 20 do
+		roster[i] = {
+			role = i <= 3 and "Tank" or i <= 8 and "Healer" or "DPS", classes = { "Mage", "Warlock" }, specs = { Mage = "Fire" },
+			player = i % 2 == 0 and ("Player Number" .. i) or nil, playerClass = i % 2 == 0 and "Mage" or nil, playerLevel = i % 2 == 0 and 60 or nil,
+		}
+	end
+	O.env.ForeverRecruiterDB = { raidName = "Hyjal Summit", roster = roster }
+	if not O.ns.Store.ImportRecruiter() then return false end
+	Run(30)
+	local raid = M.ns.G().raid
+	if not raid or #raid.rows ~= 20 or raid.name ~= "Hyjal Summit" then return false end
+	for i, row in ipairs(raid.rows) do
+		local role = i <= 3 and "Tank" or i <= 8 and "Healer" or "DPS"
+		if row.r ~= role or row.p ~= (i % 2 == 0 and ("Player Number" .. i) or nil) or #row.c ~= 2 then return false end
+	end
+	return true
 end)())
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end

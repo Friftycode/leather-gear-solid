@@ -119,7 +119,7 @@ do
 			{ key = "role", title = "Role", w = 46 },
 			{ key = "player", title = "Player" },
 			{ key = "spec", title = "Spec", w = 84, font = "small", color = C.sec },
-		}, 22, {
+		}, 18, {
 			empty = "No places yet. Add the first one below.",
 			selected = function(d) return d.n == picked end,
 			onClick = function(d)
