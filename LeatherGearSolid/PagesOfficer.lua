@@ -156,7 +156,7 @@ do
 				ns.After(4, function() self.text:SetText("Import Recruiter") end)
 			end
 		end)
-		UI.Tip(importButton, "Import from the Recruiter addon", "Replaces this whole team with the roster in your Recruiter addon. Click twice.")
+		UI.Tip(importButton, "Import from the Recruiter addon", "Replaces this whole team with the roster in your Recruiter addon. Click twice. A change made in the Recruiter comes over by itself.")
 		local edge = UI.Line(page)
 		edge:SetWidth(1)
 		edge:SetPoint("TOPLEFT", SLOT_W, 0)

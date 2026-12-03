@@ -498,16 +498,37 @@ function Store.HasRecruiter()
 	return RecruiterRows() ~= nil
 end
 
+-- The Recruiter's roster as one string, to see when it has changed. Levels are left out: they change by themselves
+local function RecruiterMark()
+	local rows, name = RecruiterRows()
+	if not rows then return nil end
+	local parts = { tostring(name or "") }
+	for _, row in ipairs(rows) do
+		local specs = {}
+		for class, spec in pairs(type(row.s) == "table" and row.s or {}) do specs[#specs + 1] = tostring(class) .. "=" .. tostring(spec) end
+		table.sort(specs)
+		local classes = {}
+		for i, class in ipairs(type(row.c) == "table" and row.c or {}) do classes[i] = tostring(class) end
+		parts[#parts + 1] = tostring(row.r) .. ":" .. table.concat(classes, "/") .. ":" .. table.concat(specs, ",") .. ":" .. tostring(row.p or "")
+	end
+	return table.concat(parts, ";")
+end
+
 -- The Recruiter's roster comes with the name of the raid it is for
 function Store.ImportRecruiter()
 	local rows, name = RecruiterRows()
-	return rows ~= nil and Store.SetRaid(rows, name)
+	if not rows or not Store.SetRaid(rows, name) then return false end
+	ns.G().recruiter = RecruiterMark()
+	return true
 end
 
--- Only when the guild has no team at all, and late enough that another officer's team has arrived first
-local function SeedRaid()
+-- An officer who keeps the roster in the Recruiter changes it there, and the guild's team follows by itself.
+-- What is changed here stays until the Recruiter's roster next changes.
+local function FollowRecruiter()
 	local g = ns.G()
-	if g and not g.raid then Store.ImportRecruiter() end
+	if not g or not ns.IsOfficer(ns.Me()) then return end
+	local mark = RecruiterMark()
+	if mark and mark ~= g.recruiter then Store.ImportRecruiter() end
 end
 
 -- Sync ---------------------------------------------------------------------
@@ -825,6 +846,6 @@ ns.On("PLAYER_ENTERING_WORLD", function()
 	if Store.started then return end
 	Store.started = true
 	ns.After(12 + math.random() * 6, Store.Hello)
-	ns.After(60, SeedRaid)
+	C_Timer.NewTicker(4, FollowRecruiter)
 	C_Timer.NewTicker(900, Store.Hello)
 end)

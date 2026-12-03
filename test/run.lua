@@ -864,6 +864,26 @@ check("a team of twenty reaches a member whole, with the raid's name", (function
 	end
 	return true
 end)())
+check("what changes in the Recruiter's roster follows without a click, for the whole guild", (function()
+	local source = O.env.ForeverRecruiterDB
+	source.roster[1].player, source.roster[1].playerClass = "Someone New", "Warrior"
+	source.raidName = "Hyjal Summit"
+	Run(30)
+	local mine, theirs = O.ns.G().raid, M.ns.G().raid
+	return mine.rows[1].p == "Someone New" and theirs.rows[1].p == "Someone New" and #theirs.rows == 20
+end)())
+check("a change made in the guild addon stays while the Recruiter's roster does not change", (function()
+	if not O.ns.Store.RaidRole(2, "DPS") then return false end
+	Run(30)
+	return O.ns.G().raid.rows[2].r == "DPS" and M.ns.G().raid.rows[2].r == "DPS"
+end)())
+check("a member's Recruiter roster changes nothing", (function()
+	M.env.ForeverRecruiterDB = { raidName = "Mine", roster = { { role = "Tank", classes = { "Mage" }, player = "Mira Dale" } } }
+	Run(30)
+	local ok = #M.ns.G().raid.rows == 20 and M.ns.G().raid.name == "Hyjal Summit" and #O.ns.G().raid.rows == 20
+	M.env.ForeverRecruiterDB = nil
+	return ok
+end)())
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
 check("no lua errors at end", not ERRORS)
