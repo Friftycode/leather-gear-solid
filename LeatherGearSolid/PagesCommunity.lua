@@ -20,7 +20,7 @@ end
 -- on the right; a search looks through every tab at once.
 
 do
-	local tabs, items, search, gold, foot
+	local tabs, items, search, gold, goldSeen, foot
 	local picked
 
 	local function Refresh()
@@ -37,7 +37,8 @@ do
 			picked = found.n
 		end
 		tabs:SetData(rows)
-		gold:SetText(money and ("Gold: " .. Money(money.c) .. "  (seen " .. UI.Ago(money.t) .. " by " .. money.by .. ")") or "")
+		gold:SetText(money and ("Gold  " .. Money(money.c)) or "")
+		goldSeen:SetText(money and ("seen " .. UI.Ago(money.t) .. " by " .. money.by) or "")
 
 		local find, lines = search:GetText():lower(), {}
 		local function Add(tab, entry)
@@ -63,8 +64,17 @@ do
 		search = UI.Edit(page, 220, 22, "Search the whole bank", "search")
 		search:SetPoint("TOPLEFT", listW + PAD + 4, -9)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
+		-- The bank's gold on the right, apart from the search, and when and by whom it was seen under it
 		gold = UI.Text(page, "body", C.accent)
-		gold:SetPoint("TOPRIGHT", -PAD, -14)
+		gold:SetPoint("TOPRIGHT", -PAD, -6)
+		gold:SetWidth(W - listW - 4 - 220 - 24 - PAD * 2)
+		gold:SetJustifyH("RIGHT")
+		gold:SetWordWrap(false)
+		goldSeen = UI.Text(page, "small", C.muted)
+		goldSeen:SetPoint("TOPRIGHT", -PAD, -22)
+		goldSeen:SetWidth(W - listW - 4 - 220 - 24 - PAD * 2)
+		goldSeen:SetJustifyH("RIGHT")
+		goldSeen:SetWordWrap(false)
 		tabs = UI.Table(page, listW, H, {
 			{ key = "name", title = "Tab", sub = true },
 		}, 32, {

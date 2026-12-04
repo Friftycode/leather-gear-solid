@@ -1270,6 +1270,31 @@ do
 		local before = sent
 		ShM.UpdateRecipes() Run(10)
 		check("recipes: nothing is sent again while nothing changed", sent == before)
+		-- Mooncloth has a cooldown: each crafter's own addon tells when it is ready again
+		O.env.GetSpellCooldown = function(spell)
+			if spell == 18560 then return O.env.GetTime() - 600, 4 * 86400 end
+			return 0, 0
+		end
+		ShO.UpdateRecipes() Run(30)
+		local oReady, mReady = ShG.ReadyAt("Olaf Reed", 18560), ShG.ReadyAt("Mira Dale", 18560)
+		check("cooldowns: a crafter's cooldown reaches the guild, to the minute", oReady ~= nil and oReady > G.env.GetServerTime() + 3 * 86400 and mReady ~= nil and mReady <= G.env.GetServerTime())
+		check("cooldowns: a recipe without a cooldown has none", ShG.ReadyAt("Mira Dale", 12092) == nil)
+		G.ns.UI.Open("recipes") Run(1)
+		G.ns.db.ui.recipes = "Tailoring"
+		local recipesPage = G.ns.recipesPage
+		recipesPage.search:SetText("mooncloth") G.ns.UI.Refresh() Run(1)
+		local moon
+		for _, d in ipairs(recipesPage.list.list) do if d.recipe == "Mooncloth" then moon = d end end
+		check("cooldowns: the recipe line says who is ready and how long the others have left", moon ~= nil and moon.who:find("ready", 1, true) ~= nil and moon.who:find("3d", 1, true) ~= nil
+			and moon.tipLines[2]:find("ready", 1, true) or moon.tipLines[3]:find("ready", 1, true))
+		recipesPage.search:SetText("") G.ns.UI.Refresh() Run(1)
+		local stampBefore = O.ns.G().recipes["Olaf Reed"].t
+		Event(O, "SPELL_UPDATE_COOLDOWN") Event(O, "SPELL_UPDATE_COOLDOWN") Event(O, "SPELL_UPDATE_COOLDOWN") Run(40)
+		check("cooldowns: cooldown events with nothing new change nothing", O.ns.G().recipes["Olaf Reed"].t == stampBefore)
+		O.env.GetSpellCooldown = function() return 0, 0 end
+		Event(O, "SPELL_UPDATE_COOLDOWN") Run(40)
+		check("cooldowns: ready again, the guild hears it", ShG.ReadyAt("Olaf Reed", 18560) <= G.env.GetServerTime() and O.ns.G().recipes["Olaf Reed"].t ~= stampBefore)
+		O.env.GetSpellCooldown = nil
 		M.spells[18401] = true
 		Event(M, "NEW_RECIPE_LEARNED") Run(60)
 		check("recipes: a recipe learned reaches the guild by itself", Names(ShG, "Tailoring", 18401) == "Mira Dale")

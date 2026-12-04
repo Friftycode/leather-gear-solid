@@ -700,8 +700,19 @@ do
 		UI.Refresh()
 	end
 
-	-- Whoever is online first, in their class colour; the rest quiet
-	local function Who(names)
+	-- A cooldown recipe: ready, or how long until it is
+	local function Cooldown(name, spell)
+		local at = spell and Share.ReadyAt(name, spell)
+		if not at then return "" end
+		local left = at - ns.Now()
+		if left <= 0 then return " |cff4ae04aready|r" end
+		local d, h, m = math.floor(left / 86400), math.floor(left % 86400 / 3600), math.ceil(left % 3600 / 60)
+		return " " .. MUTED .. (d > 0 and ("%dd %dh"):format(d, h) or h > 0 and ("%dh %dm"):format(h, m % 60) or ("%dm"):format(m)) .. "|r"
+	end
+	ns.RecipeCooldown = Cooldown
+
+	-- Whoever is online first, in their class colour; the rest quiet. A cooldown recipe says when each is ready.
+	local function Who(names, spell)
 		table.sort(names, function(a, b)
 			local ao, bo = Online(a), Online(b)
 			if ao ~= bo then return ao end
@@ -715,9 +726,9 @@ do
 			end
 			if Online(name) then
 				local r, g, b = ns.ClassColor(name)
-				parts[#parts + 1] = ("|cff%02x%02x%02x%s|r"):format(r * 255, g * 255, b * 255, name)
+				parts[#parts + 1] = ("|cff%02x%02x%02x%s|r"):format(r * 255, g * 255, b * 255, name) .. Cooldown(name, spell)
 			else
-				parts[#parts + 1] = MUTED .. name .. "|r"
+				parts[#parts + 1] = MUTED .. name .. "|r" .. Cooldown(name, spell)
 			end
 		end
 		return table.concat(parts, ", ")
@@ -738,11 +749,11 @@ do
 	end
 
 	-- Everyone who can make it, online first, for the line's tooltip
-	local function TipLines(names)
+	local function TipLines(names, spell)
 		local lines = { ("|cffffd100Can make (%d)|r"):format(#names) }
 		for _, name in ipairs(names) do
 			local r, g, b = ns.ClassColor(name)
-			lines[#lines + 1] = ("|cff%02x%02x%02x%s|r%s"):format(r * 255, g * 255, b * 255, name, Online(name) and "" or (MUTED .. "  offline|r"))
+			lines[#lines + 1] = ("|cff%02x%02x%02x%s|r%s%s"):format(r * 255, g * 255, b * 255, name, Cooldown(name, spell), Online(name) and "" or (MUTED .. "  offline|r"))
 		end
 		return lines
 	end
@@ -783,10 +794,11 @@ do
 					end
 				end
 				if hit then
-					local text = names and Who(names) or ""
+					local spell = Share.COOLDOWNS[recipe[1]] and recipe[1] or nil
+					local text = names and Who(names, spell) or ""
 					rows[#rows + 1] = {
 						recipe = recipe[4], quality = recipe[3], icon = Icon(recipe), tip = recipe[2] > 0 and recipe[2] or nil, spellTip = recipe[1],
-						who = text, names = names, count = names and #names or "", tipLines = names and TipLines(names) or nil,
+						who = text, names = names, count = names and #names or "", tipLines = names and TipLines(names, spell) or nil,
 					}
 				end
 			end
@@ -910,6 +922,7 @@ do
 		box.list = UI.Table(box, 450, 330, {
 			{ key = "icon", title = "", w = 16, icon = true },
 			{ key = "recipe", title = "Recipe" },
+			{ key = "cd", title = "", w = 70, align = "RIGHT", font = "small" },
 		}, 20, {
 			noHeader = true,
 			empty = "No recipes shared yet.",
@@ -960,7 +973,8 @@ do
 				local key = recipe[2] > 0 and ("i" .. recipe[2]) or ("s" .. recipe[1])
 				if known[recipe[1]] and not seen[key] and (find == "" or recipe[4]:lower():find(find, 1, true)) then
 					seen[key] = true
-					rows[#rows + 1] = { recipe = recipe[4], quality = recipe[3], icon = Icon(recipe), tip = recipe[2] > 0 and recipe[2] or nil, spellTip = recipe[1] }
+					rows[#rows + 1] = { recipe = recipe[4], quality = recipe[3], icon = Icon(recipe), tip = recipe[2] > 0 and recipe[2] or nil, spellTip = recipe[1],
+						cd = Cooldown(self.who, recipe[1]):gsub("^ ", "") }
 				end
 			end
 			table.sort(rows, function(a, b) return a.recipe < b.recipe end)

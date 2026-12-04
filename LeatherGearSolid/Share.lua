@@ -621,9 +621,45 @@ Define({
 			if type(entry) ~= "table" or not hasRecipes[entry[1]] or type(entry[2]) ~= "string" or #entry[2] > 3000 or entry[2]:find("[^%w_%-]") then break end
 			books[i] = { entry[1], entry[2] }
 		end
-		return { r = books }
+		-- When each cooldown recipe is ready again, as server time
+		local cd = {}
+		for spell, at in pairs(type(r.cd) == "table" and r.cd or {}) do
+			-- 0 is ready; a time no further away than the longest cooldown, a few days
+			if Share.COOLDOWNS[tonumber(spell)] and type(at) == "number" and at >= 0 and at < ns.Now() + 8 * 86400 then cd[tonumber(spell)] = math.floor(at) end
+		end
+		return { r = books, cd = next(cd) and cd or nil }
 	end,
 })
+
+-- Recipes with a cooldown of their own, and the camp's: Faction Banner, Spinning Wheel and Loom share one hour
+Share.COOLDOWNS = {
+	[18560] = true, -- Mooncloth
+	[17187] = true, [17559] = true, [17560] = true, [17561] = true, [17562] = true, [17563] = true, [17564] = true,
+	[17565] = true, [17566] = true, [25146] = true, [11479] = true, [11480] = true, [1317279] = true, -- transmutes
+	[1229504] = "camp", [1263425] = "camp", [1263032] = "camp", [1263080] = "camp",
+}
+-- What is placed at camp, to read the shared cooldown from
+local CAMP_ITEMS = { 279972, 279973, 279943, 279959 }
+
+-- When a spell, or the camp, can be used again: now when it can
+local function ReadyAt(spell)
+	local start, duration
+	if Share.COOLDOWNS[spell] == "camp" then
+		local read = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
+		for _, item in ipairs(CAMP_ITEMS) do
+			local ok, a, b = pcall(read, item)
+			if ok and type(a) == "number" and type(b) == "number" and b > 1.5 and (not duration or a + b > start + duration) then start, duration = a, b end
+		end
+	elseif C_Spell and C_Spell.GetSpellCooldown then
+		local ok, info = pcall(C_Spell.GetSpellCooldown, spell)
+		if ok and type(info) == "table" then start, duration = info.startTime, info.duration end
+	elseif GetSpellCooldown then
+		local ok, a, b = pcall(GetSpellCooldown, spell)
+		if ok then start, duration = a, b end
+	end
+	if type(start) ~= "number" or type(duration) ~= "number" or start <= 0 or duration <= 1.5 then return ns.Now() end
+	return ns.Now() + math.max(0, math.floor(start + duration - GetTime()))
+end
 
 local function Knows(spell)
 	if C_SpellBook and C_SpellBook.IsSpellKnown then
@@ -658,16 +694,54 @@ local function BookSignature(books)
 	return table.concat(parts, "|")
 end
 
+-- When each cooldown recipe we know is ready, to the minute: a few seconds either way is not news
+local function OwnCooldowns()
+	local cd, now = {}, ns.Now()
+	for spell in pairs(Share.COOLDOWNS) do
+		if Knows(spell) then
+			local at = ReadyAt(spell)
+			cd[spell] = at <= now + 60 and 0 or math.floor(at / 60) * 60
+		end
+	end
+	return cd
+end
+
+-- The same cooldowns: the same recipes, each ready, or ready within a few minutes of the other
+local function SameCooldowns(a, b)
+	a, b = a or {}, b or {}
+	local now = ns.Now()
+	for _, pair in ipairs({ { a, b }, { b, a } }) do
+		for spell, at in pairs(pair[1]) do
+			local other = pair[2][spell]
+			if other == nil then return false end
+			local readyA, readyB = at <= now, other <= now
+			if readyA ~= readyB or (not readyA and math.abs(at - other) > 300) then return false end
+		end
+	end
+	return true
+end
+
 -- Sent only when something in it changed
 function Share.UpdateRecipes()
 	local g, me = ns.G(), ns.Me()
 	if not g then return end
-	local books = OwnBooks()
+	local books, cd = OwnBooks(), OwnCooldowns()
 	local have = g.recipes and g.recipes[me]
-	if BookSignature(have and have.r) == BookSignature(books) then return end
+	if BookSignature(have and have.r) == BookSignature(books) and SameCooldowns(have and have.cd, cd) then return end
 	-- Right after logging in the game may not have the spells yet: an empty answer then is not news
 	if #books == 0 and GetTime() < (Share.recipesFrom or 0) + 120 then return end
-	Put("C", me, { r = books })
+	Put("C", me, { r = books, cd = next(cd) and cd or nil })
+end
+
+-- When a member can make a cooldown recipe again: nil when it has none or nobody told, else server time
+function Share.ReadyAt(name, spell)
+	if not Share.COOLDOWNS[spell] then return nil end
+	if name == ns.Me() then return ReadyAt(spell) end
+	local g = ns.G()
+	local record = g and g.recipes and g.recipes[name]
+	local at = record and record.cd and record.cd[spell]
+	if at == nil then return nil end
+	return at
 end
 
 -- Who can make what: per profession, spell to the names that know it. Members who left are not counted.
@@ -721,6 +795,18 @@ ns.On("PLAYER_ENTERING_WORLD", function()
 	ns.After(25, Share.UpdateMe)
 	ns.After(40, Share.UpdateRecipes)
 end)
+-- Cooldowns change with every cast: looked at once within half a minute, however many come
+local cooldownSoon = false
+for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN" }) do
+	ns.On(event, function()
+		if not Share.started or cooldownSoon then return end
+		cooldownSoon = true
+		ns.After(30, function()
+			cooldownSoon = false
+			Share.UpdateRecipes()
+		end)
+	end)
+end
 for _, event in ipairs({ "NEW_RECIPE_LEARNED", "LEARNED_SPELL_IN_SKILL_LINE", "SPELLS_CHANGED", "TRADE_SKILL_LIST_UPDATE" }) do
 	ns.On(event, function()
 		if Share.started then ns.Debounce("recipes", 30, Share.UpdateRecipes) end
