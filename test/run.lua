@@ -1376,7 +1376,25 @@ do
 		end
 		SM.FortyPick(a) Run(1)
 		check("forty: ticked off again, a team is looked at", SM.view ~= SM.FORTY and SM.Team().id ~= SM.FORTY)
-		SO.TeamRemove(b) SO.TeamRemove(a) Run(30)
+		-- deleting a team asks first, in a window of its own
+		SO.View(b) Run(1)
+		O.ns.UI.Open("team") Run(1)
+		local del
+		for _, f in ipairs(O.frames) do
+			local label = rawget(f, "text")
+			if type(label) == "table" then label = rawget(label, "text") end
+			if label == "Delete team" and f.handlers.OnClick and rawget(f, "parent") ~= O.ns.UI.confirmBox then del = f end
+		end
+		del.handlers.OnClick(del, "LeftButton") Run(1)
+		local box = O.ns.UI.confirmBox
+		check("delete team: asks first, naming the team and its players", box:IsShown() and rawget(box.title, "text") == ("Delete %s?"):format(SO.Team(b).name) and SO.Team(b) ~= nil
+			and rawget(box.detail, "text"):find("players lose their places", 1, true) ~= nil)
+		box.no.handlers.OnClick(box.no) Run(1)
+		check("delete team: Cancel keeps it", not box:IsShown() and SO.Team(b).id == b)
+		del.handlers.OnClick(del, "LeftButton") Run(1)
+		box.yes.handlers.OnClick(box.yes) Run(90)
+		check("delete team: Delete team takes it away, for the guild too", not box:IsShown() and SO.Team(b).id ~= b and SM.Team(b).id ~= b)
+		SO.TeamRemove(a) Run(30)
 		SM.View(nil) SO.View(nil) Run(1)
 	end
 	O.env.ForeverRecruiterDB = nil

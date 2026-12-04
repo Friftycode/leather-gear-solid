@@ -7,6 +7,17 @@ local PAD = 12
 
 local ROLES = { "Tank", "Healer", "DPS" }
 local CLASSES = { "Warrior", "Paladin", "Hunter", "Rogue", "Priest", "Shaman", "Mage", "Warlock", "Druid" }
+local SPECS = {
+	Warrior = { "Arms", "Fury", "Protection", "Offspec Tank" },
+	Paladin = { "Holy", "Protection", "Retribution" },
+	Hunter = { "Beast Mastery", "Marksmanship", "Survival" },
+	Rogue = { "Assassination", "Combat", "Subtlety" },
+	Priest = { "Discipline", "Holy", "Shadow" },
+	Shaman = { "Elemental", "Enhancement", "Restoration" },
+	Mage = { "Arcane", "Fire", "Frost" },
+	Warlock = { "Affliction", "Demonology", "Destruction" },
+	Druid = { "Balance", "Feral", "Offspec Tank", "Restoration" },
+}
 
 local function Field(parent, text, x, y)
 	local label = UI.Label(parent, text)
@@ -21,7 +32,7 @@ end
 do
 	local slots, members, card, nameEdit, teamEdit, count, search, importButton, mainChip, removeTeam, pick
 	local roleButtons, classChips, teamChips, addChips, moveChips = {}, {}, {}, {}, {}
-	local picked, loaded, armed, armedTeam
+	local picked, loaded
 	-- The teams sit on a strip of their own above the places
 	local TOP = 28
 	local toggles = { fits = true, cap = true, free = true }
@@ -93,7 +104,11 @@ do
 		card.body:SetShown(row ~= nil)
 		card.empty:SetShown(row == nil)
 		if row then
-			for _, dropdown in pairs({ role = card.role, classes = card.classes }) do
+			if card.specPick then
+				card.specPick:SetShown(not card.typing)
+				card.spec:SetShown(card.typing == true)
+			end
+			for _, dropdown in pairs({ role = card.role, classes = card.classes, spec = card.specPick }) do
 				pcall(dropdown.GenerateMenu, dropdown)
 				dropdown:Relabel()
 			end
@@ -205,22 +220,20 @@ do
 			end)
 			teamChips[i] = chip
 		end
-		removeTeam = UI.Button(page, "Remove", 70, 22, "ghost")
+		removeTeam = UI.Button(page, "Delete team", 90, 22, "ghost")
 		removeTeam:SetPoint("TOPRIGHT", -PAD, -4)
 		removeTeam.text:SetTextColor(C.bad[1], C.bad[2], C.bad[3])
-		removeTeam:SetScript("OnClick", function(self)
+		removeTeam:SetScript("OnClick", function()
 			local team = Store.Team()
-			if armedTeam and GetTime() - armedTeam < 4 then
-				armedTeam = nil
-				self.text:SetText("Remove")
-				if team and Store.TeamRemove(team.id) then picked, loaded = nil, nil end
-			else
-				armedTeam = GetTime()
-				self.text:SetText("Again")
-				ns.After(4, function() self.text:SetText("Remove") end)
-			end
+			if not team then return end
+			local players = 0
+			for _, row in ipairs(team.rows) do if row.p then players = players + 1 end end
+			UI.Confirm(("Delete %s?"):format(team.name),
+				players > 0 and ("Its %d %s lose their places in it."):format(players, players == 1 and "player" or "players") or "It has nobody placed in it.",
+				"Delete team", function()
+					if Store.TeamRemove(team.id) then picked, loaded = nil, nil end
+				end)
 		end)
-		UI.Tip(removeTeam, "Remove this team", "Takes the whole team away. Click twice.")
 		mainChip = UI.Button(page, "Main", 50, 22, "chip")
 		mainChip:SetPoint("RIGHT", removeTeam, "LEFT", -6, 0)
 		mainChip:SetScript("OnClick", function()
@@ -321,18 +334,12 @@ do
 		end)
 		importButton = UI.Button(page, "Import Recruiter", 130, 22)
 		importButton:SetPoint("BOTTOMLEFT", PAD + 116, 7)
-		importButton:SetScript("OnClick", function(self)
-			if armed and GetTime() - armed < 4 then
-				armed = nil
-				self.text:SetText("Import Recruiter")
+		importButton:SetScript("OnClick", function()
+			UI.Confirm("Import the teams from the Recruiter?", "Every team here is replaced by the teams in your Recruiter addon.", "Import", function()
 				if Store.ImportRecruiter() then picked, loaded = nil, nil end
-			else
-				armed = GetTime()
-				self.text:SetText("Click again")
-				ns.After(4, function() self.text:SetText("Import Recruiter") end)
-			end
+			end)
 		end)
-		UI.Tip(importButton, "Import from the Recruiter addon", "Replaces every team with the teams in your Recruiter addon. Click twice. A change made in the Recruiter comes over by itself.")
+		UI.Tip(importButton, "Import from the Recruiter addon", "A change made in the Recruiter comes over by itself.")
 		local edge = UI.Line(page)
 		edge:SetWidth(1)
 		edge:SetPoint("TOPLEFT", SLOT_W, -TOP)
@@ -352,14 +359,19 @@ do
 		card.body = body
 
 		-- The place itself: its order in the list, or out of the team
-		local delete = UI.Button(body, "Remove", 74, 22, "ghost")
+		local delete = UI.Button(body, "Delete place", 90, 22, "ghost")
 		delete:SetPoint("TOPRIGHT", 0, -8)
 		delete.text:SetTextColor(C.bad[1], C.bad[2], C.bad[3])
 		delete:SetScript("OnClick", function()
-			Store.RaidRemove(picked)
-			loaded = nil
+			local row, at = Row(), picked
+			if not row then return end
+			UI.Confirm(("Delete place %d?"):format(at),
+				("The %s place%s goes from the team, and the places under it move up."):format(row.r, row.p and (" of " .. row.p) or ""),
+				"Delete place", function()
+					Store.RaidRemove(at)
+					loaded = nil
+				end)
 		end)
-		UI.Tip(delete, "Remove this place", "Takes the place out of the team.")
 		-- To another team, where it takes an open place of its role
 		for i = 1, Store.MAX_TEAMS - 1 do
 			local chip = UI.Button(body, "", 58, 22, "chip")
@@ -443,6 +455,41 @@ do
 			SaveSpec()
 		end)
 		card.spec:HookScript("OnEditFocusLost", SaveSpec)
+		-- The spec is picked from the wanted classes' own; typing is only for something else
+		card.specPick = UI.Dropdown(body, RIGHT_W - 332, function(root)
+			local row = Row()
+			local now = row and Store.RowSpec(row)
+			root:CreateRadio("Any spec", function() return now == nil end, function()
+				card.typing = false
+				Store.RaidSpec(picked, "")
+			end)
+			local classes = row and #row.c > 0 and row.c or CLASSES
+			for _, class in ipairs(classes) do
+				if #classes > 1 and root.CreateTitle then root:CreateTitle(class) end
+				for _, spec in ipairs(SPECS[class] or {}) do
+					root:CreateRadio(spec, function() return now == spec end, function()
+						card.typing = false
+						Store.RaidSpec(picked, spec)
+					end)
+				end
+			end
+			if root.CreateDivider then root:CreateDivider() end
+			root:CreateButton("Other...", function()
+				card.typing = true
+				UI.Refresh()
+				card.spec:SetFocus()
+			end)
+		end, function()
+			local row = Row()
+			return row and Store.RowSpec(row) or "Any spec"
+		end)
+		if card.specPick then
+			card.specPick:SetPoint("TOPLEFT", 332, -60)
+			card.spec:HookScript("OnEditFocusLost", function()
+				card.typing = false
+				UI.Refresh()
+			end)
+		end
 
 		-- Who plays it
 		Field(body, "Player", 0, -100)
@@ -450,9 +497,10 @@ do
 		card.player:SetPoint("TOPLEFT", 0, -118)
 		card.player:SetWidth(240)
 		card.player:SetWordWrap(false)
-		card.remove = UI.Button(body, "Take out", 80, 22)
+		card.remove = UI.Button(body, "Remove player", 104, 22)
 		card.remove:SetPoint("TOPLEFT", 250, -113)
 		card.remove:SetScript("OnClick", function() Store.RaidPlayer(picked, nil) end)
+		UI.Tip(card.remove, "Remove the player from this place", "The place stays, open for someone else.")
 		card.lead = UI.Button(body, "Raid lead", 80, 22, "chip")
 		card.lead:SetPoint("LEFT", card.remove, "RIGHT", 6, 0)
 		card.lead:SetScript("OnClick", function() Store.RaidLead(picked) end)

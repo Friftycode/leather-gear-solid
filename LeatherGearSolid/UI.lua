@@ -653,6 +653,50 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 	return t
 end
 
+-- Asked before something that cannot be undone: the question, what it means, and a button that does it
+local confirm
+function UI.Confirm(question, detail, yes, onYes)
+	if not confirm then
+		confirm = CreateFrame("Frame", "LeatherGearSolidConfirm", UIParent)
+		confirm:SetSize(340, 124)
+		confirm:SetFrameStrata("DIALOG")
+		confirm:SetToplevel(true)
+		confirm:EnableMouse(true)
+		UI.Box(confirm, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
+		tinsert(UISpecialFrames, "LeatherGearSolidConfirm")
+		confirm.title = UI.Text(confirm, "title")
+		confirm.title:SetPoint("TOPLEFT", 16, -14)
+		confirm.title:SetPoint("RIGHT", -16, 0)
+		confirm.title:SetJustifyH("LEFT")
+		confirm.detail = UI.Text(confirm, "body", C.sec)
+		confirm.detail:SetPoint("TOPLEFT", confirm.title, "BOTTOMLEFT", 0, -8)
+		confirm.detail:SetPoint("RIGHT", -16, 0)
+		confirm.detail:SetJustifyH("LEFT")
+		confirm.no = UI.Button(confirm, "Cancel", 90, 22)
+		confirm.no:SetPoint("BOTTOMRIGHT", -14, 12)
+		confirm.no:SetScript("OnClick", function() confirm:Hide() end)
+		confirm.yes = UI.Button(confirm, "", 120, 22)
+		confirm.yes:SetPoint("RIGHT", confirm.no, "LEFT", -8, 0)
+		confirm.yes:SetScript("OnClick", function()
+			local run = confirm.onYes
+			confirm:Hide()
+			if run then run() end
+		end)
+		local main = _G.LeatherGearSolidFrame
+		if main then main:HookScript("OnHide", function() confirm:Hide() end) end
+		UI.confirmBox = confirm
+	end
+	confirm.title:SetText(question)
+	confirm.detail:SetText(detail or "")
+	confirm.yes.text:SetText(yes)
+	confirm.onYes = onYes
+	confirm:ClearAllPoints()
+	local main = _G.LeatherGearSolidFrame
+	if main then confirm:SetPoint("CENTER", main, "CENTER", 0, 40) else confirm:SetPoint("CENTER") end
+	confirm:Show()
+	confirm:Raise()
+end
+
 function UI.Note(parent, text, color)
 	local fs = UI.Text(parent, "small", color or C.muted)
 	fs:SetText(text or "")
