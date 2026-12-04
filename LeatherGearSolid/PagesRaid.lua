@@ -63,7 +63,7 @@ do
 		local count = { Tank = { 0, 0 }, Healer = { 0, 0 }, DPS = { 0, 0 } }
 		local signed, on = 0, 0
 		for _, row in ipairs(places) do
-			local m, w = row.p and ns.roster[row.p], row.p and g.wish[row.p]
+			local m, wished = row.p and ns.roster[row.p], row.p and Store.Count(row.p) or 0
 			local online
 			count[row.r][2] = count[row.r][2] + 1
 			if row.p then
@@ -74,8 +74,8 @@ do
 			end
 			rows[#rows + 1] = {
 				role = row.r, name = row.p, player = row.p or "Open", online = online,
-				level = row.p and (m and m.level or row.pl) or "", spec = Store.RowSpec(row) or "", wanted = ns.WantedText(row),
-				wish = not row.p and "" or (w and #w.items > 0) and (#w.items == 1 and "1 item" or #w.items .. " items") or "Empty",
+				lead = row.ld and "Raid lead" or "", spec = Store.RowSpec(row) or "", wanted = ns.WantedText(row),
+				wish = not row.p and "" or wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty",
 			}
 		end
 		list:SetData(rows)
@@ -122,7 +122,7 @@ do
 			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "role", title = "Role", w = 54 },
 			{ key = "player", title = "Player" },
-			{ key = "level", title = "Lvl", w = 26, align = "RIGHT", color = C.sec },
+			{ key = "lead", title = "", w = 58, color = C.accent },
 			{ key = "spec", title = "Spec", w = 96 },
 			{ key = "wanted", title = "Class", w = 190 },
 			{ key = "wish", title = "Wishlist", w = 64 },
@@ -146,6 +146,7 @@ do
 			end,
 		})
 		list:SetPoint("TOPLEFT", 0, -top)
+		ns.raidTable = list
 		foot = UI.Note(page, "")
 		foot:SetPoint("TOPRIGHT", -PAD, -10)
 		summary = UI.Text(page, "bold", C.accent)

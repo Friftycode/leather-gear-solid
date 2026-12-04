@@ -393,8 +393,8 @@ local function FillCard(card, name)
 		if slot then raid[#raid + 1] = { "Raid team", row.r .. (Store.RowSpec(row) and (", " .. Store.RowSpec(row)) or "") } end
 		local came, taken = Share.Attendance(name)
 		if taken > 0 then raid[#raid + 1] = { "Raid nights", came .. " of " .. taken } end
-		local w = g.wish[name]
-		raid[#raid + 1] = { "Wishlist", w and #w.items > 0 and (#w.items == 1 and "1 item" or #w.items .. " items") or "Empty" }
+		local wished = Store.Count(name)
+		raid[#raid + 1] = { "Wishlist", wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty" }
 		raid[#raid + 1] = { "Loot received", tostring(Store.GotCount(name)) }
 		if profile then raid[#raid + 1] = { "Onyxia key", profile.ony and "Has it" or "Not yet" } end
 		Group("Raid and loot", raid)

@@ -1,5 +1,5 @@
 local DIR = ROOT .. "LeatherGearSolid/"
-local FILES = { "Core.lua", "Comm.lua", "Data.lua", "Recipes.lua", "Store.lua", "Share.lua", "Bank.lua", "Gear.lua", "Groups.lua", "Map.lua", "Loot.lua", "UI.lua", "PagesGuild.lua", "PagesCommunity.lua", "PagesRaid.lua", "PagesLoot.lua", "PagesOfficer.lua" }
+local FILES = { "Core.lua", "Hash.lua", "Comm.lua", "Data.lua", "Recipes.lua", "Store.lua", "Share.lua", "Bank.lua", "Gear.lua", "Groups.lua", "Map.lua", "Loot.lua", "UI.lua", "PagesGuild.lua", "PagesCommunity.lua", "PagesRaid.lua", "PagesLoot.lua", "PagesOfficer.lua" }
 clock, timers, clients, sent = 1000, {}, {}, 0
 OBJECTS = {}
 local BASE = 1796100000

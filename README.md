@@ -13,7 +13,7 @@ Every member keeps a wishlist. Number 1 is what you want most; higher numbers ma
 3. If that is the same too, they roll for it.
 4. An item you receive leaves your wishlist, and the rest move up.
 
-Officers can lock the wishlists before a raid, change a member's wishlist, hand out loot from the drop list and undo an award. A lock seals every list as it stood: the officers hold the sealed copy and it is the one that counts until they unlock, which they cannot do from inside a raid. What an officer did is only believed when an officer's own addon says it.
+Nobody sees another member's wishlist until the lists are locked, officers neither: until then each list travels as a salted SHA-256 fingerprint, and at the lock the owner's addon shows the list that gives the sealed fingerprint. Officers can lock the wishlists before a raid, by hand or at a time they set, change a member's wishlist while they are locked, hand out loot from the drop list and undo an award. A lock seals every list as it stood: the officers hold the sealed copy and it is the one that counts until they unlock, which they cannot do from inside a raid. What an officer did is only believed when an officer's own addon says it.
 
 ## What is in it
 
@@ -25,7 +25,7 @@ Officers can lock the wishlists before a raid, change a member's wishlist, hand 
 - Polls: the officers ask, every member has one vote.
 
 **Raids**, under the headings Raid and Loot
-- Raid team: who has which place, and how well each role is covered, with one team per raid size (ten, twenty, forty).
+- Raid team: who has which place, and how well each role is covered, with one team per raid size (ten, twenty, forty) and the raid leads marked.
 - Raid nights: answer Coming, Maybe or Can't, and see who else is coming.
 - Gear check: item level, empty slots and missing enchants for each raider.
 - My wishlist: add items, then drag them into order or move them with Up and Down.

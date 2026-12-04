@@ -67,7 +67,10 @@ local function WishPage(officers)
 		end
 		list.open, list.who = open, who
 		list:SetData(rows)
-		foot:SetText((not who or #rows == 0) and "" or ("%d of %d items"):format(#rows, ns.MAX_WISH))
+		-- Another member's list is not shown before the lock: only how long it is
+		local hidden = who and #rows == 0 and Store.Count(who) or 0
+		foot:SetText(hidden > 0 and ("%d item%s, shown when the wishlists are locked"):format(hidden, hidden == 1 and "" or "s")
+			or (not who or #rows == 0) and "" or ("%d of %d items"):format(#rows, ns.MAX_WISH))
 		addButton:SetOn(open)
 
 		local g, find = ns.G(), edit:GetText():lower()
@@ -90,7 +93,7 @@ local function WishPage(officers)
 				local want, members = search:GetText():lower(), {}
 				for name in pairs(ns.roster) do
 					if want == "" or name:lower():find(want, 1, true) then
-						local n = #Store.List(name)
+						local n = Store.Count(name)
 						members[#members + 1] = { name = name, player = name, n = n > 0 and n or "" }
 					end
 				end

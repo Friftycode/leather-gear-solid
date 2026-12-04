@@ -11,12 +11,13 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 - **Rank what you want** - Number 1 is the item you want most. Higher numbers matter less. Drag the items into order.
 - **Clear rules** - Among the players in the raid the lowest number wins. On the same number the player with less loot so far wins, then a roll.
 - **Raid drops** - Drops are listed as they fall, with who is first in line. Officers hand out loot with one click and can undo it.
-- **Lock** - Officers lock the wishlists before a raid. Every list is sealed as it stood and the officers hold the sealed copy, so nothing a member changes afterwards counts, and the lists stay locked while the officer is in the raid.
+- **Hidden until locked** - Nobody sees another member's wishlist until the lists are locked, officers neither. Each list travels as a fingerprint until then.
+- **Lock** - Officers lock the wishlists before a raid, by hand or at a time they set. Every list is sealed as it stood, so nothing a member changes afterwards counts, and the lists stay locked while the officer is in the raid.
 - **History** - Everything that was handed out, to whom and by whom.
 
 ## Raids
 
-- **Raid team** - Every place with its role, class and player, and how well each role is covered. One team per raid size: ten, twenty and forty players, and more than one of a size.
+- **Raid team** - Every place with its role, class and player, and how well each role is covered. One team per raid size: ten, twenty and forty players, and more than one of a size. The raid leads are marked.
 - **Raid nights** - Answer Coming, Maybe or Can't, and see who else is coming. Officers record attendance.
 - **Gear check** - Item level, empty slots and missing enchants for each raider.
 
@@ -36,11 +37,11 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 
 ## For officers
 
-- **Raid team** - Add teams and places, set role and wanted classes, and put members in them with a click.
+- **Raid team** - Add teams and places, set role and wanted classes, put members in them with a click and mark the raid leads.
 - **Raid nights** - Plan the next ones with day, time and a note.
 - **Notices and polls** - Post what the guild should know and ask what it thinks.
 - **Wishlists** - Change any member's wishlist: add, remove and put in order.
-- **Loot rules** - Lock the wishlists and choose which ranks count as officers.
+- **Loot rules** - Lock the wishlists, set the time they lock by themselves, and choose which ranks count as officers.
 
 ## Also
 

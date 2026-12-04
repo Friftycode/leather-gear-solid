@@ -64,7 +64,7 @@ do
 			end
 			rows[#rows + 1] = {
 				n = i, group = #raid.rows > 10 and math.ceil(i / 10) or nil, role = row.r, name = row.p, player = row.p or "Open",
-				spec = Store.RowSpec(row) or (not row.p and #row.c > 0 and ns.WantedText(row)) or "",
+				spec = row.ld and "Raid lead" or Store.RowSpec(row) or (not row.p and #row.c > 0 and ns.WantedText(row)) or "",
 			}
 		end
 		if picked and picked > #rows then picked = #rows > 0 and #rows or nil end
@@ -87,6 +87,8 @@ do
 			card.player:SetText(row.p or "Nobody yet")
 			if row.p then card.player:SetTextColor(ns.ClassColor(row.p)) else card.player:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
 			card.remove:SetOn(row.p ~= nil)
+			card.lead:SetOn(row.p ~= nil)
+			UI.Lit(card.lead, row.ld == true)
 			card.up:SetOn(picked > 1)
 			card.down:SetOn(picked < #rows)
 		end
@@ -341,6 +343,9 @@ do
 		card.remove = UI.Button(body, "Take out", 80, 22)
 		card.remove:SetPoint("TOPLEFT", 250, -185)
 		card.remove:SetScript("OnClick", function() Store.RaidPlayer(picked, nil) end)
+		card.lead = UI.Button(body, "Raid lead", 80, 22, "chip")
+		card.lead:SetPoint("LEFT", card.remove, "RIGHT", 6, 0)
+		card.lead:SetScript("OnClick", function() Store.RaidLead(picked) end)
 
 		-- The guild's members to put in it
 		Field(body, "Guild members", 0, -220)
@@ -704,17 +709,28 @@ ns.Pages[#ns.Pages + 1] = ns.WishPage(true)
 -- Loot rules ---------------------------------------------------------------------
 
 do
-	local rows = {}
+	local rows, when = {}, nil
+
+	local function NextHalfHour()
+		return math.ceil((ns.Now() + 1800) / 1800) * 1800
+	end
 
 	local function Refresh()
 		local g, me = ns.G(), ns.Me()
 		local gm = ns.IsGM(me)
+		local set, locked = Store.LockAt(), Store.Locked()
+		if not when or (when ~= set and when <= ns.Now()) then when = set or NextHalfHour() end
+		rows.at.day.text:SetText(date("%a %d %b", when))
+		rows.at.time.text:SetText(date("%H:%M", when))
+		rows.at.button.text:SetText(set == when and "Clear" or "Set lock time")
+		rows.at.button:SetOn(not locked)
+		rows.at.note:SetText(locked and "" or set and ("Locks %s"):format(date("%a %d %b %H:%M", set)) or "No lock time")
 		rows.lock.button.text:SetText(g and g.settings.lock and "Unlock wishlists" or "Lock wishlists")
 		local seal = Store.SealInfo()
 		rows.lock.note:SetText(seal and ("Locked by %s, %s. %d lists sealed, seal %s.%s"):format(seal.by or "an officer", date("%d %b %H:%M", seal.at), seal.lists, seal.code,
 				seal.eby and (" Changed by " .. seal.eby .. ".") or "")
 			or g and g.settings.lock and ("Locked by " .. (g.settings.by or "an officer") .. ". Nobody can change their wishlist until it is unlocked.")
-			or "Lock the wishlists before a raid, so nobody changes their order while loot is handed out.")
+			or "Nobody sees another member's wishlist until the lists are locked. Lock them before a raid.")
 		local rank, manual = ns.OfficerRank()
 		rows.rank.button.text:SetText(manual and ("Down to " .. RankName(rank)) or "Automatic")
 		rows.rank.button:SetOn(gm)
@@ -728,7 +744,23 @@ do
 			local ok, why = Store.SetLock(not Store.Locked())
 			if ok == false and why then ns.Print(why) end
 		end)
-		rows.rank = SettingRow(page, 16, -12 - ROW_H, W - 32, "Who counts as an officer", function()
+		rows.at = SettingRow(page, 16, -12 - ROW_H, W - 32, "Lock time", function()
+			local set = Store.LockAt()
+			local ok, why = Store.SetLockAt(set ~= when and when or nil)
+			if ok == false and why then ns.Print(why) end
+		end)
+		rows.at.note:SetWidth(200)
+		rows.at.day = UI.Stepper(page, 170, function(step)
+			when = math.max(when + step * 86400, NextHalfHour() - 1800)
+			UI.Refresh()
+		end)
+		rows.at.day:SetPoint("TOPLEFT", 16 + W - 32 - 126 - 12 - 120 - 8 - 170, -12 - ROW_H - 2)
+		rows.at.time = UI.Stepper(page, 120, function(step)
+			when = math.max(when + step * 1800, NextHalfHour() - 1800)
+			UI.Refresh()
+		end)
+		rows.at.time:SetPoint("TOPLEFT", 16 + W - 32 - 126 - 12 - 120, -12 - ROW_H - 2)
+		rows.rank = SettingRow(page, 16, -12 - ROW_H * 2, W - 32, "Who counts as an officer", function()
 			local rank, manual = ns.OfficerRank()
 			local highest = 0
 			for _, m in pairs(ns.roster) do highest = math.max(highest, m.rankIndex < 99 and m.rankIndex or 0) end
@@ -741,17 +773,18 @@ do
 			end
 		end)
 		local head = UI.Text(page, "bold", C.accent)
-		head:SetPoint("TOPLEFT", 16, -12 - ROW_H * 2)
+		head:SetPoint("TOPLEFT", 16, -12 - ROW_H * 3)
 		head:SetText("How loot is handed out")
 		local rules = UI.Text(page, "body", C.sec)
-		rules:SetPoint("TOPLEFT", 16, -32 - ROW_H * 2)
+		rules:SetPoint("TOPLEFT", 16, -32 - ROW_H * 3)
 		rules:SetWidth(W - 32)
 		rules:SetJustifyV("TOP")
 		rules:SetSpacing(3)
-		rules:SetText("1. Among the players in the raid, the lowest wishlist number wins the item.\n"
-			.. "2. On the same number, the player who has received less loot wins.\n"
-			.. "3. If that is the same too, they roll for it.\n"
-			.. "4. An item you receive leaves your wishlist, and the rest move up.\n"
+		rules:SetText("1. Nobody sees another member's wishlist until the lists are locked.\n"
+			.. "2. Among the players in the raid, the lowest wishlist number wins the item.\n"
+			.. "3. On the same number, the player who has received less loot wins.\n"
+			.. "4. If that is the same too, they roll for it.\n"
+			.. "5. An item you receive leaves your wishlist, and the rest move up.\n"
 			.. "Officers hand out loot under Raids, Raid drops, and can undo an award under Raids, Loot history.")
 	end
 
@@ -759,6 +792,7 @@ do
 		key = "rules", group = "Officers", title = "Loot rules",
 		build = Build, refresh = Refresh,
 	}
+	ns.lockRows = rows
 end
 
 -- Settings -----------------------------------------------------------------------
