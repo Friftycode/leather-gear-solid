@@ -1069,10 +1069,24 @@ check("an officer marks a raid lead in the guild addon, a member cannot, and the
 	SO.RaidPlayer(2, "Player Number2") SO.RaidLead(4) Run(30)
 	return on and gone and M.ns.G().raid.rows[4].ld == nil
 end)())
+check("the Recruiter is told the teams are its own right after an import", (function()
+	O.ns.Store.ImportRecruiter() Run(5)
+	local data = O.env.LeatherGearSolidTeamsForRecruiter()
+	return data ~= nil and data.changed == false and #data.list >= 1 and #data.list[1].roster == 20
+end)())
 check("a change made in the guild addon stays while the Recruiter's roster does not change", (function()
 	if not O.ns.Store.RaidRole(2, "DPS") then return false end
 	Run(30)
 	return O.ns.G().raid.rows[2].r == "DPS" and M.ns.G().raid.rows[2].r == "DPS"
+end)())
+check("a change made in the guild addon is offered to the Recruiter, as rows it knows", (function()
+	local data = O.env.LeatherGearSolidTeamsForRecruiter()
+	local row = data and data.list[1].roster[2]
+	return data.changed == true and row.role == "DPS" and type(row.classes) == "table" and type(row.specs) == "table"
+end)())
+check("and so is one that came from another officer", (function()
+	local data = M.env.LeatherGearSolidTeamsForRecruiter()
+	return data ~= nil and data.changed == true
 end)())
 check("a member's Recruiter roster changes nothing", (function()
 	M.env.ForeverRecruiterDB = { raidName = "Mine", roster = { { role = "Tank", classes = { "Mage" }, player = "Mira Dale" } } }

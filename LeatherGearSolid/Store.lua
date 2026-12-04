@@ -1132,8 +1132,36 @@ end
 function Store.ImportRecruiter()
 	local list, main = RecruiterTeams()
 	if not list or not Store.SetTeams(list, main) then return false end
-	ns.G().recruiter = RecruiterMark()
+	local g = ns.G()
+	g.recruiter = RecruiterMark()
+	-- The teams as they stand now are the Recruiter's own
+	g.teams.fromRecruiter = g.teams.t
 	return true
+end
+
+-- The other way: the Recruiter reads the guild's teams when an officer or the guild master changed them here
+-- or in the guild after its last import. Whatever it then takes in comes back here by the import above.
+_G.LeatherGearSolidTeamsForRecruiter = function()
+	local g = ns.G()
+	if not g or not g.teams or (g.teams.t or 0) == 0 then return nil end
+	local teams, list = g.teams, {}
+	-- Teams kept from before this was known are taken to be the Recruiter's as they stand
+	if teams.fromRecruiter == nil then teams.fromRecruiter = teams.t end
+	for i, team in ipairs(teams.list) do
+		local rows = {}
+		for j, row in ipairs(team.rows) do
+			local specs = {}
+			for class, spec in pairs(row.s or {}) do specs[class] = spec end
+			local spec = Store.RowSpec(row)
+			local class = row.pc or row.c[1]
+			if spec and class and not specs[class] then specs[class] = spec end
+			local classes = {}
+			for k, c in ipairs(row.c) do classes[k] = c end
+			rows[j] = { role = row.r, classes = classes, specs = specs, player = row.p, playerClass = row.pc, playerLevel = row.pl, lead = row.ld == true or nil }
+		end
+		list[i] = { id = team.id, name = team.name, raid = team.raid, roster = rows }
+	end
+	return { t = teams.t, by = teams.by, changed = teams.t ~= teams.fromRecruiter, main = teams.main, list = list }
 end
 
 -- An officer who keeps the teams in the Recruiter changes them there, and the guild's teams follow by themselves.
@@ -1532,7 +1560,8 @@ local function OnTeams(g, m, sender)
 	end
 	list = CleanTeams(list)
 	if #list == 0 then return end
-	g.teams = { t = m.t, by = m.by:sub(1, 48), main = m.main, list = list }
+	-- From the guild, so not the Recruiter's own: false, never the stamp of an import
+	g.teams = { t = m.t, by = m.by:sub(1, 48), main = m.main, list = list, fromRecruiter = false }
 	if not TeamOf(g.teams, g.teams.main) then g.teams.main = list[1].id end
 	if not TeamOf(g.teams, Store.view) then Store.view = nil end
 	Reconcile(g)
