@@ -9,6 +9,7 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 ## Loot by wishlist
 
 - **Rank what you want** - Number 1 is the item you want most. Higher numbers matter less. Drag the items into order.
+- **Every raid** - Pick from the known loot of Barrow Deeps, Hyjal Summit and Onyxia's Lair, or the Tier 1 sets. Loot from the new raids is added as it drops, and the guild shares it.
 - **Clear rules** - Among the players in the raid the lowest number wins. On the same number the player with less loot so far wins, then a roll.
 - **Raid drops** - Drops are listed as they fall, with who is first in line. Officers hand out loot with one click and can undo it.
 - **Hidden until locked** - Nobody sees another member's wishlist until the lists are locked, officers neither. Each list travels as a fingerprint until then.

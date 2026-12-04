@@ -337,11 +337,13 @@ function ns.G()
 		g.settings.rt = g.settings.manual and g.settings.t or 0
 		g.settings.rby = g.settings.manual and g.settings.by or nil
 	end
-	if not g.seeded then
+	-- New known loot is added to what the guild already knows, never over it
+	local seeded = g.seeded == true and 1 or tonumber(g.seeded) or 0
+	if seeded < ns.SEED_VERSION then
 		for _, item in ipairs(ns.SEED) do
 			g.catalog[item[1]] = g.catalog[item[1]] or { t = 1, s = item[3] }
 		end
-		g.seeded = true
+		g.seeded = ns.SEED_VERSION
 	end
 	return g
 end

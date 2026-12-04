@@ -90,6 +90,36 @@ for _, c in ipairs({ B, D }) do
 	c.ns.UI.Open("wish")
 	for _, p in ipairs(c.ns.Pages) do c.ns.UI.Open(p.key) Run(1) end
 end
+-- known loot by raid
+check("known loot: Onyxia's quest rewards and both heads are there", B.ns.G().catalog[18403] ~= nil and B.ns.G().catalog[18404] ~= nil and B.ns.G().catalog[18406] ~= nil and B.ns.G().catalog[18422] ~= nil)
+check("known loot: every source sorts into one of the raids", B.ns.RaidOf("The Barrow Deeps") == "Barrow Deeps" and B.ns.RaidOf("Hyjal Summit") == "Hyjal Summit"
+	and B.ns.RaidOf("Onyxia's Lair") == "Onyxia's Lair" and B.ns.RaidOf("Tier set, first raids") == "Tier 1 sets" and B.ns.RaidOf("Tier 1 set") == "Tier 1 sets" and B.ns.RaidOf("Added by hand") == "Added by hand")
+Event(B, "CHAT_MSG_LOOT", "Someone receives loot: |cffa335ee|Hitem:300777::::::::60:::::|h[Barrow Blade]|h|r.")
+check("known loot: a drop in Barrow Deeps is known as Barrow Deeps loot", B.ns.RaidOf(B.ns.G().catalog[300777].s) == "Barrow Deeps")
+do
+	B.ns.UI.Open("wish") Run(1)
+	local page
+	for _, p in ipairs(B.ns.Pages) do if p.key == "wish" then page = p end end
+	B.ns.db.ui.wishRaid = "Barrow Deeps"
+	B.ns.UI.Refresh() Run(1)
+	local known = B.ns.knownLoot
+	local onlyBarrow = known ~= nil
+	for _, d in ipairs(known and known.list or {}) do onlyBarrow = onlyBarrow and B.ns.RaidOf(d.itemSub) == "Barrow Deeps" end
+	check("known loot: the list shows one raid's loot when it is picked", onlyBarrow and #known.list >= 1)
+	B.ns.db.ui.wishRaid = "Onyxia's Lair"
+	B.ns.UI.Refresh() Run(1)
+	local ony = 0
+	for _, d in ipairs(known.list) do if B.ns.RaidOf(d.itemSub) == "Onyxia's Lair" then ony = ony + 1 end end
+	check("known loot: and Onyxia's when that is picked", ony == #known.list and ony >= 20)
+	B.ns.db.ui.wishRaid = nil
+	B.ns.UI.Refresh() Run(1)
+end
+do
+	local g = B.ns.G()
+	g.catalog[18403], g.seeded = nil, true
+	B.ns.G()
+	check("known loot: a guild seeded before gets the new known loot, and keeps its own", g.catalog[18403] ~= nil and g.seeded == B.ns.SEED_VERSION and g.catalog[300777] ~= nil)
+end
 B.env.SlashCmdList.LEATHERGEARSOLID()
 check("decode rejects junk", B.ns.Comm.Decode("{s3:ab") == nil and B.ns.Comm.Decode("zzz") == nil)
 check("no lua errors", not ERRORS)

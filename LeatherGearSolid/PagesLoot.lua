@@ -29,8 +29,29 @@ end
 
 -- A wishlist with its tools: my own under Raids, and any member's for the officers ---------------
 
+-- The raids loot is known from, as the item list is filtered by them
+ns.WISH_RAIDS = { "All raids", "Barrow Deeps", "Hyjal Summit", "Onyxia's Lair", "Tier 1 sets", "Added by hand" }
+
+-- Which of those a known item's source is: the name of the raid it fell in, or its label
+function ns.RaidOf(source)
+	local s = (source or ""):lower()
+	if s:find("barrow", 1, true) then return "Barrow Deeps" end
+	if s:find("hyjal", 1, true) then return "Hyjal Summit" end
+	if s:find("onyxia", 1, true) then return "Onyxia's Lair" end
+	if s:find("tier", 1, true) then return "Tier 1 sets" end
+	return "Added by hand"
+end
+
+function ns.wishRaid()
+	local picked = ns.db and ns.db.ui and ns.db.ui.wishRaid
+	for _, choice in ipairs(ns.WISH_RAIDS) do
+		if choice == picked and choice ~= "All raids" then return choice end
+	end
+	return nil
+end
+
 local function WishPage(officers)
-	local list, known, edit, foot, addButton, pick, popup, names, search
+	local list, known, edit, foot, addButton, pick, popup, names, search, raidPick, raidCycle
 
 	-- Whose list the page holds: mine, or on the officers' page the member picked there
 	local function Who()
@@ -75,17 +96,24 @@ local function WishPage(officers)
 
 		local g, find = ns.G(), edit:GetText():lower()
 		if ns.ItemID(find) then find = "" end
-		local items = {}
+		local items, raid = {}, ns.RaidOf and ns.wishRaid and ns.wishRaid() or nil
 		if g then
 			for id, entry in pairs(g.catalog) do
 				local name = ns.Item(id)
-				if not onList[id] and (find == "" or name:lower():find(find, 1, true)) then
+				if not onList[id] and (find == "" or name:lower():find(find, 1, true)) and (not raid or ns.RaidOf(entry.s) == raid) then
 					items[#items + 1] = { id = id, tip = id, icon = Icon(id), item = ns.ItemText(id), itemSub = entry.s, name = name }
 				end
 			end
 		end
 		table.sort(items, function(a, b) return a.name < b.name end)
+		known.empty:SetText(find ~= "" and "No match." or "Nothing has dropped here yet.")
 		known:SetData(items)
+		if raidPick then
+			pcall(raidPick.GenerateMenu, raidPick)
+			raidPick:Relabel()
+		elseif raidCycle then
+			raidCycle.text:SetText(raid or "All raids")
+		end
 
 		if officers then
 			pick.text:SetText(who or "Pick a member")
@@ -172,7 +200,29 @@ local function WishPage(officers)
 				local id = ReadItem(edit)
 				if id then Add(id) else ns.Print("Shift-click an item into the box, or type its item number.") end
 			end)
-			known = UI.Table(side, SIDE_W, H - 78, {
+			-- Which raid's loot: the three that are open, the tier sets, or what was added by hand
+			raidPick = UI.Dropdown(side, SIDE_W - 24, function(root)
+				for _, choice in ipairs(ns.WISH_RAIDS) do
+					root:CreateRadio(choice, function() return (ns.wishRaid() or "All raids") == choice end, function()
+						ns.db.ui.wishRaid = choice ~= "All raids" and choice or nil
+						UI.Refresh()
+					end)
+				end
+			end, function() return ns.wishRaid() or "All raids" end)
+			if raidPick then
+				raidPick:SetPoint("TOPLEFT", 12, -78)
+			else
+				raidCycle = UI.Button(side, "All raids", SIDE_W - 24, 22, "chip")
+				raidCycle:SetPoint("TOPLEFT", 12, -78)
+				raidCycle:SetScript("OnClick", function()
+					local now, at = ns.wishRaid() or "All raids", 1
+					for i, choice in ipairs(ns.WISH_RAIDS) do if choice == now then at = i end end
+					local nextOne = ns.WISH_RAIDS[at % #ns.WISH_RAIDS + 1]
+					ns.db.ui.wishRaid = nextOne ~= "All raids" and nextOne or nil
+					UI.Refresh()
+				end)
+			end
+			known = UI.Table(side, SIDE_W, H - 106, {
 				{ key = "icon", title = "", w = 24, icon = true },
 				{ key = "item", title = "Known raid loot", sub = true },
 				{ key = "add", title = "", w = 44 },
@@ -185,7 +235,8 @@ local function WishPage(officers)
 				end,
 				fill = function(row) row.add:SetOn(list.open) end,
 			})
-			known:SetPoint("TOPLEFT", 0, -78)
+			known:SetPoint("TOPLEFT", 0, -106)
+			if not officers then ns.knownLoot = known end
 
 			if not officers then return end
 			-- Whose list: a button that opens the guild's members to pick from
