@@ -813,7 +813,7 @@ local function TeamsMessage(g)
 	Heard("T", "teams", teams.t)
 	local list = {}
 	for i, team in ipairs(teams.list) do list[i] = { id = team.id, n = team.name, r = team.raid, rows = team.rows } end
-	return { k = "T", t = teams.t, by = teams.by, main = teams.main, list = list }
+	return { k = "T", t = teams.t, by = teams.by, main = teams.main, list = list, ui = teams.ui }
 end
 
 local function SendRaid(g)
@@ -824,6 +824,8 @@ end
 -- Several clicks in a row leave as one message. The teams and the main team's own record carry one stamp.
 local function Commit(g)
 	local teams = g.teams
+	-- Changed on a page of this addon; an import from a Recruiter says otherwise right after
+	teams.ui = true
 	teams.by = ns.Me()
 	teams.t = math.max(teams.t, g.raid and g.raid.t or 0)
 	Touch(teams)
@@ -1135,12 +1137,12 @@ function Store.ImportRecruiter()
 	local g = ns.G()
 	g.recruiter = RecruiterMark()
 	-- The teams as they stand now are the Recruiter's own
-	g.teams.fromRecruiter = g.teams.t
+	g.teams.fromRecruiter, g.teams.ui = g.teams.t, nil
 	return true
 end
 
--- The other way: the Recruiter reads the guild's teams when an officer or the guild master changed them here
--- or in the guild after its last import. Whatever it then takes in comes back here by the import above.
+-- The other way: the Recruiter reads the guild's teams when an officer or the guild master changed them on a
+-- page of this addon, here or in the guild, after its last import. Whatever it then takes in comes back here by the import above.
 _G.LeatherGearSolidTeamsForRecruiter = function()
 	local g = ns.G()
 	if not g or not g.teams or (g.teams.t or 0) == 0 then return nil end
@@ -1161,7 +1163,9 @@ _G.LeatherGearSolidTeamsForRecruiter = function()
 		end
 		list[i] = { id = team.id, name = team.name, raid = team.raid, roster = rows }
 	end
-	return { t = teams.t, by = teams.by, changed = teams.t ~= teams.fromRecruiter, main = teams.main, list = list }
+	-- Only a change made on a page of this addon is offered: teams an officer's own Recruiter sent, or that
+	-- came from an addon too old to say, are not
+	return { t = teams.t, by = teams.by, changed = teams.ui == true and teams.t ~= teams.fromRecruiter, main = teams.main, list = list }
 end
 
 -- An officer who keeps the teams in the Recruiter changes them there, and the guild's teams follow by themselves.
@@ -1561,7 +1565,7 @@ local function OnTeams(g, m, sender)
 	list = CleanTeams(list)
 	if #list == 0 then return end
 	-- From the guild, so not the Recruiter's own: false, never the stamp of an import
-	g.teams = { t = m.t, by = m.by:sub(1, 48), main = m.main, list = list, fromRecruiter = false }
+	g.teams = { t = m.t, by = m.by:sub(1, 48), main = m.main, list = list, fromRecruiter = false, ui = m.ui == true or nil }
 	if not TeamOf(g.teams, g.teams.main) then g.teams.main = list[1].id end
 	if not TeamOf(g.teams, Store.view) then Store.view = nil end
 	Reconcile(g)

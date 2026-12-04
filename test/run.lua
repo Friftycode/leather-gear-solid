@@ -1088,6 +1088,18 @@ check("and so is one that came from another officer", (function()
 	local data = M.env.LeatherGearSolidTeamsForRecruiter()
 	return data ~= nil and data.changed == true
 end)())
+check("teams another officer's own Recruiter sent are not offered to mine", (function()
+	O.ns.Store.ImportRecruiter() Run(40)
+	local data = M.env.LeatherGearSolidTeamsForRecruiter()
+	return data ~= nil and data.changed == false
+end)())
+check("nor are teams from an addon too old to say where they came from", (function()
+	local list = {}
+	for i, team in ipairs(O.ns.G().teams.list) do list[i] = { id = team.id, n = team.name, r = team.raid, rows = team.rows } end
+	O.ns.Comm.Send({ k = "T", t = M.env.GetServerTime() + 1, by = "Olaf Reed", main = 1, list = list }) Run(20)
+	local data = M.env.LeatherGearSolidTeamsForRecruiter()
+	return data ~= nil and data.changed == false
+end)())
 check("a member's Recruiter roster changes nothing", (function()
 	M.env.ForeverRecruiterDB = { raidName = "Mine", roster = { { role = "Tank", classes = { "Mage" }, player = "Mira Dale" } } }
 	Run(30)
