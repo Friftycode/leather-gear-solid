@@ -950,6 +950,20 @@ do
 		local list = SM.Teams()
 		return SM.Team(2).rows[5].p == "Old Version" and #list == 4 and SM.Team(3).rows[1].p == "Forty Lead" and g.raid.rows == SM.Team(2).rows
 	end)())
+	check("teams: a forty is two twenties and four tens, a ten has no parts", (function()
+		local keys = {}
+		for i, p in ipairs(SM.Parts(SM.Team(3))) do keys[i] = p.key .. "=" .. p.first .. "-" .. p.last end
+		return table.concat(keys, ",") == "h1=1-20,h2=21-40,g1=1-10,g2=11-20,g3=21-30,g4=31-40" and #SM.Parts(SM.Team(1)) == 0 and #SM.Parts(SM.Team(2)) == 2
+	end)())
+	SM.View(3, "g4")
+	check("teams: a group of ten shows its own ten places of the team", (function()
+		local rows, name = SM.ViewRows(SM.Team())
+		return #rows == 10 and rows[1] == SM.Team(3).rows[31] and name == "40 man  >  10 man (4)"
+	end)())
+	SM.View(3, "h1")
+	check("teams: a half shows twenty places", #SM.ViewRows(SM.Team()) == 20 and SM.ViewRows(SM.Team())[20] == SM.Team(3).rows[20])
+	SM.View(nil)
+	check("teams: the whole team again when nothing is picked", #SM.ViewRows(SM.Team()) == #SM.Team().rows)
 	qa[#qa + 1] = { "Nora Finch", 3, "Hunter" }
 	for _, c in ipairs({ G, O, M }) do Event(c, "GUILD_ROSTER_UPDATE") end
 	local N = NewClient("Nora", "Finch", "Quality Guild", 3, qa)

@@ -19,7 +19,7 @@ end
 -- in it. Nothing is typed to place a player: you click the place, then the member.
 
 do
-	local slots, members, card, nameEdit, teamEdit, count, search, importButton, mainChip, removeTeam
+	local slots, members, card, nameEdit, teamEdit, count, search, importButton, mainChip, removeTeam, pick
 	local roleButtons, classChips, teamChips, addChips = {}, {}, {}, {}
 	local picked, loaded, armed, armedTeam
 	-- The teams sit on a strip of their own above the places
@@ -40,9 +40,13 @@ do
 		local teams, main, stamp = Store.Teams()
 		local raid = g and Store.Team()
 		local placed = {}
+		if pick then
+			pcall(pick.GenerateMenu, pick)
+			pick:Relabel()
+		end
 		for i, chip in ipairs(teamChips) do
 			local team = teams[i]
-			chip:SetShown(team ~= nil)
+			chip:SetShown(not pick and team ~= nil)
 			if team then
 				chip.id = team.id
 				chip.text:SetText(team.name)
@@ -59,7 +63,7 @@ do
 				placed[row.p] = i
 			end
 			rows[#rows + 1] = {
-				n = i, role = row.r, name = row.p, player = row.p or "Open",
+				n = i, group = #raid.rows > 10 and math.ceil(i / 10) or nil, role = row.r, name = row.p, player = row.p or "Open",
 				spec = Store.RowSpec(row) or (not row.p and #row.c > 0 and ns.WantedText(row)) or "",
 			}
 		end
@@ -115,7 +119,24 @@ do
 	end
 
 	local function Build(page)
-		-- Top: one chip a team, then the picked team's name, whether it is the main one, and new teams by size
+		-- Top: the team in the game's dropdown (one chip a team where the client has none), then the picked
+		-- team's name, whether it is the main one, and new teams by size. A team is set up whole here; its halves
+		-- and groups of ten are places 1-20 and 21-40, 1-10, 11-20 and so on.
+		pick = UI.Dropdown(page, 160, function(root)
+			for _, team in ipairs((Store.Teams())) do
+				root:CreateRadio(team.name, function()
+					local raid = Store.Team()
+					return raid ~= nil and raid.id == team.id
+				end, function()
+					picked, loaded = nil, nil
+					Store.View(team.id)
+				end)
+			end
+		end, function()
+			local raid = Store.Team()
+			return raid and raid.name or ""
+		end)
+		if pick then pick:SetPoint("TOPLEFT", PAD, -4) end
 		for i = 1, Store.MAX_TEAMS do
 			local chip = UI.Button(page, "", 66, 22, "chip")
 			chip:SetPoint("TOPLEFT", PAD + (i - 1) * 70, -4)
@@ -194,6 +215,7 @@ do
 		count:SetPoint("TOPRIGHT", page, "TOPLEFT", SLOT_W - PAD, -14 - TOP)
 		slots = UI.Table(page, SLOT_W, H - 38 - 34 - TOP, {
 			{ key = "n", title = "#", w = 16, align = "RIGHT", color = C.muted },
+			{ key = "group", title = "Grp", w = 26, align = "CENTER", color = C.accent },
 			{ key = "role", title = "Role", w = 46 },
 			{ key = "player", title = "Player" },
 			{ key = "spec", title = "Spec", w = 84, font = "small", color = C.sec },

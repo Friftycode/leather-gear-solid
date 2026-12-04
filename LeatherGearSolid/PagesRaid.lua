@@ -22,7 +22,7 @@ end
 -- Everything else about a player is one click away on the Members page. Officers change the team on their own page.
 
 do
-	local list, summary, foot, edit
+	local list, summary, foot, edit, pick
 	local chips = {}
 	-- Twenty places, a full Hyjal Summit team, show without scrolling
 	local ROW_H = 19
@@ -31,18 +31,24 @@ do
 		local g, me, rows = ns.G(), ns.Me(), {}
 		local teams, _, stamp = Store.Teams()
 		local raid = g and Store.Team()
+		local places = Store.ViewRows(raid)
 		for i, chip in ipairs(chips) do
 			local team = teams[i]
-			chip:SetShown(team ~= nil and #teams > 1)
+			chip:SetShown(not pick and team ~= nil and #teams > 1)
 			if team then
 				chip.id = team.id
 				chip.text:SetText(team.name)
 				UI.Lit(chip, raid ~= nil and team.id == raid.id)
 			end
 		end
+		if pick then
+			pick:SetShown(#teams > 1 or #Store.Parts(raid) > 0)
+			pcall(pick.GenerateMenu, pick)
+			pick:Relabel()
+		end
 		local count = { Tank = { 0, 0 }, Healer = { 0, 0 }, DPS = { 0, 0 } }
 		local signed, on = 0, 0
-		for _, row in ipairs(raid and raid.rows or {}) do
+		for _, row in ipairs(places) do
 			local m, w = row.p and ns.roster[row.p], row.p and g.wish[row.p]
 			local online
 			count[row.r][2] = count[row.r][2] + 1
@@ -60,14 +66,42 @@ do
 		end
 		list:SetData(rows)
 		summary:SetText(raid and ("%s:  |cff9ed4ffTanks %d/%d|r   |cff70db8cHealers %d/%d|r   |cfff2b35eDPS %d/%d|r   |cffccc3b0%d of %d places filled, %d online|r"):format(
-			raid.raid, count.Tank[1], count.Tank[2], count.Healer[1], count.Healer[2], count.DPS[1], count.DPS[2], signed, #raid.rows, on) or "")
+			raid.raid, count.Tank[1], count.Tank[2], count.Healer[1], count.Healer[2], count.DPS[1], count.DPS[2], signed, #places, on) or "")
 		local by = stamp and ((g.raid and g.raid.t > stamp.t) and g.raid or stamp)
 		foot:SetText(raid and by and by.t > 0 and ("Changed %s by %s."):format(UI.Ago(by.t), by.by) or "")
 		edit:SetShown(ns.IsOfficer(me))
 	end
 
 	local function Build(page)
-		-- One chip a team on the top line; with a single team the line holds the summary alone
+		-- The game's dropdown on the top line: every team, and in a team bigger than ten its halves and
+		-- groups of ten. Where the client has no such dropdown, one chip a team.
+		pick = UI.Dropdown(page, 230, function(root)
+			local teams = Store.Teams()
+			local function Is(id, part)
+				return function()
+					local raid = Store.Team()
+					return raid ~= nil and raid.id == id and Store.part == part
+				end
+			end
+			local function Set(id, part) return function() Store.View(id, part) end end
+			for _, team in ipairs(teams) do
+				local parts = Store.Parts(team)
+				if #parts == 0 then
+					root:CreateRadio(team.name, Is(team.id, nil), Set(team.id, nil))
+				else
+					local sub = root:CreateButton(team.name)
+					sub:CreateRadio("Whole team", Is(team.id, nil), Set(team.id, nil))
+					for _, part in ipairs(parts) do
+						if part.key == "g1" then sub:CreateDivider() end
+						sub:CreateRadio(part.name, Is(team.id, part.key), Set(team.id, part.key))
+					end
+				end
+			end
+		end, function()
+			local _, name = Store.ViewRows(Store.Team())
+			return name
+		end)
+		if pick then pick:SetPoint("TOPLEFT", PAD, -4) end
 		for i = 1, Store.MAX_TEAMS do
 			local chip = UI.Button(page, "", 70, 22, "chip")
 			chip:SetPoint("TOPLEFT", PAD + (i - 1) * 74, -5)

@@ -447,9 +447,43 @@ function Store.Team(id)
 	return TeamOf(g.teams, id or Store.view) or MainTeam(g.teams)
 end
 
-function Store.View(id)
-	Store.view = id
+-- A forty is two twenties and four tens, a twenty two tens: places 1-10 are group 1, 11-20 group 2 and so on.
+-- Store.part says which of them the Raid team page looks at; nil is the whole team.
+function Store.Parts(team)
+	local n, out = team and #team.rows or 0, {}
+	if n > 20 then
+		for h = 1, math.ceil(n / 20) do
+			out[#out + 1] = { key = "h" .. h, first = (h - 1) * 20 + 1, last = math.min(n, h * 20), name = ("20 man (%d)"):format(h) }
+		end
+	end
+	if n > 10 then
+		for g = 1, math.ceil(n / 10) do
+			out[#out + 1] = { key = "g" .. g, first = (g - 1) * 10 + 1, last = math.min(n, g * 10), name = ("10 man (%d)"):format(g) }
+		end
+	end
+	return out
+end
+
+function Store.Part(team, key)
+	if not key then return nil end
+	for _, part in ipairs(Store.Parts(team)) do
+		if part.key == key then return part end
+	end
+end
+
+function Store.View(id, part)
+	Store.view, Store.part = id, part
 	ns.Fire("RAID")
+end
+
+-- The places of the team being looked at, or of the half or group of ten picked in it, and that view's name
+function Store.ViewRows(team)
+	local part = Store.Part(team, Store.part)
+	if not team then return {}, "" end
+	if not part then return team.rows, team.name end
+	local rows = {}
+	for i = part.first, part.last do rows[#rows + 1] = team.rows[i] end
+	return rows, team.name .. "  >  " .. part.name
 end
 
 -- Everyone with a place in a team and their role: the main team's first, then any other's
@@ -521,7 +555,7 @@ function Store.SetTeams(list, main)
 	if #list == 0 then return false end
 	teams.list = list
 	teams.main = TeamOf(teams, main) and main or list[1].id
-	if not TeamOf(teams, Store.view) then Store.view = nil end
+	if not TeamOf(teams, Store.view) then Store.view, Store.part = nil, nil end
 	Commit(g)
 	return true
 end
@@ -546,7 +580,7 @@ function Store.TeamAdd(size)
 	local rows = {}
 	for i = 1, size <= 10 and 10 or size <= 20 and 20 or 40 do rows[i] = { r = "DPS", c = {}, s = {} } end
 	teams.list[#teams.list + 1] = { id = id + 1, name = name, raid = "Raid", rows = rows }
-	Store.view = id + 1
+	Store.view, Store.part = id + 1, nil
 	Commit(g)
 	return id + 1
 end
@@ -560,7 +594,7 @@ function Store.TeamRemove(id)
 	if not team or #teams.list <= 1 then return false end
 	table.remove(teams.list, at)
 	if teams.main == id then teams.main = teams.list[1].id end
-	if Store.view == id then Store.view = nil end
+	if Store.view == id then Store.view, Store.part = nil, nil end
 	Commit(g)
 	return true
 end

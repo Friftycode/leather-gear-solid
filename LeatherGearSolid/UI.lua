@@ -256,6 +256,27 @@ function UI.Filter(parent, choices, state, onChange, defaults)
 	return b
 end
 
+-- The game's own dropdown, as in the game's options: the picked choice on the button, the menu under it.
+-- setup(root) fills the menu each time it opens; label() says what the button reads.
+-- nil on a client without it, where chips do the job.
+function UI.Dropdown(parent, width, setup, label)
+	local ok, b = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+	if not ok or not b then return nil end
+	local filled = type(b.SetupMenu) == "function" and pcall(b.SetupMenu, b, function(_, root) setup(root) end)
+	if not filled then
+		b:Hide()
+		return nil
+	end
+	b:SetWidth(width)
+	if type(b.SetSelectionTranslator) == "function" then pcall(b.SetSelectionTranslator, b, function() return label() end) end
+	function b:Relabel()
+		local text = label()
+		if type(self.OverrideText) == "function" and pcall(self.OverrideText, self, text) then return end
+		if type(self.SetText) == "function" then pcall(self.SetText, self, text) end
+	end
+	return b
+end
+
 -- A list with a fixed pool of rows; the mouse wheel moves an offset through the data. A row whose data has
 -- tip, an item number, shows that item's tooltip under the mouse.
 -- cols: { key, title, w (or flex), align, font, color, icon, sub, class }. opts: build, fill, onClick, selected, empty, noHeader
