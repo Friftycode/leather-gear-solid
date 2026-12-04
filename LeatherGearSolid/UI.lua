@@ -374,7 +374,19 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		-- A line about an item shows the game's own tooltip for it, as an item does anywhere else
 		row:SetScript("OnEnter", function(self)
 			local id, spell = self.data and self.data.tip, self.data and self.data.spellTip
-			if not (id or spell) or dragging then return end
+			if dragging then return end
+			-- A player's line shows the officers' note to officers; Store.Note gives nothing to anyone else
+			local who = self.data and not self.data.heading and type(self.data.name) == "string" and self.data.name
+			local note = not (id or spell) and who and ns.Store.Note(who)
+			if note then
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:SetText(who, ns.ClassColor(who))
+				GameTooltip:AddLine("Officers' note", C.muted[1], C.muted[2], C.muted[3])
+				GameTooltip:AddLine(note, 1, 1, 1, true)
+				GameTooltip:Show()
+				return
+			end
+			if not (id or spell) then return end
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			-- An enchant makes no item: its own spell is shown
 			if id then GameTooltip:SetHyperlink("item:" .. id) else pcall(GameTooltip.SetHyperlink, GameTooltip, "spell:" .. spell) end

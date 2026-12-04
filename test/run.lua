@@ -1497,6 +1497,23 @@ do
 	check("officers' note: an officer who missed one gets it on hello", SA.Note("Cira Vale") == "Has Onyxia key")
 	check("officers' note: the Recruiter reads it", A.env.LeatherGearSolidNotes.CanSee() and A.env.LeatherGearSolidNotes.Get("Cira Vale") == "Has Onyxia key")
 	check("officers' note: nothing for the Recruiter of a member", not B.env.LeatherGearSolidNotes.CanSee() and B.env.LeatherGearSolidNotes.Get("Cira Vale") == nil)
+	-- Hovering a player's line on a list shows the note to an officer, and nothing to a member
+	local function Hover(C, key)
+		C.ns.UI.Open(key) Run(1)
+		local said = {}
+		C.env.GameTooltip.AddLine = function(_, t) said[#said + 1] = t end
+		C.env.GameTooltip.SetText = function(_, t) said[#said + 1] = t end
+		for _, f in ipairs(C.frames) do
+			local data = rawget(f, "data")
+			if data and data.name == "Cira Vale" and not data.tip and Visible(f) and f.handlers.OnEnter then
+				f.handlers.OnEnter(f)
+				return table.concat(said, "|")
+			end
+		end
+	end
+	local officerSees, memberSees = Hover(A, "members"), Hover(B, "members")
+	check("officers' note: an officer sees it on hovering the player's line", officerSees ~= nil and officerSees:find("Has Onyxia key", 1, true) ~= nil, tostring(officerSees))
+	check("officers' note: a member hovering sees no note", memberSees == nil or memberSees == "")
 end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
