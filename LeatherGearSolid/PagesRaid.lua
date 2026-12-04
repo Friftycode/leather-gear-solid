@@ -23,7 +23,7 @@ end
 
 do
 	local list, summary, foot, edit, pick
-	local chips = {}
+	local chips, partChips = {}, {}
 	-- Twenty places, a full Hyjal Summit team, show without scrolling
 	local ROW_H = 19
 
@@ -42,9 +42,23 @@ do
 			end
 		end
 		if pick then
-			pick:SetShown(#teams > 1 or #Store.Parts(raid) > 0)
+			pick:SetShown(#teams > 1)
 			pcall(pick.GenerateMenu, pick)
 			pick:Relabel()
+		end
+		-- Beside the team: the whole of it, then its halves and groups of ten, each one click away
+		local parts = Store.Parts(raid)
+		local x = PAD + ((pick and #teams > 1) and 170 or (not pick and #teams > 1) and #teams * 74 + 8 or 0)
+		for i, chip in ipairs(partChips) do
+			local part = i > 1 and parts[i - 1] or nil
+			chip:SetShown(#parts > 0 and (i == 1 or part ~= nil))
+			if chip:IsShown() then
+				chip.key = part and part.key or false
+				chip.text:SetText(part and (part.name:gsub("[()]", "")) or ("%d man"):format(#raid.rows))
+				chip:ClearAllPoints()
+				chip:SetPoint("TOPLEFT", x + (i - 1) * 70, -5)
+				UI.Lit(chip, (Store.part or false) == chip.key)
+			end
 		end
 		local count = { Tank = { 0, 0 }, Healer = { 0, 0 }, DPS = { 0, 0 } }
 		local signed, on = 0, 0
@@ -73,33 +87,18 @@ do
 	end
 
 	local function Build(page)
-		-- The game's dropdown on the top line: every team, and in a team bigger than ten its halves and
-		-- groups of ten. Where the client has no such dropdown, one chip a team.
-		pick = UI.Dropdown(page, 230, function(root)
-			local teams = Store.Teams()
-			local function Is(id, part)
-				return function()
+		-- The game's dropdown on the top line picks the team and nothing else; where the client has no such
+		-- dropdown, one chip a team. What of the team is looked at is picked on the page itself.
+		pick = UI.Dropdown(page, 160, function(root)
+			for _, team in ipairs((Store.Teams())) do
+				root:CreateRadio(team.name, function()
 					local raid = Store.Team()
-					return raid ~= nil and raid.id == id and Store.part == part
-				end
-			end
-			local function Set(id, part) return function() Store.View(id, part) end end
-			for _, team in ipairs(teams) do
-				local parts = Store.Parts(team)
-				if #parts == 0 then
-					root:CreateRadio(team.name, Is(team.id, nil), Set(team.id, nil))
-				else
-					local sub = root:CreateButton(team.name)
-					sub:CreateRadio("Whole team", Is(team.id, nil), Set(team.id, nil))
-					for _, part in ipairs(parts) do
-						if part.key == "g1" then sub:CreateDivider() end
-						sub:CreateRadio(part.name, Is(team.id, part.key), Set(team.id, part.key))
-					end
-				end
+					return raid ~= nil and raid.id == team.id
+				end, function() Store.View(team.id) end)
 			end
 		end, function()
-			local _, name = Store.ViewRows(Store.Team())
-			return name
+			local raid = Store.Team()
+			return raid and raid.name or ""
 		end)
 		if pick then pick:SetPoint("TOPLEFT", PAD, -4) end
 		for i = 1, Store.MAX_TEAMS do
@@ -108,6 +107,15 @@ do
 			chip:SetScript("OnClick", function(self) Store.View(self.id) end)
 			chips[i] = chip
 		end
+		for i = 1, 7 do
+			local chip = UI.Button(page, "", 66, 22, "chip")
+			chip:SetScript("OnClick", function(self)
+				local raid = Store.Team()
+				if raid then Store.View(raid.id, self.key or nil) end
+			end)
+			partChips[i] = chip
+		end
+		ns.raidPick, ns.raidPartChips = pick, partChips
 		local top = 30
 		list = UI.Table(page, W, H - top - 30, {
 			{ key = "dot", title = "", w = 14 },

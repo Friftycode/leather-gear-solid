@@ -964,6 +964,27 @@ do
 	check("teams: a half shows twenty places", #SM.ViewRows(SM.Team()) == 20 and SM.ViewRows(SM.Team())[20] == SM.Team(3).rows[20])
 	SM.View(nil)
 	check("teams: the whole team again when nothing is picked", #SM.ViewRows(SM.Team()) == #SM.Team().rows)
+	-- the dropdown picks a team; the whole of it and its groups of ten are chips on the page
+	M.ns.UI.Open("roster") Run(1)
+	local chips = M.ns.raidPartChips
+	local function Chips()
+		local out = {}
+		for _, chip in ipairs(chips) do
+			if chip:IsShown() then out[#out + 1] = chip.text:GetText() .. (chip.lit and "*" or "") end
+		end
+		return table.concat(out, ",")
+	end
+	SM.View(2) Run(1)
+	check("parts: a twenty shows itself whole and its two tens, the whole one lit", Chips() == "20 man*,10 man 1,10 man 2")
+	chips[3].handlers.OnClick(chips[3]) Run(1)
+	check("parts: a click on a ten looks at that ten of the same team", SM.Team().id == 2 and SM.part == "g2" and #SM.ViewRows(SM.Team()) == 10 and Chips() == "20 man,10 man 1,10 man 2*")
+	chips[1].handlers.OnClick(chips[1]) Run(1)
+	check("parts: and a click on the size at the whole team again", SM.part == nil and #SM.ViewRows(SM.Team()) == 20 and Chips() == "20 man*,10 man 1,10 man 2")
+	SM.View(3) Run(1)
+	check("parts: a forty has its halves and its tens", Chips() == "40 man*,20 man 1,20 man 2,10 man 1,10 man 2,10 man 3,10 man 4")
+	SM.View(1) Run(1)
+	check("parts: a ten has nothing to pick", Chips() == "")
+	SM.View(nil) Run(1)
 	qa[#qa + 1] = { "Nora Finch", 3, "Hunter" }
 	for _, c in ipairs({ G, O, M }) do Event(c, "GUILD_ROSTER_UPDATE") end
 	local N = NewClient("Nora", "Finch", "Quality Guild", 3, qa)
