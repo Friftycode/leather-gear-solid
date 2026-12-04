@@ -37,8 +37,6 @@ do
 
 	local function Refresh()
 		local g, rows, signed = ns.G(), {}, 0
-		-- A forty looked at on the Raid team page is two teams; a team is set up here one at a time
-		if Store.view == Store.FORTY then Store.view, Store.part = nil, nil end
 		local teams, main, stamp = Store.Teams()
 		local raid = g and Store.Team()
 		local placed = {}
@@ -55,8 +53,12 @@ do
 				UI.Lit(chip, raid ~= nil and team.id == raid.id)
 			end
 		end
+		-- A forty is two teams: what belongs to one team is set on that team
+		local forty = raid ~= nil and raid.id == Store.FORTY
 		for _, chip in ipairs(addChips) do chip:SetShown(#teams < Store.MAX_TEAMS) end
-		mainChip:SetShown(raid ~= nil)
+		removeTeam:SetShown(not forty)
+		teamEdit:SetShown(not forty)
+		mainChip:SetShown(raid ~= nil and not forty)
 		UI.Lit(mainChip, raid ~= nil and raid.id == main)
 		removeTeam:SetOn(#teams > 1)
 		for i, row in ipairs(raid and raid.rows or {}) do
@@ -80,6 +82,10 @@ do
 		card.body:SetShown(row ~= nil)
 		card.empty:SetShown(row == nil)
 		if row then
+			for _, dropdown in pairs({ role = card.role, classes = card.classes }) do
+				pcall(dropdown.GenerateMenu, dropdown)
+				dropdown:Relabel()
+			end
 			for _, b in ipairs(roleButtons) do UI.Lit(b, row.r == b.role, ns.ROLE_COLOR[b.role]) end
 			for _, b in ipairs(classChips) do
 				local on = false
@@ -104,6 +110,10 @@ do
 				chip:Show()
 			end
 			for i = n + 1, #moveChips do moveChips[i]:Hide() end
+			if forty then
+				n = 0
+				for _, chip in ipairs(moveChips) do chip:Hide() end
+			end
 			card.moveTo:SetShown(n > 0)
 			if n > 0 then
 				card.moveTo:ClearAllPoints()
@@ -143,6 +153,7 @@ do
 		-- team's name, whether it is the main one, and new teams by size. A team is set up whole here; its halves
 		-- and groups of ten are places 1-20 and 21-40, 1-10, 11-20 and so on.
 		pick = UI.Dropdown(page, 160, function(root)
+			local twenties = {}
 			for _, team in ipairs((Store.Teams())) do
 				root:CreateRadio(team.name, function()
 					local raid = Store.Team()
@@ -151,6 +162,23 @@ do
 					picked, loaded = nil, nil
 					Store.View(team.id)
 				end)
+				if #team.rows == 20 then twenties[#twenties + 1] = team end
+			end
+			-- A forty is two of the teams of twenty together: tick the two
+			if #twenties >= 2 and root.CreateCheckbox then
+				if root.CreateDivider then root:CreateDivider() end
+				if root.CreateTitle then root:CreateTitle("40 man") end
+				for _, team in ipairs(twenties) do
+					root:CreateCheckbox(team.name, function()
+						for _, id in ipairs(Store.FortyPicks()) do
+							if id == team.id then return true end
+						end
+						return false
+					end, function()
+						picked, loaded = nil, nil
+						Store.FortyPick(team.id)
+					end)
+				end
 			end
 		end, function()
 			local raid = Store.Team()
@@ -203,7 +231,7 @@ do
 			SaveTeam()
 		end)
 		teamEdit:HookScript("OnEditFocusLost", SaveTeam)
-		for i, size in ipairs({ 40, 20, 10 }) do
+		for i, size in ipairs({ 20, 10 }) do
 			local chip = UI.Button(page, "+" .. size, 34, 22, "chip")
 			chip:SetPoint("RIGHT", teamEdit, "LEFT", -10 - (i - 1) * 38, 0)
 			chip:SetScript("OnClick", function()
@@ -330,18 +358,61 @@ do
 		rule:SetPoint("TOPLEFT", 0, -36)
 		rule:SetPoint("TOPRIGHT", 0, -36)
 
-		-- What the place is for
+		-- What the place is for: its role, the classes wanted and a spec, side by side
 		Field(body, "Role", 0, -46)
-		for i, role in ipairs(ROLES) do
-			local b = UI.Button(body, role, 70, 22, "chip")
-			b:SetPoint("TOPLEFT", (i - 1) * 76, -62)
-			b.role = role
-			b:SetScript("OnClick", function() Store.RaidRole(picked, role) end)
-			roleButtons[i] = b
+		card.role = UI.Dropdown(body, 120, function(root)
+			for _, role in ipairs(ROLES) do
+				root:CreateRadio(role, function()
+					local row = Row()
+					return row ~= nil and row.r == role
+				end, function() Store.RaidRole(picked, role) end)
+			end
+		end, function()
+			local row = Row()
+			return row and row.r or ""
+		end)
+		if card.role then
+			card.role:SetPoint("TOPLEFT", 0, -60)
+		else
+			for i, role in ipairs(ROLES) do
+				local b = UI.Button(body, role, 40, 22, "chip")
+				b:SetPoint("TOPLEFT", (i - 1) * 42, -62)
+				b.role = role
+				b:SetScript("OnClick", function() Store.RaidRole(picked, role) end)
+				roleButtons[i] = b
+			end
 		end
-		Field(body, "Spec", 250, -46)
-		card.spec = UI.Edit(body, RIGHT_W - 258, 22, "Holy, Ret, Feral ...")
-		card.spec:SetPoint("TOPLEFT", 254, -62)
+		Field(body, "Classes wanted", 132, -46)
+		card.classes = UI.Dropdown(body, 186, function(root)
+			for _, class in ipairs(CLASSES) do
+				root:CreateCheckbox(class, function()
+					local row = Row()
+					for _, have in ipairs(row and row.c or {}) do
+						if have == class then return true end
+					end
+					return false
+				end, function() Store.RaidClass(picked, class) end)
+			end
+		end, function()
+			local row = Row()
+			return row and (#row.c > 0 and table.concat(row.c, ", ") or "Any class") or ""
+		end)
+		if card.classes then
+			card.classes:SetPoint("TOPLEFT", 132, -60)
+		else
+			-- Where the client has no dropdown: one small chip a class, on two lines
+			for i, class in ipairs(CLASSES) do
+				local col, line = (i - 1) % 5, math.floor((i - 1) / 5)
+				local b = UI.Button(body, class:sub(1, 4), 36, 18, "chip")
+				b:SetPoint("TOPLEFT", 132 + col * 38, -58 - line * 20)
+				b.class = class
+				b:SetScript("OnClick", function() Store.RaidClass(picked, class) end)
+				classChips[i] = b
+			end
+		end
+		Field(body, "Spec", 332, -46)
+		card.spec = UI.Edit(body, RIGHT_W - 336, 22, "Holy, Ret ...")
+		card.spec:SetPoint("TOPLEFT", 336, -62)
 		card.spec:SetMaxLetters(16)
 		local function SaveSpec()
 			local row = Row()
@@ -352,34 +423,24 @@ do
 			SaveSpec()
 		end)
 		card.spec:HookScript("OnEditFocusLost", SaveSpec)
-		Field(body, "Classes wanted", 0, -96)
-		local cw = math.floor((RIGHT_W - 4 * 6) / 5)
-		for i, class in ipairs(CLASSES) do
-			local col, line = (i - 1) % 5, math.floor((i - 1) / 5)
-			local b = UI.Button(body, class, cw, 22, "chip")
-			b:SetPoint("TOPLEFT", col * (cw + 6), -112 - line * 26)
-			b.class = class
-			b:SetScript("OnClick", function() Store.RaidClass(picked, class) end)
-			classChips[i] = b
-		end
 
 		-- Who plays it
-		Field(body, "Player", 0, -172)
+		Field(body, "Player", 0, -100)
 		card.player = UI.Text(body, "bold")
-		card.player:SetPoint("TOPLEFT", 0, -190)
+		card.player:SetPoint("TOPLEFT", 0, -118)
 		card.player:SetWidth(240)
 		card.player:SetWordWrap(false)
 		card.remove = UI.Button(body, "Take out", 80, 22)
-		card.remove:SetPoint("TOPLEFT", 250, -185)
+		card.remove:SetPoint("TOPLEFT", 250, -113)
 		card.remove:SetScript("OnClick", function() Store.RaidPlayer(picked, nil) end)
 		card.lead = UI.Button(body, "Raid lead", 80, 22, "chip")
 		card.lead:SetPoint("LEFT", card.remove, "RIGHT", 6, 0)
 		card.lead:SetScript("OnClick", function() Store.RaidLead(picked) end)
 
 		-- The guild's members to put in it
-		Field(body, "Guild members", 0, -220)
+		Field(body, "Guild members", 0, -150)
 		search = UI.Edit(body, 200, 22, "Search a name", "search")
-		search:SetPoint("TOPLEFT", 4, -236)
+		search:SetPoint("TOPLEFT", 4, -166)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		toggles.chips = {}
 		local choices = { { "fits", "Right class", 74 }, { "cap", "Level " .. ns.LEVEL_CAP, 58 }, { "free", "Not placed", 70 } }
@@ -390,7 +451,7 @@ do
 			local cx = 214
 			for _, def in ipairs(choices) do
 				local chip = UI.Button(body, def[2], def[3], 22, "chip")
-				chip:SetPoint("TOPLEFT", cx, -236)
+				chip:SetPoint("TOPLEFT", cx, -166)
 				chip:SetScript("OnClick", function()
 					toggles[def[1]] = not toggles[def[1]]
 					UI.Refresh()
@@ -399,7 +460,7 @@ do
 				cx = cx + def[3] + 5
 			end
 		end
-		members = UI.Table(body, RIGHT_W + 8, H - 264 - 2 - TOP, {
+		members = UI.Table(body, RIGHT_W + 8, H - 194 - 2 - TOP, {
 			{ key = "dot", w = 14 },
 			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player" },
@@ -416,7 +477,7 @@ do
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
 			end,
 		})
-		members:SetPoint("TOPLEFT", -8, -264)
+		members:SetPoint("TOPLEFT", -8, -194)
 	end
 
 	ns.Pages[#ns.Pages + 1] = {

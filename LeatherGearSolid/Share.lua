@@ -700,6 +700,16 @@ function Share.Crafters(prof)
 	return Crafters()[prof] or {}
 end
 
+-- One member's recipes, profession by profession: { [profession] = { [spell] = true } }
+function Share.MemberRecipes(name)
+	local g, out = ns.G(), {}
+	local record = g and g.recipes and g.recipes[name]
+	for _, book in ipairs(record and record.r or {}) do
+		if ns.Recipes.list[book[1]] then out[book[1]] = Share.Unpack(book[2]) end
+	end
+	return out
+end
+
 for _, signal in ipairs({ "RECIPES", "ROSTER" }) do
 	ns.Listen(signal, function() crafters = nil end)
 end

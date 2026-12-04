@@ -836,8 +836,19 @@ end
 -- Sets the rows, and the raid's name, of the team being looked at
 function Store.SetRaid(rows, name)
 	local g, me = ns.G(), ns.Me()
-	if not g or not ns.IsOfficer(me) or Store.view == FORTY then return false end
+	if not g or not ns.IsOfficer(me) then return false end
 	Reconcile(g)
+	-- A forty writes its first twenty places to its first team and the rest to the second; it keeps forty
+	if Store.view == FORTY then
+		local forty = Forty(g)
+		rows = CleanRows(rows)
+		if not forty or #rows ~= 40 or name then return false end
+		local a, b = {}, {}
+		for i = 1, 20 do a[i], b[i] = rows[i], rows[20 + i] end
+		forty.halves[1].rows, forty.halves[2].rows = a, b
+		Commit(g)
+		return true
+	end
 	local teams = g.teams
 	local team = TeamOf(teams, Store.view) or MainTeam(teams)
 	rows = CleanRows(rows)

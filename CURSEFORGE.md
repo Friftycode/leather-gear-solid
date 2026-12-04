@@ -32,12 +32,12 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 ## Professions
 
 - **Crafters** - Who in the guild has which profession.
-- **Recipes** - Every recipe of a profession with the guildmates who know it, and the recipes nobody knows yet. Members who run the addon are listed.
+- **Recipes** - Every item of a profession once, with the guildmates who can make it, and what nobody can make yet. A click on a crafter shows all their recipes, a tab a profession. Members who run the addon are listed.
 - **Bank** - The guild bank as a member last saw it, searchable from anywhere.
 
 ## For officers
 
-- **Raid team** - Add teams and places, set role and wanted classes, put members in them with a click and mark the raid leads. Drag a place to a new spot in its ten, onto a place in another ten to swap, or move it to another team.
+- **Raid team** - Add teams and places, set role and wanted classes, put members in them with a click and mark the raid leads. Drag a place to a new spot in its ten, onto a place in another ten to swap, or move it to another team. Tick two teams of twenty to set them up as one forty.
 - **Raid nights** - Plan the next ones with day, time and a note.
 - **Notices and polls** - Post what the guild should know and ask what it thinks.
 - **Wishlists** - Change any member's wishlist: add, remove and put in order.

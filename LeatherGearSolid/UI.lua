@@ -291,7 +291,9 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 	t.list, t.offset, t.rows = {}, 0, {}
 	-- The line being dragged and where it came from, while one is
 	local dragging
-	local fixed, flexible = 24 + 8 * (#cols - 1), 0
+	-- Room on the right for the scroll bar, so it never sits over a line's buttons
+	local BAR = 10
+	local fixed, flexible = 24 + BAR + 8 * (#cols - 1), 0
 	for _, col in ipairs(cols) do
 		if col.w then fixed = fixed + col.w else flexible = flexible + 1 end
 	end
@@ -330,7 +332,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 	for i = 1, visible do
 		local row = CreateFrame("Button", nil, t)
 		row:SetPoint("TOPLEFT", 0, -top - (i - 1) * rowH)
-		row:SetPoint("TOPRIGHT", 0, -top - (i - 1) * rowH)
+		row:SetPoint("TOPRIGHT", -BAR, -top - (i - 1) * rowH)
 		row:SetHeight(rowH)
 		row.bg = UI.Fill(row, { 0, 0, 0, 0 })
 		UI.RowMarks(row)
@@ -368,6 +370,12 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			-- An enchant makes no item: its own spell is shown
 			if id then GameTooltip:SetHyperlink("item:" .. id) else pcall(GameTooltip.SetHyperlink, GameTooltip, "spell:" .. spell) end
+			-- Lines of the page's own under the game's tooltip
+			local more = self.data.tipLines
+			if more and #more > 0 then
+				GameTooltip:AddLine(" ")
+				for _, line in ipairs(more) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+			end
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", GameTooltip_Hide)
@@ -386,9 +394,87 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		t.rows[i] = row
 	end
 
+	-- The scroll bar: a thin groove and a handle as long as the share of the list in view, shown only when the
+	-- list is longer than the room. The handle is dragged; a click in the groove turns a page.
+	local bar = CreateFrame("Button", nil, t)
+	bar:SetWidth(6)
+	bar:SetPoint("TOPRIGHT", -3, -top - 2)
+	bar:SetPoint("BOTTOMRIGHT", -3, 2)
+	UI.Fill(bar, { C.bg[1], C.bg[2], C.bg[3], 0.9 })
+	local groove = UI.Line(bar, C.line)
+	groove:SetWidth(1)
+	groove:SetPoint("TOP")
+	groove:SetPoint("BOTTOM")
+	local thumb = CreateFrame("Button", nil, bar)
+	thumb:SetWidth(6)
+	thumb.tex = thumb:CreateTexture(nil, "OVERLAY")
+	thumb.tex:SetAllPoints()
+	local function Tint(on) thumb.tex:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], on and 0.85 or 0.45) end
+	Tint(false)
+	thumb:SetScript("OnEnter", function() Tint(true) end)
+	thumb:SetScript("OnLeave", function(self) if not self.held then Tint(false) end end)
+	bar:Hide()
+	t.scrollBar, t.scrollThumb = bar, thumb
+
+	local function Length()
+		local h = bar:GetHeight()
+		if type(h) ~= "number" or h <= 0 then h = height - top - 4 end
+		return h, math.max(18, math.floor(h * visible / math.max(#t.list, 1)))
+	end
+
+	local function Place()
+		local more = #t.list - visible
+		bar:SetShown(more > 0)
+		if more <= 0 then return end
+		local h, len = Length()
+		thumb:SetHeight(len)
+		thumb:ClearAllPoints()
+		thumb:SetPoint("TOP", bar, "TOP", 0, -math.floor((h - len) * t.offset / more + 0.5))
+	end
+
+	local function CursorY()
+		if not GetCursorPosition then return nil end
+		local _, y = GetCursorPosition()
+		local scale = bar:GetEffectiveScale()
+		if type(y) ~= "number" or type(scale) ~= "number" then return nil end
+		return y / scale
+	end
+
+	thumb:RegisterForDrag("LeftButton")
+	thumb:SetScript("OnMouseDown", function(self)
+		local y, topY = CursorY(), self:GetTop()
+		if not y or type(topY) ~= "number" then return end
+		self.held, self.grab = true, topY - y
+		self:SetScript("OnUpdate", function()
+			local now, barTop = CursorY(), bar:GetTop()
+			if not now or type(barTop) ~= "number" then return end
+			local h, len = Length()
+			local more = #t.list - visible
+			if more <= 0 or h <= len then return end
+			local down = barTop - (now + self.grab)
+			local offset = math.floor(more * math.max(0, math.min(1, down / (h - len))) + 0.5)
+			if offset ~= t.offset then
+				t.offset = offset
+				t:Paint()
+			end
+		end)
+	end)
+	thumb:SetScript("OnMouseUp", function(self)
+		self.held = nil
+		self:SetScript("OnUpdate", nil)
+		Tint(self:IsMouseOver())
+	end)
+	bar:SetScript("OnClick", function()
+		local y, thumbTop = CursorY(), thumb:GetTop()
+		if not y or type(thumbTop) ~= "number" then return end
+		t.offset = t.offset + (y > thumbTop and -visible or visible)
+		t:Paint()
+	end)
+
 	function t:Paint()
 		self.offset = math.max(0, math.min(self.offset, #self.list - visible))
 		self.empty:SetShown(#self.list == 0)
+		Place()
 		for i, row in ipairs(self.rows) do
 			local index = self.offset + i
 			local d = self.list[index]

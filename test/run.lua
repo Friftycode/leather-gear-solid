@@ -1228,7 +1228,24 @@ do
 			and page.list.list[3].who:find("Mira Dale", 1, true) ~= nil and page.list.list[3].who:find("Olaf Reed", 1, true) ~= nil and page.list.list[3].tip == 14342
 			and page.list.list[1].who:find("Olaf Reed", 1, true) == nil)
 		check("recipes page: how many are known and how many nobody knows", page.modes[1].text:GetText() == "Known 3" and page.modes[2].text:GetText() == "Missing " .. (total - 3) and page.modes[1].lit and not page.modes[2].lit)
+		check("recipes page: how many can make it, and every one of them under the recipe's tooltip", page.list.list[3].count == 2 and page.list.list[3].tipLines[1]:find("Can make (2)", 1, true) ~= nil
+			and #page.list.list[3].tipLines == 3 and page.list.list[1].tipLines ~= nil)
+		check("recipes page: a short list has no scroll bar", not page.list.scrollBar:IsShown())
 		page.modes[2].handlers.OnClick(page.modes[2]) Run(1)
+		check("recipes page: a long list has a scroll bar", page.list.scrollBar:IsShown())
+		do
+			local seen, twice, items = {}, false, {}
+			for _, d in ipairs(page.list.list) do
+				local key = d.tip or ("s" .. d.spellTip)
+				if seen[key] then twice = true end
+				seen[key] = true
+			end
+			for _, r in ipairs(G.ns.Recipes.list.Tailoring) do items[r[2] > 0 and r[2] or ("s" .. r[1])] = true end
+			local n = 0
+			for _ in pairs(items) do n = n + 1 end
+			check("recipes page: one line an item, however many recipes make it", not twice and #page.list.list + 3 == n)
+			total = n
+		end
 		check("recipes page: one click lists what nobody knows yet", #page.list.list == total - 3 and page.list.list[1].who == "" and page.modes[2].lit and not Rows():find("Mooncloth,", 1, true))
 		page.modes[1].handlers.OnClick(page.modes[1]) Run(1)
 		page.search:SetText("olaf") Run(1)
@@ -1242,6 +1259,34 @@ do
 		G.ns.db.ui.recipes = nil
 		G.ns.UI.Refresh() Run(1)
 		check("recipes page: with nothing picked, the profession the guild knows most of", page.list.list[1] ~= nil and page.list.list[1].recipe == "Bolt of Runecloth")
+		-- a member's own recipes in a window, from a click on the crafters list
+		G.ns.UI.Open("professions") Run(1)
+		local crafters = G.ns.craftersList
+		local first = crafters.rows[1]
+		if first.data then
+			first.handlers.OnClick(first, "LeftButton") Run(1)
+			check("member recipes: a click on a crafter opens that member's recipes", G.ns.recipesBox:IsShown() and G.ns.recipesBox.who == first.data.name)
+			G.ns.recipesBox:Hide()
+		end
+		G.ns.ShowRecipes("Olaf Reed", "Tailoring") Run(1)
+		local box = G.ns.recipesBox
+		local function BoxRows()
+			local out = {}
+			for i, d in ipairs(box.list.list) do out[i] = d.recipe end
+			return table.concat(out, ",")
+		end
+		local function Tabs()
+			local out = {}
+			for _, tab in ipairs(box.tabs) do if tab:IsShown() then out[#out + 1] = tab.text:GetText() .. (tab.lit and "*" or "") end end
+			return table.concat(out, ",")
+		end
+		check("member recipes: a click on a member opens their recipes, on the profession clicked", box:IsShown() and box.who == "Olaf Reed" and box.prof == "Tailoring" and BoxRows():find("Mooncloth", 1, true) ~= nil)
+		check("member recipes: a tab for each profession they share recipes for", Tabs():find("Tailoring*", 1, true) ~= nil)
+		box.search:SetText("zzz") Run(1)
+		check("member recipes: the search finds nothing that is not there", BoxRows() == "")
+		box.search:SetText("") Run(1)
+		G.ns.ShowRecipes("Olaf Reed", "Tailoring") Run(1)
+		check("member recipes: asked again for the same, it closes", not box:IsShown())
 	end
 	qa[#qa + 1] = { "Nora Finch", 3, "Hunter" }
 	for _, c in ipairs({ G, O, M }) do Event(c, "GUILD_ROSTER_UPDATE") end
@@ -1294,9 +1339,15 @@ do
 		check("forty: a ten of the forty is the first ten of the second team", #SM.ViewRows(SM.Team()) == 10 and SM.ViewRows(SM.Team())[1] == SM.Team(b).rows[1])
 		check("forty: it is the member's own view, nobody else's", SO.view ~= SO.FORTY and G.ns.Store.view ~= G.ns.Store.FORTY)
 		SO.FortyPick(a) SO.FortyPick(b)
-		check("forty: an officer looking at a forty changes nothing in it", SO.Team().id == SO.FORTY and SO.RaidRole(1, "DPS") == false and SO.RaidDrop(4, 5) == false and SO.Team(a).rows[1].r == "Tank")
+		local a4, b5 = SO.Team(a).rows[4].p, SO.Team(b).rows[5].p
+		check("forty: an officer drops a place of one team on a place of the other, and the two change teams", SO.Team().id == SO.FORTY and SO.RaidDrop(4, 25) == true
+			and SO.Team(a).rows[4].p == b5 and SO.Team(b).rows[5].p == a4 and #SO.Team(a).rows == 20 and #SO.Team(b).rows == 20)
+		Run(30)
+		check("forty: and the guild has it, team by team", SM.Team(a).rows[4].p == b5 and SM.Team(b).rows[5].p == a4)
+		check("forty: a forty keeps forty places and has no raid name of its own", SO.RaidAdd() == false and SO.RaidRemove(1) == false and SO.RaidName("Naxx") == false and #SO.Team(a).rows == 20)
+		SO.RaidDrop(4, 25)
 		O.ns.UI.Open("team") Run(1)
-		check("forty: the officers' page sets up one team at a time", SO.view ~= SO.FORTY)
+		check("forty: the officers' page shows it whole, and moves no place to another team from there", SO.view == SO.FORTY and not O.ns.moveChips[1]:IsShown())
 		SM.FortyPick(a) Run(1)
 		check("forty: ticked off again, a team is looked at", SM.view ~= SM.FORTY and SM.Team().id ~= SM.FORTY)
 		SO.TeamRemove(b) SO.TeamRemove(a) Run(30)

@@ -654,10 +654,11 @@ do
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
 			end,
 			onClick = function(d, button)
-				if button == "RightButton" then UI.Whisper(d.name) end
+				if button == "RightButton" then UI.Whisper(d.name) else ns.ShowRecipes(d.name, d.prof) end
 			end,
 		})
 		list:SetPoint("TOPLEFT", 0, -top)
+		ns.craftersList = list
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
@@ -708,8 +709,8 @@ do
 		end)
 		local parts = {}
 		for i, name in ipairs(names) do
-			if i > 4 then
-				parts[#parts + 1] = ("%s+%d|r"):format(MUTED, #names - 4)
+			if i > 3 then
+				parts[#parts + 1] = ("%s+%d more|r"):format(MUTED, #names - 3)
 				break
 			end
 			if Online(name) then
@@ -736,12 +737,42 @@ do
 		end
 	end
 
+	-- Everyone who can make it, online first, for the line's tooltip
+	local function TipLines(names)
+		local lines = { ("|cffffd100Can make (%d)|r"):format(#names) }
+		for _, name in ipairs(names) do
+			local r, g, b = ns.ClassColor(name)
+			lines[#lines + 1] = ("|cff%02x%02x%02x%s|r%s"):format(r * 255, g * 255, b * 255, name, Online(name) and "" or (MUTED .. "  offline|r"))
+		end
+		return lines
+	end
+
+	-- One line an item: the recipes that make the same item are one, and whoever knows any of them can make it
+	local function Lines(prof)
+		local who, lines, byKey = Share.Crafters(prof), {}, {}
+		for _, recipe in ipairs(ns.Recipes.list[prof]) do
+			local key = recipe[2] > 0 and ("i" .. recipe[2]) or ("s" .. recipe[1])
+			local line = byKey[key]
+			if not line then
+				line = { recipe = recipe, set = {} }
+				byKey[key] = line
+				lines[#lines + 1] = line
+			end
+			for _, name in ipairs(who[recipe[1]] or {}) do line.set[name] = true end
+		end
+		for _, line in ipairs(lines) do
+			local names = {}
+			for name in pairs(line.set) do names[#names + 1] = name end
+			line.names = #names > 0 and names or nil
+		end
+		return lines
+	end
+
 	local function Refresh()
 		local prof, find = Prof(), search:GetText():lower()
-		local who = Share.Crafters(prof)
 		local rows, known, lacking = {}, 0, 0
-		for _, recipe in ipairs(ns.Recipes.list[prof]) do
-			local names = who[recipe[1]]
+		for _, line in ipairs(Lines(prof)) do
+			local recipe, names = line.recipe, line.names
 			if names then known = known + 1 else lacking = lacking + 1 end
 			if (names == nil) == missing then
 				local hit = find == "" or recipe[4]:lower():find(find, 1, true) ~= nil
@@ -752,9 +783,10 @@ do
 					end
 				end
 				if hit then
+					local text = names and Who(names) or ""
 					rows[#rows + 1] = {
 						recipe = recipe[4], quality = recipe[3], icon = Icon(recipe), tip = recipe[2] > 0 and recipe[2] or nil, spellTip = recipe[1],
-						who = names and Who(names) or "", names = names,
+						who = text, names = names, count = names and #names or "", tipLines = names and TipLines(names) or nil,
 					}
 				end
 			end
@@ -814,6 +846,7 @@ do
 		list = UI.Table(page, W, H - top, {
 			{ key = "icon", title = "", w = 16, icon = true },
 			{ key = "recipe", title = "Recipe", w = 250 },
+			{ key = "count", title = "", w = 22, align = "RIGHT", color = C.accent },
 			{ key = "who", title = "Can make" },
 		}, 20, {
 			fill = function(row, d)
@@ -838,4 +871,117 @@ do
 		key = "recipes", group = "Professions", nav = "Recipes", title = "Recipes",
 		build = Build, refresh = Refresh,
 	}
+
+	-- One member's recipes in a window over the page: a tab a profession they share recipes for
+	local box
+	local function BuildBox()
+		box = CreateFrame("Frame", "LeatherGearSolidRecipes", UIParent)
+		box:SetSize(470, 470)
+		box:SetFrameStrata("DIALOG")
+		box:SetToplevel(true)
+		box:EnableMouse(true)
+		box:SetMovable(true)
+		box:RegisterForDrag("LeftButton")
+		box:SetScript("OnDragStart", box.StartMoving)
+		box:SetScript("OnDragStop", box.StopMovingOrSizing)
+		box:SetClampedToScreen(true)
+		UI.Box(box, { C.bg[1], C.bg[2], C.bg[3], 0.97 }, C.line)
+		tinsert(UISpecialFrames, "LeatherGearSolidRecipes")
+		box.name = UI.Text(box, "title")
+		box.name:SetPoint("TOPLEFT", 14, -12)
+		box.sub = UI.Note(box, "")
+		box.sub:SetPoint("TOPLEFT", box.name, "BOTTOMLEFT", 0, -3)
+		local close = UI.Button(box, "X", 24, 22, "chip")
+		close:SetPoint("TOPRIGHT", -10, -10)
+		close:SetScript("OnClick", function() box:Hide() end)
+		box.close = close
+		box.tabs = {}
+		for i = 1, #ns.Recipes.order do
+			local tab = UI.Button(box, "", 96, 22, "chip")
+			tab:SetScript("OnClick", function(self)
+				box.prof = self.prof
+				box:Refresh()
+			end)
+			box.tabs[i] = tab
+		end
+		box.search = UI.Edit(box, 180, 22, "Search a recipe", "search")
+		box.search:HookScript("OnTextChanged", function() if box:IsShown() then box:Refresh() end end)
+		box.count = UI.Note(box, "")
+		box.list = UI.Table(box, 450, 330, {
+			{ key = "icon", title = "", w = 16, icon = true },
+			{ key = "recipe", title = "Recipe" },
+		}, 20, {
+			noHeader = true,
+			empty = "No recipes shared yet.",
+			fill = function(row, d)
+				local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[d.quality]
+				if color and color.r then row.cells.recipe:SetTextColor(color.r, color.g, color.b) end
+			end,
+		})
+		box.list:SetPoint("BOTTOMLEFT", 10, 10)
+		local main = _G.LeatherGearSolidFrame
+		if main then main:HookScript("OnHide", function() box:Hide() end) end
+
+		function box:Refresh()
+			local books, profs = Share.MemberRecipes(self.who), {}
+			for _, prof in ipairs(ns.Recipes.order) do
+				if books[prof] and next(books[prof]) then profs[#profs + 1] = prof end
+			end
+			if not books[self.prof] or not next(books[self.prof]) then self.prof = profs[1] end
+			local r, g, b = ns.ClassColor(self.who)
+			self.name:SetText(self.who)
+			self.name:SetTextColor(r, g, b)
+			local m = ns.roster[self.who]
+			self.sub:SetText(m and (("Level %d %s%s"):format(m.level or 0, m.class or "", Online(self.who) and "" or ", offline")) or "")
+			-- The tabs, wrapped onto a second line when they do not fit
+			local x, y = 14, -52
+			for i, tab in ipairs(self.tabs) do
+				local prof = profs[i]
+				tab:SetShown(prof ~= nil)
+				if prof then
+					local width = math.floor(18 + #prof * 6)
+					if x + width > 470 - 14 then x, y = 14, y - 26 end
+					tab.prof = prof
+					tab.text:SetText(prof)
+					tab:SetWidth(width)
+					tab:ClearAllPoints()
+					tab:SetPoint("TOPLEFT", x, y)
+					UI.Lit(tab, prof == self.prof)
+					x = x + width + 4
+				end
+			end
+			self.search:ClearAllPoints()
+			self.search:SetPoint("TOPLEFT", 18, y - 30)
+			self.count:ClearAllPoints()
+			self.count:SetPoint("LEFT", self.search, "RIGHT", 12, 0)
+			local find, rows, seen = self.search:GetText():lower(), {}, {}
+			local known = self.prof and books[self.prof] or {}
+			for _, recipe in ipairs(self.prof and ns.Recipes.list[self.prof] or {}) do
+				local key = recipe[2] > 0 and ("i" .. recipe[2]) or ("s" .. recipe[1])
+				if known[recipe[1]] and not seen[key] and (find == "" or recipe[4]:lower():find(find, 1, true)) then
+					seen[key] = true
+					rows[#rows + 1] = { recipe = recipe[4], quality = recipe[3], icon = Icon(recipe), tip = recipe[2] > 0 and recipe[2] or nil, spellTip = recipe[1] }
+				end
+			end
+			table.sort(rows, function(a, b) return a.recipe < b.recipe end)
+			self.list:SetData(rows)
+			self.count:SetText(self.prof and (#rows .. " recipes") or "")
+			-- The list keeps its height; the window grows by a line of tabs
+			self:SetHeight(-y + 30 + 30 + 330 + 10)
+		end
+	end
+
+	function ns.ShowRecipes(name, prof)
+		if not box then BuildBox() end
+		if box:IsShown() and box.who == name and (not prof or box.prof == prof) then return box:Hide() end
+		box.who, box.prof = name, prof
+		box.search:SetText("")
+		box:ClearAllPoints()
+		local main = _G.LeatherGearSolidFrame
+		if main then box:SetPoint("CENTER", main, "CENTER", 0, 0) else box:SetPoint("CENTER") end
+		box:Show()
+		box:Raise()
+		box:Refresh()
+		ns.recipesBox = box
+	end
 end
