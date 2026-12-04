@@ -290,6 +290,10 @@ check("bank tabs a member can see reach the guild", #tabs == 2 and tabs[1].name 
 check("stacks of one item are added up", #tabs[1].items == 2 and tabs[1].items[1][1] == 13444 and tabs[1].items[1][2] == 25)
 check("a tab the rank cannot see is never asked for", #queried == 2 and queried[1] == 1 and queried[2] == 3)
 check("bank gold is shared", gold and gold.c == 1234567)
+A.ns.UI.Open("bank") Run(1)
+check("bank gold shows each coin with its icon, without a label", A.ns.bankPage.gold:GetText():find("^123|TInterface\\MoneyFrame\\UI%-GoldIcon") ~= nil
+	and A.ns.bankPage.gold:GetText():find("45|T", 1, true) ~= nil and A.ns.bankPage.gold:GetText():find("67|T", 1, true) ~= nil, A.ns.bankPage.gold:GetText())
+check("bank gold says when it was seen; who saw it waits in the tooltip", A.ns.bankPage.seen:GetText():find("^Seen ") ~= nil and A.ns.bankPage.seen:GetText():find(" by ", 1, true) == nil and A.ns.bankPage.seen.by == "Brom Ashdown")
 bank[1].slots[7] = nil
 Event(B, "GUILDBANKBAGSLOTS_CHANGED") Run(15)
 check("a withdrawal while the bank is open updates the tab", #A.ns.Bank.Tabs()[1].items == 1)

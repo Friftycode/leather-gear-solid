@@ -10,9 +10,17 @@ local function Icon(id)
 	return icon
 end
 
+-- As the game's money frame shows it: each coin with its own icon, the empty ones left out
+local COINS = { { 10000, "Gold" }, { 100, "Silver" }, { 1, "Copper" } }
 local function Money(copper)
-	local gold, silver = math.floor(copper / 10000), math.floor(copper / 100) % 100
-	return ("%dg %ds %dc"):format(gold, silver, copper % 100)
+	local parts = {}
+	for i, coin in ipairs(COINS) do
+		local n = i == 1 and math.floor(copper / coin[1]) or math.floor(copper / coin[1]) % 100
+		if n > 0 or (i == 3 and #parts == 0) then
+			parts[#parts + 1] = ("%s|TInterface\\MoneyFrame\\UI-%sIcon:13:13:2:0|t"):format(BreakUpLargeNumbers and BreakUpLargeNumbers(n) or n, coin[2])
+		end
+	end
+	return table.concat(parts, "  ")
 end
 
 -- Guild bank -----------------------------------------------------------------
@@ -37,8 +45,9 @@ do
 			picked = found.n
 		end
 		tabs:SetData(rows)
-		gold:SetText(money and ("Gold  " .. Money(money.c)) or "")
-		goldSeen:SetText(money and ("seen " .. UI.Ago(money.t) .. " by " .. money.by) or "")
+		gold:SetText(money and Money(money.c) or "")
+		goldSeen:SetText(money and ("Seen " .. UI.Ago(money.t)) or "")
+		goldSeen.by = money and money.by
 
 		local find, lines = search:GetText():lower(), {}
 		local function Add(tab, entry)
@@ -65,7 +74,7 @@ do
 		search:SetPoint("TOPLEFT", listW + PAD + 4, -9)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		-- The bank's gold on the right, apart from the search, and when and by whom it was seen under it
-		gold = UI.Text(page, "body", C.accent)
+		gold = UI.Text(page, "body", C.text)
 		gold:SetPoint("TOPRIGHT", -PAD, -6)
 		gold:SetWidth(W - listW - 4 - 220 - 24 - PAD * 2)
 		gold:SetJustifyH("RIGHT")
@@ -75,6 +84,20 @@ do
 		goldSeen:SetWidth(W - listW - 4 - 220 - 24 - PAD * 2)
 		goldSeen:SetJustifyH("RIGHT")
 		goldSeen:SetWordWrap(false)
+		-- Who saw it is a long name: it waits in the tooltip
+		local hover = CreateFrame("Frame", nil, page)
+		hover:SetPoint("TOPRIGHT", -PAD, -4)
+		hover:SetSize(160, 32)
+		hover:EnableMouse(true)
+		hover:SetScript("OnEnter", function(self)
+			if not goldSeen.by then return end
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+			GameTooltip:SetText("Guild bank gold", 1, 1, 1)
+			GameTooltip:AddLine(goldSeen:GetText() .. " by " .. goldSeen.by, 0.8, 0.76, 0.69, true)
+			GameTooltip:Show()
+		end)
+		hover:SetScript("OnLeave", GameTooltip_Hide)
+		ns.bankPage = { gold = gold, seen = goldSeen }
 		tabs = UI.Table(page, listW, H, {
 			{ key = "name", title = "Tab", sub = true },
 		}, 32, {
