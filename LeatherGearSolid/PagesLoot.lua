@@ -246,8 +246,8 @@ local function Board(mode)
 			end
 		elseif g then
 			local count = {}
-			for name, w in pairs(Store.Wishers()) do
-				for _, id in ipairs(w.items) do
+			for name, items in pairs(Store.Lists()) do
+				for _, id in ipairs(items) do
 					if not Store.Got(name, id) then count[id] = (count[id] or 0) + 1 end
 				end
 			end

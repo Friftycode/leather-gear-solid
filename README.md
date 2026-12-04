@@ -13,7 +13,7 @@ Every member keeps a wishlist. Number 1 is what you want most; higher numbers ma
 3. If that is the same too, they roll for it.
 4. An item you receive leaves your wishlist, and the rest move up.
 
-Officers can lock the wishlists before a raid, change a member's wishlist, hand out loot from the drop list and undo an award.
+Officers can lock the wishlists before a raid, change a member's wishlist, hand out loot from the drop list and undo an award. A lock seals every list as it stood: the officers hold the sealed copy and it is the one that counts until they unlock, which they cannot do from inside a raid. What an officer did is only believed when an officer's own addon says it.
 
 ## What is in it
 

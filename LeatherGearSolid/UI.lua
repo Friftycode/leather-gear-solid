@@ -797,6 +797,8 @@ local function Refresh()
 	frame.guild:SetText(type(guild) == "string" and not ns.IsSecret(guild) and members > 0
 		and ("%s   %d members, %d online"):format(guild, members, here) or "")
 	frame.lock:SetShown(g ~= nil and g.settings.lock == true)
+	local seal = ns.Store.SealInfo()
+	frame.lock:SetText(seal and ("Wishlists locked by %s, %s   seal %s"):format(seal.by or "an officer", date("%H:%M", seal.at), seal.code) or "Wishlists are locked")
 	local holder = frame.pages[current]
 	if page.refresh and holder.built and not holder.broken then page.refresh() end
 end

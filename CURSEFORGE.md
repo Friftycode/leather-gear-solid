@@ -11,7 +11,7 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 - **Rank what you want** - Number 1 is the item you want most. Higher numbers matter less. Drag the items into order.
 - **Clear rules** - Among the players in the raid the lowest number wins. On the same number the player with less loot so far wins, then a roll.
 - **Raid drops** - Drops are listed as they fall, with who is first in line. Officers hand out loot with one click and can undo it.
-- **Lock** - Officers lock the wishlists before a raid, so nobody changes their order while loot is handed out.
+- **Lock** - Officers lock the wishlists before a raid. Every list is sealed as it stood and the officers hold the sealed copy, so nothing a member changes afterwards counts, and the lists stay locked while the officer is in the raid.
 - **History** - Everything that was handed out, to whom and by whom.
 
 ## Raids

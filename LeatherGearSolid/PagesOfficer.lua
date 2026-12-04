@@ -710,7 +710,10 @@ do
 		local g, me = ns.G(), ns.Me()
 		local gm = ns.IsGM(me)
 		rows.lock.button.text:SetText(g and g.settings.lock and "Unlock wishlists" or "Lock wishlists")
-		rows.lock.note:SetText(g and g.settings.lock and ("Locked by " .. (g.settings.by or "an officer") .. ". Nobody can change their wishlist until it is unlocked.")
+		local seal = Store.SealInfo()
+		rows.lock.note:SetText(seal and ("Locked by %s, %s. %d lists sealed, seal %s.%s"):format(seal.by or "an officer", date("%d %b %H:%M", seal.at), seal.lists, seal.code,
+				seal.eby and (" Changed by " .. seal.eby .. ".") or "")
+			or g and g.settings.lock and ("Locked by " .. (g.settings.by or "an officer") .. ". Nobody can change their wishlist until it is unlocked.")
 			or "Lock the wishlists before a raid, so nobody changes their order while loot is handed out.")
 		local rank, manual = ns.OfficerRank()
 		rows.rank.button.text:SetText(manual and ("Down to " .. RankName(rank)) or "Automatic")
@@ -721,7 +724,10 @@ do
 	end
 
 	local function Build(page)
-		rows.lock = SettingRow(page, 16, -12, W - 32, "Wishlist lock", function() Store.SetLock(not Store.Locked()) end)
+		rows.lock = SettingRow(page, 16, -12, W - 32, "Wishlist lock", function()
+			local ok, why = Store.SetLock(not Store.Locked())
+			if ok == false and why then ns.Print(why) end
+		end)
 		rows.rank = SettingRow(page, 16, -12 - ROW_H, W - 32, "Who counts as an officer", function()
 			local rank, manual = ns.OfficerRank()
 			local highest = 0

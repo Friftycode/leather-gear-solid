@@ -40,10 +40,10 @@ local function Listed(name)
 	return not ns.rosterReady or ns.roster[name] ~= nil
 end
 
--- Officers' records are passed on by whoever holds them. One is taken when its author is an officer now, or
--- when an officer hands it over: that is how what a former officer did still reaches a newcomer.
+-- What an officer did is believed only when an officer hands it over. The game itself says who sent a message,
+-- and that is the one thing a changed addon cannot make up: the name written inside a message can be anyone's.
 function Store.Trusted(by, sender)
-	return type(by) == "string" and (ns.IsOfficer(by) or (sender ~= nil and ns.IsOfficer(sender)))
+	return type(by) == "string" and sender ~= nil and ns.IsOfficer(sender)
 end
 
 local function SameList(a, b)
@@ -56,10 +56,49 @@ end
 
 -- Wishlists ----------------------------------------------------------------
 
+-- While the lists are locked, what counts is the copy an officer sealed when locking them: every list as it
+-- stood at that moment, kept by the officers and handed out by them alone. What a member's own addon says
+-- about a list after that changes nothing until the lists are open again.
+local function Seal(g)
+	g.seal = g.seal or { t = 0 }
+	return g.seal
+end
+
+local function Sealed(g)
+	local seal = Seal(g)
+	return g.settings.lock and seal.on and seal.lists or nil
+end
+
+local function CopyItems(items)
+	local out = {}
+	for i, id in ipairs(items) do out[i] = id end
+	return out
+end
+
 function Store.List(name)
 	local g = ns.G()
-	local w = g and g.wish[name]
+	if not g then return {} end
+	local sealed = Sealed(g)
+	if sealed then return sealed[name] or {} end
+	local w = g.wish[name]
 	return w and w.items or {}
+end
+
+-- Every list that counts now, by name: the sealed ones while locked, else the members' own
+function Store.Lists()
+	local g, out = ns.G(), {}
+	if not g then return out end
+	local sealed = Sealed(g)
+	if sealed then
+		for name, items in pairs(sealed) do
+			if Listed(name) then out[name] = items end
+		end
+	else
+		for name, w in pairs(g.wish) do
+			if Listed(name) then out[name] = w.items end
+		end
+	end
+	return out
 end
 
 -- The wishlists of those in the guild now, by name
@@ -98,14 +137,32 @@ function Store.CanEdit(name)
 	return true
 end
 
+local SendSeal
+
 local function Changed(g, name)
 	local me = ns.Me()
 	local w = g.wish[name]
 	Touch(w)
 	-- Said with the list, so the owner's own addon takes an officer's change instead of putting its copy back
 	w.by = name ~= me and me or nil
+	-- An officer's change to a locked list is a change to the sealed copy, and is named as theirs
+	local sealed = Sealed(g)
+	if sealed then
+		sealed[name] = #w.items > 0 and CopyItems(w.items) or nil
+		g.seal.eby = me
+		Touch(g.seal)
+		ns.Debounce("seal", 2, function() SendSeal(g) end)
+	end
 	ns.Fire("WISH")
 	ns.Debounce("wish" .. name, 2, function() SendWish(g, name) end)
+end
+
+-- The list an officer changes: under a lock it starts from the sealed copy, whatever the member's own says
+local function Editable(g, name)
+	g.wish[name] = g.wish[name] or { t = 0, items = {} }
+	local w, sealed = g.wish[name], Sealed(g)
+	if sealed and not SameList(w.items, sealed[name] or {}) then w.items = CopyItems(sealed[name] or {}) end
+	return w
 end
 
 function Store.Add(id, name)
@@ -113,8 +170,7 @@ function Store.Add(id, name)
 	if not ok then return false, why end
 	local g, mine = ns.G(), name == nil or name == ns.Me()
 	name = name or ns.Me()
-	g.wish[name] = g.wish[name] or { t = 0, items = {} }
-	local w = g.wish[name]
+	local w = Editable(g, name)
 	for _, have in ipairs(w.items) do
 		if have == id then return false, mine and "Already on your wishlist." or "Already on that wishlist." end
 	end
@@ -130,7 +186,7 @@ local function Find(id, name)
 	if not Store.CanEdit(name) then return end
 	local g = ns.G()
 	name = name or ns.Me()
-	local w = g.wish[name]
+	local w = g.wish[name] and Editable(g, name)
 	for i, have in ipairs(w and w.items or {}) do
 		if have == id then return g, name, w, i end
 	end
@@ -205,7 +261,7 @@ function Store.Wanters(item)
 	local list = {}
 	if not g then return list end
 	local group, grouped = ns.Group()
-	for name in pairs(Store.Wishers()) do
+	for name in pairs(Store.Lists()) do
 		local prio = Store.Prio(name, item)
 		if prio then
 			list[#list + 1] = { name = name, prio = prio, got = Store.GotCount(name), here = (not grouped) or group[name] == true }
@@ -305,13 +361,63 @@ local function SendSettings(g)
 	Comm.Send(SettingsMessage(g))
 end
 
+local function SealMessage(g)
+	local seal = Seal(g)
+	Heard("Z", "seal", seal.t)
+	return { k = "Z", t = seal.t, by = seal.by, eby = seal.eby, on = seal.on, at = seal.at, l = seal.on and seal.lists or nil }
+end
+
+function SendSeal(g)
+	if Seal(g).t > 0 then Comm.Send(SealMessage(g)) end
+end
+
+-- Locking seals every list as it stands; unlocking opens them. A lock set for a raid holds for the raid:
+-- an officer in a raid group cannot open the lists.
 function Store.SetLock(lock)
 	local g, me = ns.G(), ns.Me()
-	if not g or not ns.IsOfficer(me) then return end
-	g.settings.lock, g.settings.by = lock and true or false, me
+	if not g or not ns.IsOfficer(me) then return false end
+	lock = lock and true or false
+	if not lock and g.settings.lock and IsInRaid and IsInRaid() then return false, "The wishlists stay locked while you are in a raid." end
+	local seal = Seal(g)
+	if lock then
+		local lists = {}
+		for name, w in pairs(g.wish) do
+			if Listed(name) and #w.items > 0 then lists[name] = CopyItems(w.items) end
+		end
+		seal.on, seal.lists = true, lists
+	else
+		seal.on, seal.lists = false, nil
+	end
+	seal.by, seal.eby, seal.at = me, nil, ns.Now()
+	Touch(seal)
+	g.settings.lock, g.settings.by = lock, me
 	Touch(g.settings)
 	SendSettings(g)
+	SendSeal(g)
 	ns.Fire("SETTINGS")
+	ns.Fire("WISH")
+	return true
+end
+
+-- Who sealed the lists and when, and a short code of what was sealed: the same on every addon that holds the
+-- same sealed lists, so a member and an officer can see they are looking at the same thing
+function Store.SealInfo()
+	local g = ns.G()
+	local sealed = g and Sealed(g)
+	if not sealed then return nil end
+	local names = {}
+	for name in pairs(sealed) do names[#names + 1] = name end
+	table.sort(names)
+	local a, b = 1, 0
+	local function Feed(text)
+		for i = 1, #text do
+			a = (a + text:byte(i)) % 65521
+			b = (b + a) % 65521
+		end
+	end
+	Feed(tostring(g.seal.at))
+	for _, name in ipairs(names) do Feed(name .. ":" .. table.concat(sealed[name], ",") .. ";") end
+	return { by = g.seal.by, eby = g.seal.eby, at = g.seal.at, code = ("%04X-%04X"):format(a, b), lists = #names }
 end
 
 -- A number sets the officer ranks by hand; nil goes back to what the guild's own rank setup says
@@ -799,7 +905,7 @@ function Store.Hello()
 	for name, list in pairs(Store.Wishers()) do w[name] = list.t end
 	local an, at = Digest(g.awards)
 	local cn, ct = Digest(g.catalog)
-	local message = { k = "H", v = ns.VERSION, w = w, an = an, at = at, cn = cn, ct = ct, s = g.settings.t, sr = g.settings.rt or 0, r = g.raid and g.raid.t or 0, tm = Teams(g).t }
+	local message = { k = "H", v = ns.VERSION, w = w, an = an, at = at, cn = cn, ct = ct, s = g.settings.t, sr = g.settings.rt or 0, r = g.raid and g.raid.t or 0, tm = Teams(g).t, sl = Seal(g).t }
 	for _, part in ipairs(Store.helloParts) do part(g, message) end
 	Comm.Send(message)
 end
@@ -875,14 +981,22 @@ local function OfferCatalog(g, since)
 	Offer("C", function() return Since(g.catalog, since, CatalogShape) end, function(batch) return { k = "C", r = batch } end, CATALOG_BATCH, 3)
 end
 
--- A member can speak for the lock; who the officers are is only believed from an officer
+-- The lock and who the officers are: both are only believed from an officer, so only an officer says them
 local function OfferSettings(g)
 	Offer("S", function()
 		local s, parts = g.settings, {}
+		if not ns.IsOfficer(ns.Me()) then return parts end
 		if s.t > 0 then parts[#parts + 1] = { id = "lock", t = s.t } end
-		if (s.rt or 0) > 0 and ns.IsOfficer(ns.Me()) then parts[#parts + 1] = { id = "rank", t = s.rt } end
+		if (s.rt or 0) > 0 then parts[#parts + 1] = { id = "rank", t = s.rt } end
 		return parts
 	end, function() return SettingsMessage(g) end, 2)
+end
+
+local function OfferSeal(g)
+	Offer("Z", function()
+		if Seal(g).t == 0 or not ns.IsOfficer(ns.Me()) then return {} end
+		return { { id = "seal", t = g.seal.t } }
+	end, function() return g.seal.t > 0 and SealMessage(g) end, 1)
 end
 
 local function OfferRaid(g)
@@ -936,8 +1050,11 @@ local function OnHello(g, m, sender)
 	-- A guildmate on a version from before there were teams says nothing about them
 	local tm, teams = tonumber(m.tm), Teams(g)
 	if tm and tm > teams.t then ask.tm = true elseif tm and tm < teams.t then OfferTeams(g) end
+	-- A guildmate on a version from before the lists were sealed says nothing about the seal
+	local sl = tonumber(m.sl)
+	if sl and sl > Seal(g).t then ask.sl = true elseif sl and sl < Seal(g).t then OfferSeal(g) end
 	for _, handler in ipairs(Store.helloHandlers) do handler(g, m, ask) end
-	if ask.w or ask.a or ask.c or ask.s or ask.r or ask.tm or ask.x then
+	if ask.w or ask.a or ask.c or ask.s or ask.r or ask.tm or ask.sl or ask.x then
 		ns.After(0.5 + math.random() * 2, function()
 			if ask.w then
 				-- Drop what arrived while we waited
@@ -947,7 +1064,7 @@ local function OnHello(g, m, sender)
 				end
 				ask.w = #still > 0 and still or nil
 			end
-			if ask.w or ask.a or ask.c or ask.s or ask.r or ask.tm or ask.x then Comm.Send(ask) end
+			if ask.w or ask.a or ask.c or ask.s or ask.r or ask.tm or ask.sl or ask.x then Comm.Send(ask) end
 		end)
 	end
 	ns.Fire("PEERS")
@@ -965,6 +1082,7 @@ local function OnQuery(g, m)
 	if m.s then OfferSettings(g) end
 	if m.r then OfferRaid(g) end
 	if m.tm then OfferTeams(g) end
+	if m.sl then OfferSeal(g) end
 	for _, handler in ipairs(Store.queryHandlers) do handler(g, m) end
 end
 
@@ -1078,6 +1196,27 @@ local function OnSettings(g, m, sender)
 	if changed then ns.Fire("SETTINGS") end
 end
 
+-- The sealed lists are an officer's word and are taken from an officer only
+local function OnSeal(g, m, sender)
+	if not Sane(m.t) or not Store.Trusted(m.by, sender) then return end
+	Heard("Z", "seal", m.t)
+	local seal = Seal(g)
+	if m.t <= seal.t then return end
+	local lists
+	if m.on == true and type(m.l) == "table" then
+		lists = {}
+		for name, items in pairs(m.l) do
+			if type(name) == "string" and #name <= 48 then
+				local clean = CleanItems(items)
+				if #clean > 0 then lists[name] = clean end
+			end
+		end
+	end
+	g.seal = { t = m.t, by = m.by:sub(1, 48), eby = type(m.eby) == "string" and m.eby:sub(1, 48) or nil, on = lists ~= nil, at = tonumber(m.at) or m.t, lists = lists }
+	ns.Fire("WISH")
+	ns.Fire("SETTINGS")
+end
+
 local function OnRaid(g, m, sender)
 	if not Sane(m.t) or not Store.Trusted(m.by, sender) then return end
 	Heard("R", "raid", m.t)
@@ -1105,7 +1244,7 @@ local function OnTeams(g, m, sender)
 	ns.Fire("RAID")
 end
 
-local HANDLERS = { H = OnHello, Q = OnQuery, W = OnWish, A = OnAwards, C = OnCatalog, S = OnSettings, R = OnRaid, T = OnTeams }
+local HANDLERS = { H = OnHello, Q = OnQuery, W = OnWish, A = OnAwards, C = OnCatalog, S = OnSettings, R = OnRaid, T = OnTeams, Z = OnSeal }
 Store.handlers, Store.Offer, Store.Vouched, Store.Heard, Store.Compare, Store.Touch, Store.Trim = HANDLERS, Offer, Vouched, Heard, Compare, Touch, Trim
 
 ns.Listen("MESSAGE", function(message, sender)

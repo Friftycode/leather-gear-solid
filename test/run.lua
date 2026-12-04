@@ -58,7 +58,11 @@ boot(D)
 Run(40)
 local SD = D.ns.Store
 check("late joiner gets A's list from B", #SD.List("Alda Stonefield") == 3 and SD.List("Alda Stonefield")[1] == 280887)
-check("late joiner gets awards", SD.Got("Brom Ashdown", 280883))
+check("a late joiner does not take a member's word for what an officer did", not SD.Got("Brom Ashdown", 280883))
+clients[#clients + 1] = A
+SA.Hello() Run(40)
+check("the awards reach the late joiner once an officer is there to hand them over", SD.Got("Brom Ashdown", 280883))
+for i, c in ipairs(clients) do if c == A then table.remove(clients, i) break end end
 check("catalog seeded and shared", D.ns.G().catalog[280883] ~= nil and D.ns.G().catalog[17067] ~= nil)
 -- lockdown holds messages and sends them later
 B.lockdown = true
@@ -696,7 +700,7 @@ check("a long list of known loot reaches a newcomer whole", (function()
 	for id = 400001, 400650 do if N.ns.G().catalog[id] then n = n + 1 end end
 	return n == 650
 end)())
-check("the lock reaches a newcomer through a member, the officer ranks only through an officer", (function()
+check("the lock, the sealed lists and the officer ranks reach a newcomer through an officer, and through nobody else", (function()
 	G.ns.Store.SetRank(2) O.ns.Store.SetLock(true) Run(10)
 	local quiet = function() end
 	local gSend, oSend = G.ns.Comm.Send, O.ns.Comm.Send
@@ -704,13 +708,14 @@ check("the lock reaches a newcomer through a member, the officer ranks only thro
 	local P = NewClient("Pia", "Holt", "Quality Guild", 3, qa)
 	boot(P) Run(60)
 	local s = P.ns.G().settings
-	local throughMember = s.lock == true and not s.manual
+	local throughMember = s.lock == true or s.manual == true or P.ns.Store.SealInfo() ~= nil
 	G.ns.Comm.Send, O.ns.Comm.Send = gSend, oSend
 	O.ns.Store.Hello() Run(30)
 	s = P.ns.G().settings
-	local throughOfficer = s.manual == true and s.rank == 2
+	local seal = P.ns.Store.SealInfo()
+	local throughOfficer = s.lock == true and s.manual == true and s.rank == 2 and seal ~= nil and seal.code == O.ns.Store.SealInfo().code
 	G.ns.Store.SetLock(false) G.ns.Store.SetRank(nil) Run(10)
-	return throughMember and throughOfficer
+	return not throughMember and throughOfficer and P.ns.Store.SealInfo() == nil
 end)())
 check("two who learned the same drop on their own stop asking each other about it", (function()
 	local now = G.env.GetServerTime()
@@ -819,6 +824,62 @@ check("a member cannot change another member's wishlist, by the addon or by a me
 	Run(20)
 	return refused and table.concat(M.ns.Store.List("Mira Dale"), ",") == before and table.concat(G.ns.Store.List("Mira Dale"), ",") == before
 end)())
+-- Locked for a raid: the officers hold the lists that count, and nothing a member's addon says changes them
+do
+	local SG, SOf, SMi = G.ns.Store, O.ns.Store, M.ns.Store
+	local Pia = clients[#clients]
+	local function Text(c, name) return table.concat(c.ns.Store.List(name), ",") end
+	Pia.ns.Store.Add(17075) Pia.ns.Store.Add(17067) Run(10)
+	local mira, pia = Text(G, "Mira Dale"), Text(G, "Pia Holt")
+	-- her list was last changed well before the lock
+	for _, c in ipairs({ G, O, M, Pia }) do c.ns.G().wish["Mira Dale"].t = G.env.GetServerTime() - 100 end
+	SOf.SetLock(true) Run(10)
+	local sealO, sealM, sealG = SOf.SealInfo(), SMi.SealInfo(), SG.SealInfo()
+	check("locked: every list is sealed as it stood, and every addon holds the same seal", sealO ~= nil and sealM ~= nil and sealG ~= nil
+		and sealO.code == sealM.code and sealO.code == sealG.code and sealO.by == "Olaf Reed" and Text(M, "Mira Dale") == mira and Text(O, "Pia Holt") == pia and pia == "17075,17067")
+	check("locked: a member's own addon refuses a change", SMi.Add(17969) == false and not SMi.Remove(17067) and Text(M, "Mira Dale") == mira)
+
+	-- Mira changes her saved list by hand and sends it stamped a second before the lock, then stamped now
+	local lockT, now = M.ns.G().settings.t, G.env.GetServerTime()
+	M.ns.G().wish["Mira Dale"] = { t = lockT - 1, items = { 18813, 17067 } }
+	M.ns.Comm.Send({ k = "W", n = "Mira Dale", t = lockT - 1, i = { 18813, 17067 } }) Run(10)
+	local slipped = O.ns.G().wish["Mira Dale"].items[1] == 18813
+	M.ns.G().wish["Mira Dale"] = { t = now + 1, items = { 18813 } }
+	M.ns.Comm.Send({ k = "W", n = "Mira Dale", t = now + 1, i = { 18813 } }) Run(10)
+	local function Wants(c, item, name)
+		for _, w in ipairs(c.ns.Store.Wanters(item)) do if w.name == name then return w.prio end end
+	end
+	check("locked: a list stamped as from before the lock gets into the open lists", slipped)
+	check("locked: but it changes nothing that counts: the sealed list stands, for the officers and for Mira herself", Text(O, "Mira Dale") == mira and Text(G, "Mira Dale") == mira and Text(M, "Mira Dale") == mira
+		and SOf.Prio("Mira Dale", 18813) == nil and Wants(O, 18813, "Mira Dale") == nil and Wants(G, 17067, "Mira Dale") == SG.Prio("Mira Dale", 17067) and SOf.SealInfo().code == sealO.code)
+
+	-- in an officer's name: an unlock, an opened seal, a seal with other lists, an award, a change to a rival's list
+	M.ns.Comm.Send({ k = "S", t = now + 5, by = "Olaf Reed", lock = false }) Run(5)
+	M.ns.Comm.Send({ k = "Z", t = now + 5, by = "Olaf Reed", on = false, at = now }) Run(5)
+	check("locked: a member cannot unlock, by the addon or in an officer's name", SMi.SetLock(false) == false and SOf.Locked() and SG.Locked() and Pia.ns.Store.Locked() and SMi.Locked() and SG.SealInfo().code == sealO.code)
+	M.ns.Comm.Send({ k = "Z", t = now + 9, by = "Gina Marsh", on = true, at = now, l = { ["Mira Dale"] = { 18813 }, ["Pia Holt"] = { 17067 } } }) Run(5)
+	check("locked: a made-up seal is not taken", Text(O, "Mira Dale") == mira and Text(G, "Pia Holt") == pia and Text(Pia, "Mira Dale") == mira and Pia.ns.Store.SealInfo().code == sealO.code)
+	M.ns.Comm.Send({ k = "A", r = { { id = "made-up-1", t = now, item = 17075, to = "Pia Holt", by = "Olaf Reed" } } }) Run(5)
+	check("locked: a made-up award in an officer's name is not taken, so a rival keeps her place", not SG.Got("Pia Holt", 17075) and not SOf.Got("Pia Holt", 17075) and SOf.Prio("Pia Holt", 17075) == 1)
+	M.ns.Comm.Send({ k = "W", n = "Pia Holt", t = now + 20, i = { 17067 }, by = "Olaf Reed" }) Run(10)
+	check("locked: a made-up officer's change to a rival's list is not taken", Text(O, "Pia Holt") == pia and Text(G, "Pia Holt") == pia and Text(Pia, "Pia Holt") == pia and table.concat(Pia.ns.G().wish["Pia Holt"].items, ",") == pia)
+
+	check("locked: an officer's change is a change to the sealed list, starts from it, and says whose it is", (function()
+		local ok = SOf.Add(17971, "Mira Dale") Run(10)
+		local a, b = SOf.SealInfo(), SMi.SealInfo()
+		return ok and Text(O, "Mira Dale") == mira .. ",17971" and Text(M, "Mira Dale") == mira .. ",17971" and Text(G, "Mira Dale") == mira .. ",17971"
+			and a.eby == "Olaf Reed" and a.code == b.code and a.code ~= sealO.code
+	end)())
+	O.env.IsInRaid = function() return true end
+	local ok, why = SOf.SetLock(false)
+	check("locked: an officer in a raid cannot open the lists", ok == false and type(why) == "string" and SOf.Locked() and SOf.SealInfo() ~= nil)
+	O.env.IsInRaid = function() return false end
+	SOf.SetLock(false) Run(10)
+	check("unlocked by an officer out of the raid: the lists are open again and the seal is gone", not SOf.Locked() and not SMi.Locked() and SOf.SealInfo() == nil and SMi.SealInfo() == nil
+		and Text(O, "Mira Dale") == mira .. ",17971" and SMi.Add(17969) == true)
+	SMi.Remove(17969) SOf.Remove(17971, "Mira Dale") Run(10)
+	Pia.ns.Store.Remove(17075) Pia.ns.Store.Remove(17067) Run(10)
+end
 check("the officers' page holds the picked member's list and its tools work on that list", (function()
 	O.ns.wishTarget = "Mira Dale"
 	local t, rows = WishTable(O, "wishes")
