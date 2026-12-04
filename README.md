@@ -32,7 +32,8 @@ Officers can lock the wishlists before a raid, change a member's wishlist, hand 
 - Guild wishlists, Raid drops and the loot history.
 
 **Professions**
-- Professions: who in the guild can make what.
+- Crafters: who in the guild has which profession.
+- Recipes: every recipe of a profession with the guildmates who know it, and the recipes nobody knows yet.
 - Bank: the guild bank as a member last saw it, searchable anywhere.
 
 **Officers**

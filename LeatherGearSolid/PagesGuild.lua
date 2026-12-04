@@ -665,3 +665,177 @@ do
 		build = Build, refresh = Refresh,
 	}
 end
+
+-- Recipes --------------------------------------------------------------------
+-- One profession at a time: every recipe someone in the guild knows and who knows it, from what each member's
+-- own addon tells. The recipes nobody knows yet are one click away.
+
+do
+	local list, search, foot, pick
+	local chips, modes = {}, {}
+	local missing = false
+	local MUTED = "|cff8c8577"
+
+	local function Online(name)
+		local m = ns.roster[name]
+		return name == ns.Me() or (m ~= nil and m.online == true)
+	end
+
+	-- The profession looked at last, or the one the guild knows most of
+	local function Prof()
+		local saved = ns.db and ns.db.ui.recipes
+		if saved and ns.Recipes.list[saved] then return saved end
+		local best, most = ns.Recipes.order[1], 0
+		for _, name in ipairs(ns.Recipes.order) do
+			local n = 0
+			for _ in pairs(Share.Crafters(name)) do n = n + 1 end
+			if n > most then best, most = name, n end
+		end
+		return best
+	end
+
+	local function SetProf(name)
+		if ns.db then ns.db.ui.recipes = name end
+		UI.Refresh()
+	end
+
+	-- Whoever is online first, in their class colour; the rest quiet
+	local function Who(names)
+		table.sort(names, function(a, b)
+			local ao, bo = Online(a), Online(b)
+			if ao ~= bo then return ao end
+			return a < b
+		end)
+		local parts = {}
+		for i, name in ipairs(names) do
+			if i > 4 then
+				parts[#parts + 1] = ("%s+%d|r"):format(MUTED, #names - 4)
+				break
+			end
+			if Online(name) then
+				local r, g, b = ns.ClassColor(name)
+				parts[#parts + 1] = ("|cff%02x%02x%02x%s|r"):format(r * 255, g * 255, b * 255, name)
+			else
+				parts[#parts + 1] = MUTED .. name .. "|r"
+			end
+		end
+		return table.concat(parts, ", ")
+	end
+
+	local function Icon(recipe)
+		local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+		local texture = (C_Spell and C_Spell.GetSpellTexture) or GetSpellTexture
+		local ok, a, _, _, _, e
+		if recipe[2] > 0 and instant then
+			ok, a, _, _, _, e = pcall(instant, recipe[2])
+			if ok and e then return e end
+		end
+		if texture then
+			ok, a = pcall(texture, recipe[1])
+			if ok and a then return a end
+		end
+	end
+
+	local function Refresh()
+		local prof, find = Prof(), search:GetText():lower()
+		local who = Share.Crafters(prof)
+		local rows, known, lacking = {}, 0, 0
+		for _, recipe in ipairs(ns.Recipes.list[prof]) do
+			local names = who[recipe[1]]
+			if names then known = known + 1 else lacking = lacking + 1 end
+			if (names == nil) == missing then
+				local hit = find == "" or recipe[4]:lower():find(find, 1, true) ~= nil
+				for _, name in ipairs(not hit and names or {}) do
+					if name:lower():find(find, 1, true) then
+						hit = true
+						break
+					end
+				end
+				if hit then
+					rows[#rows + 1] = {
+						recipe = recipe[4], quality = recipe[3], icon = Icon(recipe), tip = recipe[2] > 0 and recipe[2] or nil, spellTip = recipe[1],
+						who = names and Who(names) or "", names = names,
+					}
+				end
+			end
+		end
+		list.empty:SetText(find ~= "" and "No match." or missing and "Nothing missing." or "No recipes known yet.")
+		list:SetData(rows)
+		modes[1].text:SetText("Known " .. known)
+		modes[2].text:SetText("Missing " .. lacking)
+		UI.Lit(modes[1], not missing)
+		UI.Lit(modes[2], missing)
+		if pick then
+			pcall(pick.GenerateMenu, pick)
+			pick:Relabel()
+		end
+		for name, chip in pairs(chips) do UI.Lit(chip, name == prof) end
+		foot:SetText(#rows .. " shown")
+	end
+
+	local function Build(page)
+		-- The game's dropdown picks the profession; where the client has none, one chip a profession
+		pick = UI.Dropdown(page, 150, function(root)
+			for _, name in ipairs(ns.Recipes.order) do
+				root:CreateRadio(name, function() return Prof() == name end, function() SetProf(name) end)
+			end
+		end, Prof)
+		local x, y = PAD, -8
+		if pick then
+			pick:SetPoint("TOPLEFT", PAD, -4)
+			x = PAD + 160
+		else
+			for _, name in ipairs(ns.Recipes.order) do
+				local width = math.floor(16 + #name * 5.6)
+				if x + width > W - PAD then x, y = PAD, y - 26 end
+				local chip = UI.Button(page, name, width, 22, "chip")
+				chip:SetPoint("TOPLEFT", x, y)
+				chip:SetScript("OnClick", function() SetProf(name) end)
+				chips[name] = chip
+				x = x + width + 4
+			end
+			x, y = PAD, y - 28
+		end
+		search = UI.Edit(page, 190, 22, "Recipe or member", "search")
+		search:SetPoint("TOPLEFT", x + 4, y + 3)
+		search:HookScript("OnTextChanged", function() UI.Refresh() end)
+		for i, isMissing in ipairs({ false, true }) do
+			local chip = UI.Button(page, "", 92, 22, "chip")
+			chip:SetPoint("TOPLEFT", x + 204 + (i - 1) * 96, y + 3)
+			chip:SetScript("OnClick", function()
+				missing = isMissing
+				UI.Refresh()
+			end)
+			modes[i] = chip
+		end
+		foot = UI.Note(page, "")
+		foot:SetPoint("TOPRIGHT", -PAD, y - 3)
+		local top = -y + 26
+		list = UI.Table(page, W, H - top, {
+			{ key = "icon", title = "", w = 16, icon = true },
+			{ key = "recipe", title = "Recipe", w = 250 },
+			{ key = "who", title = "Can make" },
+		}, 20, {
+			fill = function(row, d)
+				local color = not d.names and C.sec or ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[d.quality]
+				if color and color.r then
+					row.cells.recipe:SetTextColor(color.r, color.g, color.b)
+				else
+					color = color or C.text
+					row.cells.recipe:SetTextColor(color[1], color[2], color[3])
+				end
+				row.cells.icon:SetDesaturated(not d.names)
+			end,
+			onClick = function(d, button)
+				if button == "RightButton" and d.names and Online(d.names[1]) and d.names[1] ~= ns.Me() then UI.Whisper(d.names[1]) end
+			end,
+		})
+		list:SetPoint("TOPLEFT", 0, -top)
+		ns.recipesPage = { list = list, modes = modes, search = search }
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "recipes", group = "Professions", nav = "Recipes", title = "Recipes",
+		build = Build, refresh = Refresh,
+	}
+end

@@ -361,10 +361,11 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		end
 		-- A line about an item shows the game's own tooltip for it, as an item does anywhere else
 		row:SetScript("OnEnter", function(self)
-			local id = self.data and self.data.tip
-			if not id or dragging then return end
+			local id, spell = self.data and self.data.tip, self.data and self.data.spellTip
+			if not (id or spell) or dragging then return end
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:SetHyperlink("item:" .. id)
+			-- An enchant makes no item: its own spell is shown
+			if id then GameTooltip:SetHyperlink("item:" .. id) else pcall(GameTooltip.SetHyperlink, GameTooltip, "spell:" .. spell) end
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", GameTooltip_Hide)
@@ -1053,7 +1054,7 @@ function UI.Toggle(key)
 	if frame and frame:IsShown() then frame:Hide() else UI.Open(type(key) == "string" and key or (ns.db and ns.db.ui.page)) end
 end
 
-for _, signal in ipairs({ "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS" }) do
+for _, signal in ipairs({ "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS" }) do
 	ns.Listen(signal, UI.Refresh)
 end
 

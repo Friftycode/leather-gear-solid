@@ -1,5 +1,5 @@
 local DIR = ROOT .. "LeatherGearSolid/"
-local FILES = { "Core.lua", "Comm.lua", "Data.lua", "Store.lua", "Share.lua", "Bank.lua", "Gear.lua", "Groups.lua", "Map.lua", "Loot.lua", "UI.lua", "PagesGuild.lua", "PagesCommunity.lua", "PagesRaid.lua", "PagesLoot.lua", "PagesOfficer.lua" }
+local FILES = { "Core.lua", "Comm.lua", "Data.lua", "Recipes.lua", "Store.lua", "Share.lua", "Bank.lua", "Gear.lua", "Groups.lua", "Map.lua", "Loot.lua", "UI.lua", "PagesGuild.lua", "PagesCommunity.lua", "PagesRaid.lua", "PagesLoot.lua", "PagesOfficer.lua" }
 clock, timers, clients, sent = 1000, {}, {}, 0
 OBJECTS = {}
 local BASE = 1796100000
@@ -102,6 +102,9 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	env.GetNumLootItems = function() return 0 end
 	env.PlaySound = function() end
 	env.GetItemInfo = function(id) return nil end
+	-- the recipes this character knows, by spell
+	c.spells = {}
+	env.IsPlayerSpell = function(id) return c.spells[id] == true end
 	env.GetItemInfoInstant = function(id) return id, "Armor", "Cloth", "INVTYPE_HEAD", 134400 end
 	env.INVTYPE_HEAD = "Head"
 	env.GetAddOnMetadata = function() return "test" end

@@ -670,7 +670,7 @@ check("the wishlist of someone who left the guild stands in no line and is not p
 	g.wish["Left Person"] = { t = G.env.GetServerTime() - 50, items = { 18813 } }
 	local said
 	local send = M.ns.Comm.Send
-	M.ns.Comm.Send = function(message) if message.k == "H" then said = message.w end return send(message) end
+	M.ns.Comm.Send = function(message) if type(message) == "table" and message.k == "H" then said = message.w end return send(message) end
 	M.ns.Store.Hello() Run(10)
 	M.ns.Comm.Send = send
 	for _, c in ipairs(M.ns.Store.Wanters(18813)) do if c.name == "Left Person" then return false end end
@@ -985,6 +985,75 @@ do
 	SM.View(1) Run(1)
 	check("parts: a ten has nothing to pick", Chips() == "")
 	SM.View(nil) Run(1)
+	-- recipes: each member's own addon tells which it knows, and the guild sees who can make what
+	do
+		local ShM, ShO, ShG = M.ns.Share, O.ns.Share, G.ns.Share
+		local spells = { 18560, 12092, 3915, 2385, 18401 }
+		table.sort(spells)
+		local packed = ShM.Pack(spells)
+		local back, n = ShM.Unpack(packed), 0
+		for spell in pairs(back) do n = n + 1 end
+		check("recipes: a book packs to a few letters and comes back whole", n == 5 and back[18560] and back[2385] and #packed <= 15 and not packed:find("[^%w_%-]"))
+		local every = {}
+		for _, recipe in ipairs(M.ns.Recipes.list.Leatherworking) do every[#every + 1] = recipe[1] end
+		table.sort(every)
+		local all = ShM.Unpack(ShM.Pack(every))
+		local same = true
+		for _, spell in ipairs(every) do same = same and all[spell] == true end
+		check("recipes: the biggest book of all fits one record with room to spare", same and #ShM.Pack(every) < 1500)
+		check("recipes: letters that are no book give no recipes", next(ShM.Unpack("!!")) == nil and next(ShM.Unpack("")) == nil)
+
+		M.spells[18560], M.spells[12092], M.spells[7418] = true, true, true
+		O.spells[18560] = true
+		clock = clock + 200
+		ShM.UpdateRecipes() ShO.UpdateRecipes() Run(30)
+		local function Names(share, prof, spell)
+			local names = share.Crafters(prof)[spell] or {}
+			table.sort(names)
+			return table.concat(names, ",")
+		end
+		check("recipes: the guild sees who knows a recipe", Names(ShG, "Tailoring", 18560) == "Mira Dale,Olaf Reed" and Names(ShG, "Tailoring", 12092) == "Mira Dale" and Names(ShO, "Enchanting", 7418) == "Mira Dale")
+		check("recipes: a recipe nobody knows has nobody", ShG.Crafters("Tailoring")[18401] == nil and next(ShG.Crafters("Alchemy")) == nil)
+		local before = sent
+		ShM.UpdateRecipes() Run(10)
+		check("recipes: nothing is sent again while nothing changed", sent == before)
+		M.spells[18401] = true
+		Event(M, "NEW_RECIPE_LEARNED") Run(60)
+		check("recipes: a recipe learned reaches the guild by itself", Names(ShG, "Tailoring", 18401) == "Mira Dale")
+		-- a made-up record: a profession that is none, a book of the wrong letters
+		M.ns.Comm.Send({ k = "X", c = "C", r = { { id = "Nils Voss", t = G.env.GetServerTime(), r = { { "Tailoring", "bad book!" } } }, { id = "Pia Holt", t = G.env.GetServerTime(), r = { { "Juggling", "AB" } } } } })
+		Run(10)
+		check("recipes: a book that is no book is not taken", next(G.ns.G().recipes["Nils Voss"].r) == nil and next(G.ns.G().recipes["Pia Holt"].r) == nil and Names(ShG, "Tailoring", 18560) == "Mira Dale,Olaf Reed")
+
+		G.ns.UI.Open("recipes") Run(1)
+		local page = G.ns.recipesPage
+		G.ns.db.ui.recipes = "Tailoring"
+		G.ns.UI.Refresh() Run(1)
+		local function Rows()
+			local out = {}
+			for i, d in ipairs(page.list.list) do out[i] = d.recipe end
+			return table.concat(out, ",")
+		end
+		local total = #G.ns.Recipes.list.Tailoring
+		check("recipes page: the recipes someone knows, by name, with who knows them", Rows() == "Bolt of Runecloth,Dreamweave Circlet,Mooncloth"
+			and page.list.list[3].who:find("Mira Dale", 1, true) ~= nil and page.list.list[3].who:find("Olaf Reed", 1, true) ~= nil and page.list.list[3].tip == 14342
+			and page.list.list[1].who:find("Olaf Reed", 1, true) == nil)
+		check("recipes page: how many are known and how many nobody knows", page.modes[1].text:GetText() == "Known 3" and page.modes[2].text:GetText() == "Missing " .. (total - 3) and page.modes[1].lit and not page.modes[2].lit)
+		page.modes[2].handlers.OnClick(page.modes[2]) Run(1)
+		check("recipes page: one click lists what nobody knows yet", #page.list.list == total - 3 and page.list.list[1].who == "" and page.modes[2].lit and not Rows():find("Mooncloth,", 1, true))
+		page.modes[1].handlers.OnClick(page.modes[1]) Run(1)
+		page.search:SetText("olaf") Run(1)
+		check("recipes page: a member's name finds what that member can make", Rows() == "Mooncloth")
+		page.search:SetText("circlet") Run(1)
+		check("recipes page: a recipe's name finds the recipe", Rows() == "Dreamweave Circlet")
+		page.search:SetText("") Run(1)
+		G.ns.db.ui.recipes = "Enchanting"
+		G.ns.UI.Refresh() Run(1)
+		check("recipes page: an enchant makes no item and shows its spell", #page.list.list == 1 and page.list.list[1].tip == nil and page.list.list[1].spellTip == 7418)
+		G.ns.db.ui.recipes = nil
+		G.ns.UI.Refresh() Run(1)
+		check("recipes page: with nothing picked, the profession the guild knows most of", page.list.list[1] ~= nil and page.list.list[1].recipe == "Bolt of Runecloth")
+	end
 	qa[#qa + 1] = { "Nora Finch", 3, "Hunter" }
 	for _, c in ipairs({ G, O, M }) do Event(c, "GUILD_ROSTER_UPDATE") end
 	local N = NewClient("Nora", "Finch", "Quality Guild", 3, qa)

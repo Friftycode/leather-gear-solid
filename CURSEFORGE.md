@@ -31,6 +31,7 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 ## Professions
 
 - **Crafters** - Who in the guild has which profession.
+- **Recipes** - Every recipe of a profession with the guildmates who know it, and the recipes nobody knows yet. Members who run the addon are listed.
 - **Bank** - The guild bank as a member last saw it, searchable from anywhere.
 
 ## For officers

@@ -566,11 +566,156 @@ function Share.Skills()
 	return rows
 end
 
+-- Recipes -------------------------------------------------------------------
+-- What a member's own addon tells the guild about each of its professions: the recipes that character knows.
+-- A book is sent as the steps from one spell to the next, so a tailor's whole book is a few hundred letters.
+
+local DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+local digitOf = {}
+for i = 1, #DIGITS do digitOf[DIGITS:byte(i)] = i - 1 end
+
+-- Spells in rising order. Five bits a letter; a letter in the upper half says the number goes on.
+function Share.Pack(spells)
+	local out, last = {}, 0
+	for _, spell in ipairs(spells) do
+		local step = spell - last
+		last = spell
+		repeat
+			local low = step % 32
+			step = (step - low) / 32
+			local digit = low + (step > 0 and 32 or 0)
+			out[#out + 1] = DIGITS:sub(digit + 1, digit + 1)
+		until step == 0
+	end
+	return table.concat(out)
+end
+
+function Share.Unpack(text)
+	local set, spell, step, scale = {}, 0, 0, 1
+	for i = 1, #text do
+		local digit = digitOf[text:byte(i)]
+		if not digit or scale > 33554432 then return set end
+		step = step + (digit % 32) * scale
+		if digit >= 32 then
+			scale = scale * 32
+		else
+			spell = spell + step
+			set[spell] = true
+			step, scale = 0, 1
+		end
+	end
+	return set
+end
+
+local hasRecipes = {}
+for _, name in ipairs(ns.Recipes.order) do hasRecipes[name] = true end
+
+Define({
+	key = "C", field = "recipes", signal = "RECIPES",
+	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
+	clean = function(_, r)
+		if not Member(r.id) or type(r.r) ~= "table" then return nil end
+		local books = {}
+		for i = 1, #ns.Recipes.order do
+			local entry = r.r[i]
+			if type(entry) ~= "table" or not hasRecipes[entry[1]] or type(entry[2]) ~= "string" or #entry[2] > 3000 or entry[2]:find("[^%w_%-]") then break end
+			books[i] = { entry[1], entry[2] }
+		end
+		return { r = books }
+	end,
+})
+
+local function Knows(spell)
+	if C_SpellBook and C_SpellBook.IsSpellKnown then
+		local ok, known = pcall(C_SpellBook.IsSpellKnown, spell)
+		if ok and known then return true end
+	end
+	if IsPlayerSpell then
+		local ok, known = pcall(IsPlayerSpell, spell)
+		if ok and known then return true end
+	end
+	return false
+end
+
+local function OwnBooks()
+	local books = {}
+	for _, prof in ipairs(ns.Recipes.order) do
+		local known = {}
+		for _, recipe in ipairs(ns.Recipes.list[prof]) do
+			if Knows(recipe[1]) then known[#known + 1] = recipe[1] end
+		end
+		if #known > 0 then
+			table.sort(known)
+			books[#books + 1] = { prof, Share.Pack(known) }
+		end
+	end
+	return books
+end
+
+local function BookSignature(books)
+	local parts = {}
+	for i, book in ipairs(books or {}) do parts[i] = book[1] .. ":" .. book[2] end
+	return table.concat(parts, "|")
+end
+
+-- Sent only when something in it changed
+function Share.UpdateRecipes()
+	local g, me = ns.G(), ns.Me()
+	if not g then return end
+	local books = OwnBooks()
+	local have = g.recipes and g.recipes[me]
+	if BookSignature(have and have.r) == BookSignature(books) then return end
+	-- Right after logging in the game may not have the spells yet: an empty answer then is not news
+	if #books == 0 and GetTime() < (Share.recipesFrom or 0) + 120 then return end
+	Put("C", me, { r = books })
+end
+
+-- Who can make what: per profession, spell to the names that know it. Members who left are not counted.
+local crafters
+local function Crafters()
+	if crafters then return crafters end
+	crafters = {}
+	local g, valid = ns.G(), {}
+	for _, prof in ipairs(ns.Recipes.order) do
+		crafters[prof], valid[prof] = {}, {}
+		for _, recipe in ipairs(ns.Recipes.list[prof]) do valid[prof][recipe[1]] = true end
+	end
+	for name, record in pairs(g and g.recipes or {}) do
+		if not ns.rosterReady or ns.roster[name] then
+			for _, book in ipairs(record.r or {}) do
+				local of = crafters[book[1]]
+				for spell in pairs(of and Share.Unpack(book[2]) or {}) do
+					if valid[book[1]][spell] then
+						of[spell] = of[spell] or {}
+						table.insert(of[spell], name)
+					end
+				end
+			end
+		end
+	end
+	return crafters
+end
+
+function Share.Crafters(prof)
+	return Crafters()[prof] or {}
+end
+
+for _, signal in ipairs({ "RECIPES", "ROSTER" }) do
+	ns.Listen(signal, function() crafters = nil end)
+end
+
 ns.On("PLAYER_ENTERING_WORLD", function()
 	if Share.started then return end
 	Share.started = true
+	Share.recipesFrom = GetTime()
 	ns.After(25, Share.UpdateMe)
+	ns.After(40, Share.UpdateRecipes)
 end)
+for _, event in ipairs({ "NEW_RECIPE_LEARNED", "LEARNED_SPELL_IN_SKILL_LINE", "SPELLS_CHANGED", "TRADE_SKILL_LIST_UPDATE" }) do
+	ns.On(event, function()
+		if Share.started then ns.Debounce("recipes", 30, Share.UpdateRecipes) end
+	end)
+end
 for _, event in ipairs({ "SKILL_LINES_CHANGED", "CHAT_MSG_SKILL" }) do
 	ns.On(event, function()
 		if Share.started and not Share.reading then ns.Debounce("profile", 20, Share.UpdateMe) end
