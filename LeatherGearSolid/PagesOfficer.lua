@@ -30,7 +30,7 @@ end
 -- in it. Nothing is typed to place a player: you click the place, then the member.
 
 do
-	local slots, members, card, nameEdit, teamEdit, count, search, importButton, mainChip, removeTeam, pick
+	local slots, members, card, teamEdit, count, search, importButton, mainChip, removeTeam, pick
 	local roleButtons, classChips, teamChips, addChips, moveChips = {}, {}, {}, {}, {}
 	local picked, loaded
 	-- The teams sit on a strip of their own above the places
@@ -66,7 +66,7 @@ do
 		end
 		-- A forty is two teams: what belongs to one team is set on that team
 		local forty = raid ~= nil and raid.id == Store.FORTY
-		for _, chip in ipairs(addChips) do chip:SetShown(#teams < Store.MAX_TEAMS) end
+		for _, chip in ipairs(addChips) do chip:SetShown(not pick and #teams < Store.MAX_TEAMS) end
 		removeTeam:SetShown(not forty)
 		teamEdit:SetShown(not forty)
 		mainChip:SetShown(raid ~= nil and not forty)
@@ -150,7 +150,6 @@ do
 		if key ~= loaded then
 			loaded = key
 			if not card.spec:HasFocus() then card.spec:SetText(row and Store.RowSpec(row) or "") end
-			if not nameEdit:HasFocus() then nameEdit:SetText(raid and raid.raid or "") end
 			if not teamEdit:HasFocus() then teamEdit:SetText(raid and raid.name or "") end
 		end
 
@@ -206,6 +205,15 @@ do
 					end)
 				end
 			end
+			-- A new team, of ten or of twenty
+			if #(Store.Teams()) < Store.MAX_TEAMS then
+				if root.CreateDivider then root:CreateDivider() end
+				for _, size in ipairs({ 20, 10 }) do
+					root:CreateButton(("New team of %d"):format(size), function()
+						if Store.TeamAdd(size) then picked, loaded = nil, nil end
+					end)
+				end
+			end
 		end, function()
 			local raid = Store.Team()
 			return raid and raid.name or ""
@@ -235,14 +243,14 @@ do
 				end)
 		end)
 		mainChip = UI.Button(page, "Main", 50, 22, "chip")
-		mainChip:SetPoint("RIGHT", removeTeam, "LEFT", -6, 0)
 		mainChip:SetScript("OnClick", function()
 			local team = Store.Team()
 			if team then Store.TeamMain(team.id) end
 		end)
 		UI.Tip(mainChip, "Main team", "The team shown first.")
-		teamEdit = UI.Edit(page, 96, 22, "Team name")
-		teamEdit:SetPoint("RIGHT", mainChip, "LEFT", -6, 0)
+		teamEdit = UI.Edit(page, 110, 22, "Team name")
+		teamEdit:SetPoint("RIGHT", removeTeam, "LEFT", -8, 0)
+		mainChip:SetPoint("RIGHT", teamEdit, "LEFT", -10, 0)
 		teamEdit:SetMaxLetters(16)
 		local function SaveTeam()
 			local team = Store.Team()
@@ -255,9 +263,10 @@ do
 			SaveTeam()
 		end)
 		teamEdit:HookScript("OnEditFocusLost", SaveTeam)
+		-- Where the client has no dropdown, new teams are two chips
 		for i, size in ipairs({ 20, 10 }) do
 			local chip = UI.Button(page, "+" .. size, 34, 22, "chip")
-			chip:SetPoint("RIGHT", teamEdit, "LEFT", -10 - (i - 1) * 38, 0)
+			chip:SetPoint("RIGHT", mainChip, "LEFT", -10 - (i - 1) * 38, 0)
 			chip:SetScript("OnClick", function()
 				if Store.TeamAdd(size) then picked, loaded = nil, nil end
 			end)
@@ -270,21 +279,8 @@ do
 		strip:SetPoint("TOPRIGHT", 0, -TOP)
 
 		-- Left: the places
-		Field(page, "Raid", PAD, -14 - TOP)
-		nameEdit = UI.Edit(page, 130, 22, "Raid name")
-		nameEdit:SetPoint("TOPLEFT", PAD + 38, -9 - TOP)
-		nameEdit:SetMaxLetters(40)
-		local function SaveName()
-			local team = Store.Team()
-			if nameEdit:GetText() ~= (team and team.raid or "") then Store.RaidName(nameEdit:GetText()) end
-		end
-		nameEdit:SetScript("OnEnterPressed", function(self)
-			self:ClearFocus()
-			SaveName()
-		end)
-		nameEdit:HookScript("OnEditFocusLost", SaveName)
 		count = UI.Text(page, "small", C.muted)
-		count:SetPoint("TOPRIGHT", page, "TOPLEFT", SLOT_W - PAD, -14 - TOP)
+		count:SetPoint("TOPLEFT", PAD, -14 - TOP)
 		slots = UI.Table(page, SLOT_W, H - 38 - 34 - TOP, {
 			{ key = "n", title = "#", w = 16, align = "RIGHT", color = C.muted },
 			{ key = "role", title = "Role", w = 46 },

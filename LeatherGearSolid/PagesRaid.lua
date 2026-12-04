@@ -99,7 +99,7 @@ do
 		end
 		list:SetData(rows)
 		summary:SetText(raid and ("%s:  |cff9ed4ffTanks %d/%d|r   |cff70db8cHealers %d/%d|r   |cfff2b35eDPS %d/%d|r   |cffccc3b0%d of %d places filled, %d online|r"):format(
-			raid.raid, count.Tank[1], count.Tank[2], count.Healer[1], count.Healer[2], count.DPS[1], count.DPS[2], signed, #places, on) or "")
+			raid.name, count.Tank[1], count.Tank[2], count.Healer[1], count.Healer[2], count.DPS[1], count.DPS[2], signed, #places, on) or "")
 		local by = stamp and ((g.raid and g.raid.t > stamp.t) and g.raid or stamp)
 		foot:SetText(raid and by and by.t > 0 and ("Changed %s by %s."):format(UI.Ago(by.t), by.by) or "")
 		edit:SetShown(ns.IsOfficer(me))
