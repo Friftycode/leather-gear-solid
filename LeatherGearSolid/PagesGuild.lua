@@ -693,10 +693,12 @@ do
 		return name == ns.Me() or (m ~= nil and m.online == true)
 	end
 
+	local ALL = "All"
+
 	-- The profession looked at last, or the one the guild knows most of
 	local function Prof()
 		local saved = ns.db and ns.db.ui.recipes
-		if saved and ns.Recipes.list[saved] then return saved end
+		if saved == ALL or saved and ns.Recipes.list[saved] then return saved end
 		local best, most = ns.Recipes.order[1], 0
 		for _, name in ipairs(ns.Recipes.order) do
 			local n = 0
@@ -771,6 +773,13 @@ do
 
 	-- One line an item: the recipes that make the same item are one, and whoever knows any of them can make it
 	local function Lines(prof)
+		if prof == ALL then
+			local lines = {}
+			for _, name in ipairs(ns.Recipes.order) do
+				for _, line in ipairs(Lines(name)) do lines[#lines + 1] = line end
+			end
+			return lines
+		end
 		local who, lines, byKey = Share.Crafters(prof), {}, {}
 		for _, recipe in ipairs(ns.Recipes.list[prof]) do
 			local key = recipe[2] > 0 and ("i" .. recipe[2]) or ("s" .. recipe[1])
@@ -830,8 +839,10 @@ do
 
 	local function Build(page)
 		-- The game's dropdown picks the profession; where the client has none, one chip a profession
+		local names = { ALL }
+		for _, name in ipairs(ns.Recipes.order) do names[#names + 1] = name end
 		pick = UI.Dropdown(page, 150, function(root)
-			for _, name in ipairs(ns.Recipes.order) do
+			for _, name in ipairs(names) do
 				root:CreateRadio(name, function() return Prof() == name end, function() SetProf(name) end)
 			end
 		end, Prof)
@@ -840,7 +851,7 @@ do
 			pick:SetPoint("TOPLEFT", PAD, -4)
 			x = PAD + 160
 		else
-			for _, name in ipairs(ns.Recipes.order) do
+			for _, name in ipairs(names) do
 				local width = math.floor(16 + #name * 5.6)
 				if x + width > W - PAD then x, y = PAD, y - 26 end
 				local chip = UI.Button(page, name, width, 22, "chip")

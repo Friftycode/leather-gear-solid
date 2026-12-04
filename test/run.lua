@@ -1287,7 +1287,18 @@ do
 		for _, d in ipairs(recipesPage.list.list) do if d.recipe == "Mooncloth" then moon = d end end
 		check("cooldowns: the recipe line says who is ready and how long the others have left", moon ~= nil and moon.who:find("ready", 1, true) ~= nil and moon.who:find("3d", 1, true) ~= nil
 			and moon.tipLines[2]:find("ready", 1, true) or moon.tipLines[3]:find("ready", 1, true))
+		G.ns.db.ui.recipes = "All"
+		G.ns.UI.Refresh() Run(1)
+		local inAll = moon and #recipesPage.list.list or 0
+		local found
+		for _, d in ipairs(recipesPage.list.list) do if d.recipe == "Mooncloth" then found = true end end
+		G.ns.db.ui.recipes = "Tailoring"
+		check("recipes: All shows every profession's recipes", found == true)
 		recipesPage.search:SetText("") G.ns.UI.Refresh() Run(1)
+		local tailoring = #recipesPage.list.list
+		G.ns.db.ui.recipes = "All" G.ns.UI.Refresh() Run(1)
+		check("recipes: All has more lines than one profession", #recipesPage.list.list > tailoring, #recipesPage.list.list .. " " .. tailoring)
+		G.ns.db.ui.recipes = "Tailoring" G.ns.UI.Refresh() Run(1)
 		local stampBefore = O.ns.G().recipes["Olaf Reed"].t
 		Event(O, "SPELL_UPDATE_COOLDOWN") Event(O, "SPELL_UPDATE_COOLDOWN") Event(O, "SPELL_UPDATE_COOLDOWN") Run(40)
 		check("cooldowns: cooldown events with nothing new change nothing", O.ns.G().recipes["Olaf Reed"].t == stampBefore)
