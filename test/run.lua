@@ -1234,6 +1234,19 @@ do
 		page.modes[2].handlers.OnClick(page.modes[2]) Run(1)
 		check("recipes page: a long list has a scroll bar", page.list.scrollBar:IsShown())
 		do
+			local thumb, down = page.list.scrollThumb, true
+			G.env.IsMouseButtonDown = function() return down end
+			G.env.GetCursorPosition = function() return 0, 500 end
+			rawset(thumb, "GetTop", function() return 510 end)
+			rawset(page.list.scrollBar, "GetEffectiveScale", function() return 1 end)
+			thumb.handlers.OnMouseDown(thumb)
+			local following = thumb.handlers.OnUpdate ~= nil
+			down = false
+			if thumb.handlers.OnUpdate then thumb.handlers.OnUpdate(thumb, 0.1) end
+			check("scroll bar: the handle follows the mouse only while the button is held", following and thumb.handlers.OnUpdate == nil and not rawget(thumb, "held"))
+			G.env.IsMouseButtonDown, G.env.GetCursorPosition = nil, nil
+		end
+		do
 			local seen, twice, items = {}, false, {}
 			for _, d in ipairs(page.list.list) do
 				local key = d.tip or ("s" .. d.spellTip)

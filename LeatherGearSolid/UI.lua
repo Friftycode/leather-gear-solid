@@ -440,12 +440,19 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		return y / scale
 	end
 
-	thumb:RegisterForDrag("LeftButton")
+	-- Let go of the handle: it stops following the mouse. No drag is registered on it, since a drag would take
+	-- the button's release away from OnMouseUp.
+	local function Release(self)
+		self.held = nil
+		self:SetScript("OnUpdate", nil)
+		Tint(self:IsMouseOver())
+	end
 	thumb:SetScript("OnMouseDown", function(self)
 		local y, topY = CursorY(), self:GetTop()
 		if not y or type(topY) ~= "number" then return end
 		self.held, self.grab = true, topY - y
 		self:SetScript("OnUpdate", function()
+			if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then return Release(self) end
 			local now, barTop = CursorY(), bar:GetTop()
 			if not now or type(barTop) ~= "number" then return end
 			local h, len = Length()
@@ -459,11 +466,8 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 			end
 		end)
 	end)
-	thumb:SetScript("OnMouseUp", function(self)
-		self.held = nil
-		self:SetScript("OnUpdate", nil)
-		Tint(self:IsMouseOver())
-	end)
+	thumb:SetScript("OnMouseUp", Release)
+	thumb:SetScript("OnHide", Release)
 	bar:SetScript("OnClick", function()
 		local y, thumbTop = CursorY(), thumb:GetTop()
 		if not y or type(thumbTop) ~= "number" then return end
@@ -565,6 +569,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 
 		local function Track(self, elapsed)
 			local drag = dragging
+			if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then return self:StopDrag(true) end
 			local slot, at = self:DragSlot()
 			-- Held past the top or the bottom, the list rolls on, so a line can go further than what is in view
 			drag.wait = (drag.wait or 0) - elapsed
