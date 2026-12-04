@@ -25,7 +25,7 @@ Nobody sees another member's wishlist until the lists are locked, officers neith
 - Polls: the officers ask, every member has one vote.
 
 **Raids**, under the headings Raid and Loot
-- Raid team: who has which place, and how well each role is covered, with one team per raid size (ten, twenty, forty) and the raid leads marked.
+- Raid team: who has which place, and how well each role is covered, with one team per raid size (ten, twenty, forty) and the raid leads marked; two teams of twenty can be looked at as one forty.
 - Raid nights: answer Coming, Maybe or Can't, and see who else is coming.
 - Gear check: item level, empty slots and missing enchants for each raider.
 - My wishlist: add items, then drag them into order or move them with Up and Down.

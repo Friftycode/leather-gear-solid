@@ -17,7 +17,7 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 
 ## Raids
 
-- **Raid team** - Every place with its role, class and player, and how well each role is covered. One team per raid size: ten, twenty and forty players, and more than one of a size. The raid leads are marked.
+- **Raid team** - Every place with its role, class and player, and how well each role is covered. One team per raid size: ten, twenty and forty players, and more than one of a size. The raid leads are marked. Tick two teams of twenty to see them as one forty.
 - **Raid nights** - Answer Coming, Maybe or Can't, and see who else is coming. Officers record attendance.
 - **Gear check** - Item level, empty slots and missing enchants for each raider.
 
@@ -37,7 +37,7 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 
 ## For officers
 
-- **Raid team** - Add teams and places, set role and wanted classes, put members in them with a click and mark the raid leads.
+- **Raid team** - Add teams and places, set role and wanted classes, put members in them with a click and mark the raid leads. Drag a place to a new spot in its ten, onto a place in another ten to swap, or move it to another team.
 - **Raid nights** - Plan the next ones with day, time and a note.
 - **Notices and polls** - Post what the guild should know and ask what it thinks.
 - **Wishlists** - Change any member's wishlist: add, remove and put in order.

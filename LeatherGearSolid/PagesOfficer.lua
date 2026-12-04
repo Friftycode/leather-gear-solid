@@ -20,7 +20,7 @@ end
 
 do
 	local slots, members, card, nameEdit, teamEdit, count, search, importButton, mainChip, removeTeam, pick
-	local roleButtons, classChips, teamChips, addChips = {}, {}, {}, {}
+	local roleButtons, classChips, teamChips, addChips, moveChips = {}, {}, {}, {}, {}
 	local picked, loaded, armed, armedTeam
 	-- The teams sit on a strip of their own above the places
 	local TOP = 28
@@ -37,6 +37,8 @@ do
 
 	local function Refresh()
 		local g, rows, signed = ns.G(), {}, 0
+		-- A forty looked at on the Raid team page is two teams; a team is set up here one at a time
+		if Store.view == Store.FORTY then Store.view, Store.part = nil, nil end
 		local teams, main, stamp = Store.Teams()
 		local raid = g and Store.Team()
 		local placed = {}
@@ -89,8 +91,24 @@ do
 			card.remove:SetOn(row.p ~= nil)
 			card.lead:SetOn(row.p ~= nil)
 			UI.Lit(card.lead, row.ld == true)
-			card.up:SetOn(picked > 1)
-			card.down:SetOn(picked < #rows)
+			-- The other teams in their own order, read left to right up to the Remove button
+			local others = {}
+			for _, team in ipairs(teams) do
+				if team.id ~= raid.id then others[#others + 1] = team end
+			end
+			local n = math.min(#others, #moveChips)
+			for k = 1, n do
+				local chip = moveChips[n - k + 1]
+				chip.id = others[k].id
+				chip.text:SetText(others[k].name)
+				chip:Show()
+			end
+			for i = n + 1, #moveChips do moveChips[i]:Hide() end
+			card.moveTo:SetShown(n > 0)
+			if n > 0 then
+				card.moveTo:ClearAllPoints()
+				card.moveTo:SetPoint("RIGHT", moveChips[n], "LEFT", -8, 0)
+			end
 		end
 		local key = (raid and raid.id or 0) .. ":" .. (picked or 0) .. ":" .. math.max(stamp and stamp.t or 0, g and g.raid and g.raid.t or 0)
 		if key ~= loaded then
@@ -228,6 +246,14 @@ do
 				picked, loaded = d.n, nil
 				UI.Refresh()
 			end,
+			-- Inside a group of ten a place takes a new place; dropped on a place of another group the two change
+			drag = {
+				noIcon = true,
+				group = function(i) return math.ceil(i / 10) end,
+				drop = function(d, to)
+					if Store.RaidDrop(d.n, to) then picked, loaded = to, nil end
+				end,
+			},
 			fill = function(row, d)
 				local rc = ns.ROLE_COLOR[d.role] or C.text
 				row.cells.role:SetTextColor(rc[1], rc[2], rc[3])
@@ -286,16 +312,19 @@ do
 			loaded = nil
 		end)
 		UI.Tip(delete, "Remove this place", "Takes the place out of the team.")
-		card.down = UI.Button(body, "Move down", 92, 22)
-		card.down:SetPoint("RIGHT", delete, "LEFT", -6, 0)
-		card.down:SetScript("OnClick", function()
-			if Store.RaidMove(picked, 1) then picked, loaded = picked + 1, nil end
-		end)
-		card.up = UI.Button(body, "Move up", 78, 22)
-		card.up:SetPoint("RIGHT", card.down, "LEFT", -6, 0)
-		card.up:SetScript("OnClick", function()
-			if Store.RaidMove(picked, -1) then picked, loaded = picked - 1, nil end
-		end)
+		-- To another team, where it takes an open place of its role
+		for i = 1, Store.MAX_TEAMS - 1 do
+			local chip = UI.Button(body, "", 58, 22, "chip")
+			chip:SetPoint("RIGHT", i == 1 and delete or moveChips[i - 1], "LEFT", -6, 0)
+			chip:SetScript("OnClick", function(self)
+				local at, why = Store.RaidToTeam(picked, self.id)
+				if at then picked, loaded = nil, nil elseif why then ns.Print(why) end
+			end)
+			UI.Tip(chip, "Move to this team", "The place changes with an open place of its role there.")
+			moveChips[i] = chip
+		end
+		card.moveTo = UI.Label(body, "Move to")
+		ns.moveChips = moveChips
 		local rule = UI.Line(body)
 		rule:SetHeight(1)
 		rule:SetPoint("TOPLEFT", 0, -36)

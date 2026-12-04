@@ -692,11 +692,62 @@ function Store.Teams()
 	return teams.list, main and main.id, teams
 end
 
+-- A forty looked at as two of the teams of twenty, picked by whoever looks: nothing is sent or changed by it
+local FORTY = "40"
+Store.FORTY = FORTY
+
+function Store.FortyPicks()
+	local ui = ns.db and ns.db.ui
+	if not ui then return {} end
+	if type(ui.forty) ~= "table" then ui.forty = {} end
+	return ui.forty
+end
+
+local function Forty(g)
+	local picks, a, b = Store.FortyPicks(), nil, nil
+	for _, team in ipairs(g.teams.list) do
+		if team.id == picks[1] then a = team elseif team.id == picks[2] then b = team end
+	end
+	if not a or not b or #a.rows ~= 20 or #b.rows ~= 20 then return nil end
+	local rows = {}
+	for i = 1, 20 do rows[i], rows[20 + i] = a.rows[i], b.rows[i] end
+	return { id = FORTY, name = "40 man", raid = a.raid, rows = rows, halves = { a, b } }
+end
+
+-- A team of twenty in or out of the forty; two make it, and a third takes the place of the first
+function Store.FortyPick(id)
+	local picks = Store.FortyPicks()
+	for i, have in ipairs(picks) do
+		if have == id then
+			table.remove(picks, i)
+			if Store.view == FORTY then Store.view, Store.part = nil, nil end
+			ns.Fire("RAID")
+			return
+		end
+	end
+	picks[#picks + 1] = id
+	if #picks > 2 then table.remove(picks, 1) end
+	local g = ns.G()
+	if g and #picks == 2 then
+		-- In the order the teams stand in
+		local order = {}
+		for i, team in ipairs(g.teams.list) do order[team.id] = i end
+		table.sort(picks, function(a, b) return (order[a] or 99) < (order[b] or 99) end)
+		if Forty(g) then return Store.View(FORTY) end
+	end
+	ns.Fire("RAID")
+end
+
 -- The team the pages show and the officers change: the one picked, or the main one
 function Store.Team(id)
 	local g = ns.G()
 	if not g then return nil end
 	Reconcile(g)
+	if (id or Store.view) == FORTY then
+		local forty = Forty(g)
+		if forty then return forty end
+		if id == FORTY then return nil end
+	end
 	return TeamOf(g.teams, id or Store.view) or MainTeam(g.teams)
 end
 
@@ -706,7 +757,8 @@ function Store.Parts(team)
 	local n, out = team and #team.rows or 0, {}
 	if n > 20 then
 		for h = 1, math.ceil(n / 20) do
-			out[#out + 1] = { key = "h" .. h, first = (h - 1) * 20 + 1, last = math.min(n, h * 20), name = ("20 man (%d)"):format(h) }
+			local of = team.halves and team.halves[h]
+			out[#out + 1] = { key = "h" .. h, first = (h - 1) * 20 + 1, last = math.min(n, h * 20), name = of and of.name or ("20 man (%d)"):format(h) }
 		end
 	end
 	if n > 10 then
@@ -784,7 +836,7 @@ end
 -- Sets the rows, and the raid's name, of the team being looked at
 function Store.SetRaid(rows, name)
 	local g, me = ns.G(), ns.Me()
-	if not g or not ns.IsOfficer(me) then return false end
+	if not g or not ns.IsOfficer(me) or Store.view == FORTY then return false end
 	Reconcile(g)
 	local teams = g.teams
 	local team = TeamOf(teams, Store.view) or MainTeam(teams)
@@ -880,8 +932,7 @@ local function Edit(change)
 	local team = Store.Team()
 	local rows = CleanRows(team and team.rows)
 	local result = change(rows)
-	if result == false then return false end
-	Store.SetRaid(rows)
+	if result == false or not Store.SetRaid(rows) then return false end
 	return result or true
 end
 
@@ -946,6 +997,51 @@ function Store.RaidClass(i, class)
 		end
 		row.c[#row.c + 1] = class
 	end)
+end
+
+-- A place goes to another place of its team. Inside its group of ten the places between close up; into
+-- another group the two places change, so every group keeps its size.
+function Store.RaidDrop(from, to)
+	return Edit(function(rows)
+		if not rows[from] or not rows[to] or from == to then return false end
+		if math.ceil(from / 10) == math.ceil(to / 10) then
+			table.insert(rows, to, table.remove(rows, from))
+		else
+			rows[from], rows[to] = rows[to], rows[from]
+		end
+	end)
+end
+
+-- The open place of a role that suits a player best: one that wants their class, else the first
+local function OpenPlace(rows, row)
+	local class = row.p and row.pc or row.c[1]
+	local any
+	for j, r in ipairs(rows) do
+		if not r.p and r.r == row.r then
+			for _, c in ipairs(r.c) do
+				if c == class then return j end
+			end
+			any = any or j
+		end
+	end
+	return any
+end
+
+-- A place goes whole to another team, where it changes places with an open place of its role
+function Store.RaidToTeam(i, id)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) or Store.view == FORTY then return false end
+	Reconcile(g)
+	local here = TeamOf(g.teams, Store.view) or MainTeam(g.teams)
+	local there = TeamOf(g.teams, id)
+	if not here or not there or here == there or not here.rows[i] then return false end
+	local row = here.rows[i]
+	local at = OpenPlace(there.rows, row)
+	if not at then return false, ("%s has no open %s place."):format(there.name, row.r) end
+	here.rows, there.rows = CleanRows(here.rows), CleanRows(there.rows)
+	here.rows[i], there.rows[at] = there.rows[at], here.rows[i]
+	Commit(g)
+	return at
 end
 
 function Store.RaidMove(i, delta)

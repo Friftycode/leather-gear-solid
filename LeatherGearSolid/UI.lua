@@ -281,6 +281,8 @@ end
 -- tip, an item number, shows that item's tooltip under the mouse.
 -- cols: { key, title, w (or flex), align, font, color, icon, sub, class }. opts: build, fill, onClick, selected, empty, noHeader
 -- opts.drag = { on = may lines be moved now, drop = function(data, place) }: a line can be dragged to another place.
+-- With drag.group(index), lines are moved within their group; a line dropped on a line of another group is
+-- dropped on that line's place, and the two change places.
 -- A class column shows the class icon of the row's member.
 function UI.Table(parent, width, height, cols, rowH, opts)
 	opts = opts or {}
@@ -439,6 +441,28 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		held.icon = held:CreateTexture(nil, "ARTWORK")
 		held.icon:SetAllPoints()
 		held.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		-- The line of another group that a dropped line would change places with
+		local box = CreateFrame("Frame", nil, t)
+		local level = t:GetFrameLevel()
+		if type(level) == "number" then box:SetFrameLevel(level + 20) end
+		box:SetHeight(rowH)
+		UI.Box(box, { C.accent[1], C.accent[2], C.accent[3], 0.12 }, C.accent)
+		box:Hide()
+		local group = opts.drag.group
+
+		-- What a drop does now: the place the line goes to, and whether it changes places with the line there
+		local function Target(self, from)
+			local slot, at = self:DragSlot()
+			if not slot then return nil end
+			if group and at >= 0 then
+				local over = self.offset + math.floor(at) + 1
+				if over ~= from and self.list[over] and group(over) ~= group(from) then return over, true end
+			end
+			if slot == from or slot == from - 1 then return nil end
+			local to = slot < from and slot + 1 or slot
+			if group and group(to) ~= group(from) then return nil end
+			return to, false, slot
+		end
 
 		-- How many lines stand above the mouse, and how far down the list the mouse is in lines. Nothing when
 		-- the mouse has left the list sideways: letting go there leaves everything as it was.
@@ -465,10 +489,15 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 				slot = self:DragSlot()
 			end
 			-- Right above or right below itself is where the line already is
-			local moves = slot and slot ~= drag.from and slot ~= drag.from - 1
-			line:SetShown(moves or false)
-			if moves then
-				local y = -top - (slot - self.offset) * rowH + 1
+			local to, swap, gap = Target(self, drag.from)
+			line:SetShown(to ~= nil and not swap)
+			box:SetShown(swap == true)
+			if swap then
+				box:ClearAllPoints()
+				box:SetPoint("TOPLEFT", 4, -top - (to - 1 - self.offset) * rowH)
+				box:SetPoint("TOPRIGHT", -4, -top - (to - 1 - self.offset) * rowH)
+			elseif to then
+				local y = -top - (gap - self.offset) * rowH + 1
 				line:ClearAllPoints()
 				line:SetPoint("TOPLEFT", 8, y)
 				line:SetPoint("TOPRIGHT", -8, y)
@@ -483,7 +512,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 			dragging = { data = data, from = index }
 			GameTooltip:Hide()
 			held.icon:SetTexture(data.icon or 134400)
-			held:Show()
+			held:SetShown(not opts.drag.noIcon)
 			self:Paint()
 			self:SetScript("OnUpdate", Track)
 		end
@@ -495,11 +524,10 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 			self:SetScript("OnUpdate", nil)
 			line:Hide()
 			held:Hide()
-			local slot = drop and self:DragSlot()
+			box:Hide()
+			local to = drop and Target(self, drag.from)
 			self:Paint()
-			if slot and slot ~= drag.from and slot ~= drag.from - 1 then
-				opts.drag.drop(drag.data, slot < drag.from and slot + 1 or slot)
-			end
+			if to then opts.drag.drop(drag.data, to) end
 		end
 
 		t:SetScript("OnHide", function(self) self:StopDrag(false) end)

@@ -1248,6 +1248,60 @@ do
 	local N = NewClient("Nora", "Finch", "Quality Guild", 3, qa)
 	boot(N) Run(90)
 	check("teams: someone who logs in later gets every team", Names(N) == "10 man:10,20 man:20,40 man:40,40 man (2):40" and N.ns.Store.Team(3).rows[2].p == "Forty Second", Names(N))
+	-- a forty of two teams of twenty, and places moved between groups and teams
+	do
+		SO.TeamRemove(4) Run(30)
+		local a = SO.TeamAdd(20)
+		local b = SO.TeamAdd(20)
+		Run(30)
+		local function Fill(id, prefix, open)
+			SO.View(id)
+			for i = 1, 20 do
+				local k = (i - 1) % 10 + 1
+				SO.RaidRole(i, k == 1 and "Tank" or k <= 3 and "Healer" or "DPS")
+				if not open[i] then SO.RaidPlayer(i, prefix .. " Number" .. i) end
+			end
+		end
+		Fill(a, "Alpha", { [17] = true })
+		Fill(b, "Beta", { [12] = true })
+		Run(30)
+		local A, B = function() return SO.Team(a).rows end, function() return SO.Team(b).rows end
+		SO.View(a)
+		local r3, r7 = A()[3], A()[7]
+		check("place: inside its ten a place takes a new place and the others close up", SO.RaidDrop(3, 7) == true and A()[7].p == "Alpha Number3" and A()[6].p == "Alpha Number7" and A()[3].p == "Alpha Number4")
+		SO.RaidDrop(7, 3)
+		check("place: into another ten the two places change, both tens keep ten", SO.RaidDrop(4, 15) == true and A()[15].p == "Alpha Number4" and A()[4].p == "Alpha Number15" and #A() == 20)
+		SO.RaidDrop(15, 4)
+		Run(30)
+		check("place: and it reaches the guild", SM.Team(a).rows[4].p == "Alpha Number4" and SM.Team(a).rows[15].p == "Alpha Number15")
+		check("place: a member cannot move a place", SM.RaidDrop(4, 5) == false and SM.RaidToTeam(2, b) == false)
+		local at = SO.RaidToTeam(2, b)
+		Run(30)
+		check("team: a place goes to another team, where it takes the open place of its role", at == 12 and B()[12].p == "Alpha Number2" and A()[2].p == nil and A()[2].r == "Healer" and #A() == 20 and #B() == 20
+			and SM.Team(b).rows[12].p == "Alpha Number2" and SM.Team(a).rows[2].p == nil)
+		local ok, why = SO.RaidToTeam(4, b)
+		check("team: with no open place of its role there nothing moves, and the officer is told why", ok == false and type(why) == "string" and A()[4].p == "Alpha Number4")
+
+		-- the forty: a member ticks two teams of twenty
+		M.ns.UI.Open("roster") Run(1)
+		SM.FortyPick(a)
+		check("forty: one team ticked is no forty yet", SM.view ~= SM.FORTY)
+		SM.FortyPick(b) Run(1)
+		local forty = SM.Team()
+		check("forty: two ticked are one forty, the first team first", forty.id == SM.FORTY and #forty.rows == 40 and forty.rows[1] == SM.Team(a).rows[1] and forty.rows[21] == SM.Team(b).rows[1])
+		check("forty: its halves are its two teams, then its four tens", Chips() == ("40 man*,%s,%s,10 man 1,10 man 2,10 man 3,10 man 4"):format((SM.Team(a).name:gsub("[()]", "")), (SM.Team(b).name:gsub("[()]", ""))))
+		chips[6].handlers.OnClick(chips[6]) Run(1)
+		check("forty: a ten of the forty is the first ten of the second team", #SM.ViewRows(SM.Team()) == 10 and SM.ViewRows(SM.Team())[1] == SM.Team(b).rows[1])
+		check("forty: it is the member's own view, nobody else's", SO.view ~= SO.FORTY and G.ns.Store.view ~= G.ns.Store.FORTY)
+		SO.FortyPick(a) SO.FortyPick(b)
+		check("forty: an officer looking at a forty changes nothing in it", SO.Team().id == SO.FORTY and SO.RaidRole(1, "DPS") == false and SO.RaidDrop(4, 5) == false and SO.Team(a).rows[1].r == "Tank")
+		O.ns.UI.Open("team") Run(1)
+		check("forty: the officers' page sets up one team at a time", SO.view ~= SO.FORTY)
+		SM.FortyPick(a) Run(1)
+		check("forty: ticked off again, a team is looked at", SM.view ~= SM.FORTY and SM.Team().id ~= SM.FORTY)
+		SO.TeamRemove(b) SO.TeamRemove(a) Run(30)
+		SM.View(nil) SO.View(nil) Run(1)
+	end
 	O.env.ForeverRecruiterDB = nil
 end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)

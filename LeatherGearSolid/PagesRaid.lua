@@ -22,7 +22,7 @@ end
 -- Everything else about a player is one click away on the Members page. Officers change the team on their own page.
 
 do
-	local list, summary, foot, edit, pick
+	local list, summary, foot, edit, pick, fortyChip
 	local chips, partChips = {}, {}
 	-- Twenty places, a full Hyjal Summit team, show without scrolling
 	local ROW_H = 19
@@ -46,9 +46,15 @@ do
 			pcall(pick.GenerateMenu, pick)
 			pick:Relabel()
 		end
+		local twenties = 0
+		for _, team in ipairs(teams) do if #team.rows == 20 then twenties = twenties + 1 end end
+		fortyChip:SetShown(not pick and twenties >= 2)
+		fortyChip:ClearAllPoints()
+		fortyChip:SetPoint("TOPLEFT", PAD + #teams * 74, -5)
+		UI.Lit(fortyChip, raid ~= nil and raid.id == Store.FORTY)
 		-- Beside the team: the whole of it, then its halves and groups of ten, each one click away
 		local parts = Store.Parts(raid)
-		local x = PAD + ((pick and #teams > 1) and 170 or (not pick and #teams > 1) and #teams * 74 + 8 or 0)
+		local x = PAD + ((pick and #teams > 1) and 170 or (not pick and #teams > 1) and (#teams + (fortyChip:IsShown() and 1 or 0)) * 74 + 8 or 0)
 		for i, chip in ipairs(partChips) do
 			local part = i > 1 and parts[i - 1] or nil
 			chip:SetShown(#parts > 0 and (i == 1 or part ~= nil))
@@ -90,11 +96,26 @@ do
 		-- The game's dropdown on the top line picks the team and nothing else; where the client has no such
 		-- dropdown, one chip a team. What of the team is looked at is picked on the page itself.
 		pick = UI.Dropdown(page, 160, function(root)
+			local twenties = {}
 			for _, team in ipairs((Store.Teams())) do
 				root:CreateRadio(team.name, function()
 					local raid = Store.Team()
 					return raid ~= nil and raid.id == team.id
 				end, function() Store.View(team.id) end)
+				if #team.rows == 20 then twenties[#twenties + 1] = team end
+			end
+			-- A forty is two of the teams of twenty: tick the two
+			if #twenties >= 2 and root.CreateCheckbox then
+				if root.CreateDivider then root:CreateDivider() end
+				if root.CreateTitle then root:CreateTitle("40 man") end
+				for _, team in ipairs(twenties) do
+					root:CreateCheckbox(team.name, function()
+						for _, id in ipairs(Store.FortyPicks()) do
+							if id == team.id then return true end
+						end
+						return false
+					end, function() Store.FortyPick(team.id) end)
+				end
 			end
 		end, function()
 			local raid = Store.Team()
@@ -107,6 +128,18 @@ do
 			chip:SetScript("OnClick", function(self) Store.View(self.id) end)
 			chips[i] = chip
 		end
+		-- Where the client has no dropdown: the forty of the first two teams of twenty
+		fortyChip = UI.Button(page, "40 man", 70, 22, "chip")
+		fortyChip:SetScript("OnClick", function()
+			if not Store.Team(Store.FORTY) then
+				local picks = Store.FortyPicks()
+				for i = #picks, 1, -1 do picks[i] = nil end
+				for _, team in ipairs((Store.Teams())) do
+					if #team.rows == 20 and #picks < 2 then Store.FortyPick(team.id) end
+				end
+			end
+			Store.View(Store.FORTY)
+		end)
 		for i = 1, 7 do
 			local chip = UI.Button(page, "", 66, 22, "chip")
 			chip:SetScript("OnClick", function(self)
@@ -115,7 +148,7 @@ do
 			end)
 			partChips[i] = chip
 		end
-		ns.raidPick, ns.raidPartChips = pick, partChips
+		ns.raidPick, ns.raidPartChips, ns.raidFortyChip = pick, partChips, fortyChip
 		local top = 30
 		list = UI.Table(page, W, H - top - 30, {
 			{ key = "dot", title = "", w = 14 },
