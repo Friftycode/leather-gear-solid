@@ -1049,7 +1049,15 @@ check("a raid lead marked in the Recruiter follows to the whole guild, and shows
 		if d.lead == "Raid lead" then leads = leads + 1 end
 		if d.level ~= nil then levels = levels + 1 end
 	end
-	return leads == 1 and levels == 0 and M.ns.raidTable.list[4].lead == "Raid lead"
+	local list, heads = M.ns.raidTable.list, {}
+	for _, d in ipairs(list) do if d.heading then heads[#heads + 1] = d.heading .. " " .. d.headingNote end end
+	check("raid team page: a twenty shows each ten under its own heading, with how many are in it", #heads == 2 and heads[1]:find("^10 man 1 %d+ / 10$") ~= nil and heads[2]:find("^10 man 2 %d+ / 10$") ~= nil
+		and list[1].heading ~= nil and list[12].heading ~= nil and #list == 22, table.concat(heads, ";"))
+	M.ns.Store.View(M.ns.Store.Team().id, "g1") Run(1)
+	local one = M.ns.raidTable.list
+	check("raid team page: one ten alone has no heading", #one == 10 and one[1].heading == nil)
+	M.ns.Store.View(nil) Run(1)
+	return leads == 1 and levels == 0 and list[5].lead == "Raid lead"
 end)())
 check("an officer marks a raid lead in the guild addon, a member cannot, and the mark leaves with the player", (function()
 	local SO, SM = O.ns.Store, M.ns.Store
@@ -1361,6 +1369,11 @@ do
 		SO.RaidDrop(4, 25)
 		O.ns.UI.Open("team") Run(1)
 		check("forty: the officers' page shows it whole, and moves no place to another team from there", SO.view == SO.FORTY and not O.ns.moveChips[1]:IsShown())
+		do
+			local heads, places = 0, 0
+			for _, d in ipairs(O.ns.officerSlots.list) do if d.heading then heads = heads + 1 else places = places + 1 end end
+			check("officers' page: each ten of the forty under its own heading", heads == 4 and places == 40 and O.ns.officerSlots.list[1].heading:find(SO.Team(a).name, 1, true) ~= nil)
+		end
 		SM.FortyPick(a) Run(1)
 		check("forty: ticked off again, a team is looked at", SM.view ~= SM.FORTY and SM.Team().id ~= SM.FORTY)
 		SO.TeamRemove(b) SO.TeamRemove(a) Run(30)

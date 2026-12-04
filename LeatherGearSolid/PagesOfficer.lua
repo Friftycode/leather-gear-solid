@@ -61,20 +61,31 @@ do
 		mainChip:SetShown(raid ~= nil and not forty)
 		UI.Lit(mainChip, raid ~= nil and raid.id == main)
 		removeTeam:SetOn(#teams > 1)
-		for i, row in ipairs(raid and raid.rows or {}) do
+		-- More than ten places: each ten under its own heading
+		local places, head = raid and raid.rows or {}, nil
+		for i, row in ipairs(places) do
+			if #places > 10 and i % 10 == 1 then
+				local half = raid.halves and raid.halves[math.ceil(i / 20)]
+				head = { heading = ("10 man %d"):format(math.ceil(i / 10)) .. (half and ("  |cff948a78" .. half.name .. "|r") or ""), group = math.ceil(i / 10), filled = 0, size = math.min(10, #places - i + 1) }
+				rows[#rows + 1] = head
+			end
 			if row.p then
 				signed = signed + 1
 				placed[row.p] = i
+				if head then head.filled = head.filled + 1 end
 			end
 			rows[#rows + 1] = {
-				n = i, group = #raid.rows > 10 and math.ceil(i / 10) or nil, role = row.r, name = row.p, player = row.p or "Open",
+				n = i, group = math.ceil(i / 10), role = row.r, name = row.p, player = row.p or "Open",
 				spec = row.ld and "Raid lead" or Store.RowSpec(row) or (not row.p and #row.c > 0 and ns.WantedText(row)) or "",
 			}
 		end
-		if picked and picked > #rows then picked = #rows > 0 and #rows or nil end
-		if not picked and #rows > 0 then picked = 1 end
+		for _, d in ipairs(rows) do
+			if d.heading then d.headingNote = ("%d / %d"):format(d.filled, d.size) end
+		end
+		if picked and picked > #places then picked = #places > 0 and #places or nil end
+		if not picked and #places > 0 then picked = 1 end
 		slots:SetData(rows)
-		count:SetText(signed .. " of " .. #rows .. " filled")
+		count:SetText(signed .. " of " .. #places .. " filled")
 		importButton:SetShown(Store.HasRecruiter())
 
 		local row = Row()
@@ -263,7 +274,6 @@ do
 		count:SetPoint("TOPRIGHT", page, "TOPLEFT", SLOT_W - PAD, -14 - TOP)
 		slots = UI.Table(page, SLOT_W, H - 38 - 34 - TOP, {
 			{ key = "n", title = "#", w = 16, align = "RIGHT", color = C.muted },
-			{ key = "group", title = "Grp", w = 26, align = "CENTER", color = C.accent },
 			{ key = "role", title = "Role", w = 46 },
 			{ key = "player", title = "Player" },
 			{ key = "spec", title = "Spec", w = 84, font = "small", color = C.sec },
@@ -275,11 +285,20 @@ do
 				UI.Refresh()
 			end,
 			-- Inside a group of ten a place takes a new place; dropped on a place of another group the two change
+			-- Lines are places and headings: a drop on a heading is a drop on the first place under it
 			drag = {
 				noIcon = true,
-				group = function(i) return math.ceil(i / 10) end,
+				group = function(i)
+					local d = slots.list[i]
+					return d and d.group
+				end,
 				drop = function(d, to)
-					if Store.RaidDrop(d.n, to) then picked, loaded = to, nil end
+					local at = slots.list[to]
+					-- A heading stands right above the first place of its ten
+					if at and at.heading then at = slots.list[to + 1] end
+					local n = at and at.n
+					if not n or at.heading then return end
+					if Store.RaidDrop(d.n, n) then picked, loaded = n, nil end
 				end,
 			},
 			fill = function(row, d)
@@ -293,6 +312,7 @@ do
 			end,
 		})
 		slots:SetPoint("TOPLEFT", 0, -38 - TOP)
+		ns.officerSlots = slots
 		local add = UI.Button(page, "Add a place", 110, 22, "primary")
 		add:SetPoint("BOTTOMLEFT", PAD, 7)
 		add:SetScript("OnClick", function()

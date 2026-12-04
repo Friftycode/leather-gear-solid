@@ -336,6 +336,14 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		row:SetHeight(rowH)
 		row.bg = UI.Fill(row, { 0, 0, 0, 0 })
 		UI.RowMarks(row)
+		row.head = UI.Text(row, "bold", C.accent)
+		row.head:SetPoint("LEFT", 12, -1)
+		row.headNote = UI.Text(row, "small", C.muted)
+		row.headNote:SetPoint("RIGHT", -12, -1)
+		row.headRule = UI.Line(row, C.line)
+		row.headRule:SetHeight(1)
+		row.headRule:SetPoint("BOTTOMLEFT", 6, 0)
+		row.headRule:SetPoint("BOTTOMRIGHT", -6, 0)
 		row.cells, row.subs, row.widths, row.xs = {}, {}, {}, {}
 		row.classIcon = false
 		for _, col in ipairs(cols) do
@@ -383,13 +391,13 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		if opts.drag then
 			row:RegisterForDrag("LeftButton")
 			row:SetScript("OnDragStart", function(self)
-				if self.data and #t.list > 1 and (not opts.drag.on or opts.drag.on()) then t:StartDrag(self.data, self.index) end
+				if self.data and not self.data.heading and #t.list > 1 and (not opts.drag.on or opts.drag.on()) then t:StartDrag(self.data, self.index) end
 			end)
 			row:SetScript("OnDragStop", function() t:StopDrag(true) end)
 		end
 		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 		row:SetScript("OnClick", function(self, button)
-			if opts.onClick and self.data then opts.onClick(self.data, button) end
+			if opts.onClick and self.data and not self.data.heading then opts.onClick(self.data, button) end
 		end)
 		t.rows[i] = row
 	end
@@ -483,7 +491,26 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 			local index = self.offset + i
 			local d = self.list[index]
 			row.data, row.index = d, index
-			if d then
+			-- A heading line names the group below it, with a short note on the right, and does nothing else
+			local heading = d and d.heading
+			row.head:SetShown(heading ~= nil)
+			row.headNote:SetShown(heading ~= nil)
+			row.headRule:SetShown(heading ~= nil)
+			if heading then
+				row.head:SetText(heading)
+				row.headNote:SetText(d.headingNote or "")
+				for _, col in ipairs(cols) do
+					local cell = row.cells[col.key]
+					if col.icon then cell:SetTexture(nil) else cell:SetText("") end
+					if row.subs[col.key] then row.subs[col.key]:SetText("") end
+				end
+				if row.classIcon then row.classIcon:Set(nil) end
+				row.bg:SetColorTexture(0, 0, 0, 0)
+				row.mark:SetShown(false)
+				row:SetAlpha(1)
+				if opts.headingFill then opts.headingFill(row, d) end
+				row:Show()
+			elseif d then
 				for _, col in ipairs(cols) do
 					local cell = row.cells[col.key]
 					if col.icon then

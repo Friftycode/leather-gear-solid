@@ -25,7 +25,7 @@ do
 	local list, summary, foot, edit, pick, fortyChip
 	local chips, partChips = {}, {}
 	-- Twenty places, a full Hyjal Summit team, show without scrolling
-	local ROW_H = 19
+	local ROW_H = 17
 
 	local function Refresh()
 		local g, me, rows = ns.G(), ns.Me(), {}
@@ -68,12 +68,22 @@ do
 		end
 		local count = { Tank = { 0, 0 }, Healer = { 0, 0 }, DPS = { 0, 0 } }
 		local signed, on = 0, 0
-		for _, row in ipairs(places) do
+		-- Looked at whole, a team of more than ten shows each group of ten under its own heading
+		local whole = raid and not Store.part and #places > 10
+		local groupHead
+		for at, row in ipairs(places) do
+			if whole and at % 10 == 1 then
+				local g = math.ceil(at / 10)
+				local half = raid.halves and raid.halves[math.ceil(at / 20)]
+				groupHead = { heading = ("10 man %d"):format(g) .. (half and ("  |cff948a78" .. half.name .. "|r") or ""), filled = 0, size = math.min(10, #places - at + 1) }
+				rows[#rows + 1] = groupHead
+			end
 			local m, wished = row.p and ns.roster[row.p], row.p and Store.Count(row.p) or 0
 			local online
 			count[row.r][2] = count[row.r][2] + 1
 			if row.p then
 				signed = signed + 1
+				if groupHead then groupHead.filled = groupHead.filled + 1 end
 				count[row.r][1] = count[row.r][1] + 1
 				online = row.p == me or (m and m.online) or false
 				if online then on = on + 1 end
@@ -83,6 +93,9 @@ do
 				lead = row.ld and "Raid lead" or "", spec = Store.RowSpec(row) or "", wanted = ns.WantedText(row),
 				wish = not row.p and "" or wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty",
 			}
+		end
+		for _, d in ipairs(rows) do
+			if d.heading then d.headingNote = ("%d / %d"):format(d.filled, d.size) end
 		end
 		list:SetData(rows)
 		summary:SetText(raid and ("%s:  |cff9ed4ffTanks %d/%d|r   |cff70db8cHealers %d/%d|r   |cfff2b35eDPS %d/%d|r   |cffccc3b0%d of %d places filled, %d online|r"):format(
