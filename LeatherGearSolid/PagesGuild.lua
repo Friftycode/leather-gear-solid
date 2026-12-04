@@ -401,8 +401,12 @@ local function FillCard(card, name)
 		local peer = g.peers[name]
 		Group("Addon", { { "Version", name == ns.Me() and ns.VERSION or peer and peer.v or "Not seen" } })
 	end
+	-- Officers write a note only they see, above the buttons
+	local officer = ns.IsOfficer(ns.Me())
+	card.note:SetShown(officer)
+	if officer and not card.note:HasFocus() then card.note:SetText(Store.Note(name) or "") end
 	-- What does not fit above the buttons is left out, so the least telling lines come last
-	local y, floor = -58, -(card.height - 40)
+	local y, floor = -58, -(card.height - (officer and 70 or 40))
 	for i, line in ipairs(card.lines) do
 		local data = lines[i]
 		local height, gap = 14, 4
@@ -482,6 +486,13 @@ local function MemberCard(parent, width, height)
 		UI.GameGuildWindow(("Rank and notes are changed in the game's guild window: click %s in its member list."):format(card.member or ns.Me()))
 	end)
 	UI.Tip(card.manage, "Rank, notes and removal", "Opens the game's own guild window. WoW: Forever lets only that window change these.")
+	card.note = UI.Edit(card, width - 28, 22, "Officers' note")
+	card.note:SetPoint("BOTTOMLEFT", 14, 38)
+	card.note:SetMaxLetters(200)
+	card.note:HookScript("OnEditFocusLost", function(self)
+		if card.member then Store.SetNote(card.member, self:GetText()) end
+	end)
+	UI.Tip(card.note, "Officers' note", "Only officers and the guild master see it.")
 	card.Fill = FillCard
 	return card
 end

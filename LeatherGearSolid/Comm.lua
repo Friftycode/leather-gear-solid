@@ -96,10 +96,10 @@ local tokens, lastFill, ticker, failures, holdUntil = BURST, 0, nil, 0, 0
 local LINES, LIMIT = 3, 400
 local lines, waiting, current = { {}, {}, {} }, { 0, 0, 0 }, nil
 
-local function Parts(message, line)
+local function Parts(message, line, channel)
 	message.p = ns.PROTOCOL
 	local parts = Comm.Split(Comm.Encode(message))
-	parts.line = line
+	parts.line, parts.channel = line, channel
 	waiting[line] = waiting[line] + #parts
 	return parts
 end
@@ -129,7 +129,7 @@ local function Pump()
 	while tokens >= 1 do
 		current = current or Next()
 		if not current then break end
-		local ok, result = pcall(C_ChatInfo.SendAddonMessage, ns.PREFIX, current[1], "GUILD")
+		local ok, result = pcall(C_ChatInfo.SendAddonMessage, ns.PREFIX, current[1], current.channel or "GUILD")
 		if not ok or RETRY[result] then
 			-- Held back by the game (throttle, boss fight, inside an instance): keep it and wait longer each time.
 			-- The record is saved either way, so the next hello carries it if we log out first.
@@ -150,8 +150,9 @@ local function Pump()
 	end
 end
 
--- line: nil or 1 for something just done, 2 for an answer, 3 for the list of known loot
-function Comm.Send(message, line)
+-- line: nil or 1 for something just done, 2 for an answer, 3 for the list of known loot. channel: nil for the
+-- guild, "OFFICER" for what only those who read officer chat may see; the game itself keeps it from the rest.
+function Comm.Send(message, line, channel)
 	if not IsInGuild() or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
 	line = line or 1
 	if waiting[line] > LIMIT then return end
@@ -159,7 +160,7 @@ function Comm.Send(message, line)
 		lines[line][#lines[line] + 1] = message
 		waiting[line] = waiting[line] + 1
 	else
-		lines[line][#lines[line] + 1] = Parts(message, line)
+		lines[line][#lines[line] + 1] = Parts(message, line, channel)
 	end
 	if not ticker then ticker = C_Timer.NewTicker(0.5, Pump) end
 	Pump()
@@ -172,9 +173,11 @@ end
 local partial = {}
 
 local function Receive(prefix, text, channel, sender)
-	if prefix ~= ns.PREFIX or channel ~= "GUILD" or ns.IsSecret(text) or ns.IsSecret(sender) then return end
+	if prefix ~= ns.PREFIX or (channel ~= "GUILD" and channel ~= "OFFICER") or ns.IsSecret(text) or ns.IsSecret(sender) then return end
 	local name = ns.Short(sender)
 	if name == ns.Me() then return end
+	-- Parts of an officers' message and a guild message are joined apart
+	if channel == "OFFICER" then name = name .. "\0" end
 	local control, body = text:sub(1, 1), text:sub(2)
 	local whole
 	if control == WHOLE then
@@ -195,7 +198,11 @@ local function Receive(prefix, text, channel, sender)
 	if not whole then return end
 	local message = Comm.Decode(whole)
 	if type(message) == "table" and message.p == ns.PROTOCOL and type(message.k) == "string" then
-		ns.Fire("MESSAGE", message, name)
+		if channel == "OFFICER" then
+			ns.Fire("OFFICER_MESSAGE", message, ns.Short(sender))
+		else
+			ns.Fire("MESSAGE", message, name)
+		end
 	end
 end
 

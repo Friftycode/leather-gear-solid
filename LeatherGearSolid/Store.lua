@@ -1211,6 +1211,7 @@ function Store.Hello()
 	local message = { k = "H", v = ns.VERSION, w = w, an = an, at = at, cn = cn, ct = ct, s = g.settings.t, sr = g.settings.rt or 0, r = g.raid and g.raid.t or 0, tm = Teams(g).t, sl = Seal(g).t }
 	for _, part in ipairs(Store.helloParts) do part(g, message) end
 	Comm.Send(message)
+	if Store.NotesHello then Store.NotesHello() end
 end
 
 -- Wait a random moment before answering. The answer then leaves a few records at a time, each message put
@@ -1583,6 +1584,95 @@ ns.Listen("MESSAGE", function(message, sender)
 	if g.peers[sender] then g.peers[sender].t = ns.Now() end
 	handler(g, message, sender)
 end)
+
+-- Officers' notes ------------------------------------------------------------------
+-- A note on any player that only officers and the guild master read: it goes only on the officers' channel,
+-- which the game delivers only to those who read officer chat, and is kept only by their addons.
+local NOTE_MAX, NOTE_BATCH = 200, 6
+
+local function Notes(g)
+	g.notes = g.notes or {}
+	return g.notes
+end
+
+local function NotesNewest(g)
+	local newest = 0
+	for _, n in pairs(Notes(g)) do newest = math.max(newest, n.t) end
+	return newest
+end
+
+function Store.Note(name)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) or type(name) ~= "string" then return nil end
+	local n = Notes(g)[name]
+	return n and n.text ~= "" and n.text or nil, n
+end
+
+function Store.SetNote(name, text)
+	local g, me = ns.G(), ns.Me()
+	if not g or not ns.IsOfficer(me) or type(name) ~= "string" or #name > 48 then return false end
+	text = Trim(text, NOTE_MAX) or ""
+	local notes = Notes(g)
+	local have = notes[name]
+	if (have and have.text or "") == text then return true end
+	local t = math.max(ns.Now(), (have and have.t or 0) + 1)
+	notes[name] = { t = t, by = me, text = text }
+	Comm.Send({ k = "NT", r = { { n = name, t = t, by = me, x = text } } }, nil, "OFFICER")
+	ns.Fire("NOTES")
+	return true
+end
+
+local function SendNotes(g, since)
+	local list = {}
+	for name, n in pairs(Notes(g)) do
+		if n.t > since then list[#list + 1] = { n = name, t = n.t, by = n.by, x = n.text } end
+	end
+	for i = 1, #list, NOTE_BATCH do
+		local batch = {}
+		for j = i, math.min(i + NOTE_BATCH - 1, #list) do batch[#batch + 1] = list[j] end
+		Comm.Send({ k = "NT", r = batch }, 2, "OFFICER")
+	end
+end
+
+-- Our newest note, so an officer with newer ones sends them; one who is behind answers with theirs
+local lastNotesHello = -1000
+function Store.NotesHello()
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) or GetTime() - lastNotesHello < 30 then return end
+	lastNotesHello = GetTime()
+	Comm.Send({ k = "NH", t = NotesNewest(g) }, nil, "OFFICER")
+end
+
+ns.Listen("OFFICER_MESSAGE", function(m, sender)
+	local g = ns.G()
+	-- Only an officer's addon keeps notes, and only an officer's word goes into them
+	if not g or not ns.IsOfficer(ns.Me()) or not ns.IsOfficer(sender) then return end
+	if m.k == "NH" and type(m.t) == "number" then
+		local mine = NotesNewest(g)
+		if mine > m.t then ns.After(1 + math.random() * 4, function() SendNotes(g, m.t) end) end
+		if m.t > mine then ns.After(1 + math.random() * 4, Store.NotesHello) end
+	elseif m.k == "NT" and type(m.r) == "table" then
+		local notes, changed = Notes(g), false
+		for _, r in pairs(m.r) do
+			if type(r) == "table" and type(r.n) == "string" and #r.n <= 48 and type(r.t) == "number" and r.t < ns.Now() + 900
+				and type(r.by) == "string" and ns.IsOfficer(r.by) and type(r.x) == "string" then
+				local have = notes[r.n]
+				if not have or have.t < r.t then
+					notes[r.n] = { t = r.t, by = r.by:sub(1, 48), text = Trim(r.x, NOTE_MAX) or "" }
+					changed = true
+				end
+			end
+		end
+		if changed then ns.Fire("NOTES") end
+	end
+end)
+
+-- For the Recruiter: officers read and write the same notes there
+_G.LeatherGearSolidNotes = {
+	CanSee = function() return ns.G() ~= nil and ns.IsOfficer(ns.Me()) end,
+	Get = function(name) return (Store.Note(name)) end,
+	Set = function(name, text) return Store.SetNote(name, text) end,
+}
 
 ns.On("PLAYER_ENTERING_WORLD", function()
 	if Store.started then return end

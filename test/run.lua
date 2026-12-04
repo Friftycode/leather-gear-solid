@@ -1480,6 +1480,24 @@ do
 	end
 	O.env.ForeverRecruiterDB = nil
 end
+do
+	local SA, SB, SE = A.ns.Store, B.ns.Store, E.ns.Store
+	local heard = 0
+	B.ns.Listen("OFFICER_MESSAGE", function() heard = heard + 1 end)
+	check("officers' note: a member cannot write one", SB.SetNote("Alda Stonefield", "x") == false)
+	check("officers' note: an officer writes one", SA.SetNote("Brom Ashdown", "Late on Wednesdays, ask before invite"))
+	Run(30)
+	check("officers' note: the guild master reads it", SE.Note("Brom Ashdown") == "Late on Wednesdays, ask before invite")
+	check("officers' note: a member never gets it", heard == 0 and SB.Note("Brom Ashdown") == nil and B.ns.G().notes == nil)
+	SE.SetNote("Brom Ashdown", "") Run(30)
+	check("officers' note: cleared for all officers", SA.Note("Brom Ashdown") == nil)
+	SE.SetNote("Cira Vale", "Has Onyxia key") Run(5)
+	A.ns.G().notes["Cira Vale"] = nil
+	SA.NotesHello() Run(60)
+	check("officers' note: an officer who missed one gets it on hello", SA.Note("Cira Vale") == "Has Onyxia key")
+	check("officers' note: the Recruiter reads it", A.env.LeatherGearSolidNotes.CanSee() and A.env.LeatherGearSolidNotes.Get("Cira Vale") == "Has Onyxia key")
+	check("officers' note: nothing for the Recruiter of a member", not B.env.LeatherGearSolidNotes.CanSee() and B.env.LeatherGearSolidNotes.Get("Cira Vale") == nil)
+end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
 check("no lua errors at end", not ERRORS)

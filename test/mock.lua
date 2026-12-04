@@ -76,7 +76,8 @@ end
 function NewClient(first, surname, guild, rankIndex, roster)
 	local env = setmetatable({}, { __index = _G })
 	local full = first .. " " .. surname
-	local c = { env = env, name = full, guild = guild, inbox = {} }
+	-- Rank 0 and 1 read officer chat, as the game's default ranks do
+	local c = { env = env, name = full, guild = guild, inbox = {}, officerChat = rankIndex <= 1 }
 	env._G = env
 	c.frames = {}
 	env.CreateFrame = function(kind, name, parent) local f = Stub(parent); if name then env[name] = f end; f.kind = kind; c.eventFrame = c.eventFrame or f; c.frames[#c.frames + 1] = f; return f end
@@ -120,7 +121,7 @@ function NewClient(first, surname, guild, rankIndex, roster)
 			assert(#text <= 255, "too long") assert(#prefix <= 16) assert(not text:find("%z"))
 			sent = sent + 1
 			for _, other in ipairs(clients) do
-				if other.guild == guild and channel == "GUILD" then other.inbox[#other.inbox + 1] = { prefix, text, channel, full .. "-77" } end
+				if other.guild == guild and (channel == "GUILD" or (channel == "OFFICER" and other.officerChat and c.officerChat)) then other.inbox[#other.inbox + 1] = { prefix, text, channel, full .. "-77" } end
 			end
 			return 0
 		end,
