@@ -314,10 +314,16 @@ end
 
 local CARD_LABEL_W = 78
 
+-- The member's place in the main team, or else in another team
 local function TeamSlot(g, name)
-	for i, row in ipairs(g.raid and g.raid.rows or {}) do
-		if row.p == name then return i, row end
+	local list, main = Store.Teams()
+	local slot, found
+	for _, team in ipairs(list) do
+		for i, row in ipairs(team.rows) do
+			if row.p == name and (not found or team.id == main) then slot, found = i, row end
+		end
 	end
+	return slot, found
 end
 
 -- What this player's rank may change about a member. WoW: Forever lets no addon make the change, so the

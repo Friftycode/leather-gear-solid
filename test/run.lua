@@ -884,6 +884,79 @@ check("a member's Recruiter roster changes nothing", (function()
 	M.env.ForeverRecruiterDB = nil
 	return ok
 end)())
+-- raid teams: ten, twenty, forty and a second forty
+do
+	local SO, SM = O.ns.Store, M.ns.Store
+	local function Roster(n, tag)
+		local rows = {}
+		for i = 1, n do
+			rows[i] = { role = i <= n / 10 and "Tank" or i <= n / 3 and "Healer" or "DPS", classes = { "Mage" }, player = i == 1 and (tag .. " Lead") or nil, playerClass = i == 1 and "Mage" or nil }
+		end
+		return rows
+	end
+	local function Names(c)
+		local names = {}
+		for i, team in ipairs((c.ns.Store.Teams())) do names[i] = team.name .. ":" .. #team.rows end
+		return table.concat(names, ",")
+	end
+	check("teams: the one team from before is the main team", (function()
+		local list, main = SM.Teams()
+		return #list == 1 and list[1].id == main and #list[1].rows == 20 and list[1].raid == "Hyjal Summit" and list[1].rows == M.ns.G().raid.rows
+	end)())
+	O.env.ForeverRecruiterDB = { raidName = "Hyjal Summit", roster = Roster(20, "Twenty"), mainTeam = 2, teams = {
+		{ id = 1, name = "10 man", raid = "Barrow Deeps", roster = Roster(10, "Ten") },
+		{ id = 2, name = "20 man", raid = "Hyjal Summit", roster = Roster(20, "Twenty") },
+		{ id = 3, name = "40 man", raid = "Onyxia's Lair", roster = Roster(40, "Forty") },
+		{ id = 4, name = "40 man (2)", raid = "Onyxia's Lair", roster = Roster(40, "Second") },
+	} }
+	Run(40)
+	check("teams: the Recruiter's four teams reach a member, each with its size", Names(O) == "10 man:10,20 man:20,40 man:40,40 man (2):40" and Names(M) == Names(O))
+	check("teams: the main team is the one every version knows", (function()
+		local _, main = SM.Teams()
+		local raid = M.ns.G().raid
+		return main == 2 and raid.name == "Hyjal Summit" and #raid.rows == 20 and raid.rows[1].p == "Twenty Lead" and SM.Team().id == 2
+	end)())
+	check("teams: each team keeps its own players and raid", SM.Team(3).rows[1].p == "Forty Lead" and SM.Team(4).rows[1].p == "Second Lead" and SM.Team(1).raid == "Barrow Deeps" and SM.Team(3).raid == "Onyxia's Lair")
+	check("teams: a player's role is looked up across the teams", SM.TeamRoles()["Ten Lead"] == "Tank" and SM.TeamRoles()["Second Lead"] == "Tank")
+	SO.View(3)
+	check("teams: an officer changes the team being looked at, not the main one", SO.RaidPlayer(2, "Forty Second") == true and SO.RaidName("Onyxia") == true)
+	Run(30)
+	check("teams: and the guild sees that team changed", SM.Team(3).rows[2].p == "Forty Second" and SM.Team(3).raid == "Onyxia" and SM.Team(2).rows[2].p == nil and M.ns.G().raid.name == "Hyjal Summit")
+	SO.View(nil)
+	check("teams: a member cannot add, name, remove or pick the main one", SM.TeamAdd(10) == false and SM.TeamName(1, "Mine") == false and SM.TeamRemove(1) == false and SM.TeamMain(1) == false and SM.SetTeams({}, 1) == false)
+	local added = SO.TeamAdd(10)
+	Run(30)
+	check("teams: an officer adds a fifth, and five is the most", added == 5 and Names(M) == "10 man:10,20 man:20,40 man:40,40 man (2):40,10 man (2):10" and SO.TeamAdd(20) == false, Names(M))
+	check("teams: a team is named, made the main one and taken away again", SO.TeamName(5, " Alt run ") == true and SO.TeamMain(5) == true)
+	Run(30)
+	check("teams: as the main team it is the one older versions see", (function()
+		local _, main = SM.Teams()
+		return main == 5 and SM.Team(5).name == "Alt run" and #M.ns.G().raid.rows == 10
+	end)())
+	check("teams: removing the main team leaves another as main", SO.TeamRemove(5) == true)
+	Run(30)
+	check("teams: the guild has four teams again", (function()
+		local list, main = SM.Teams()
+		return #list == 4 and main == 1 and #M.ns.G().raid.rows == 10
+	end)())
+	SO.TeamMain(2) Run(30)
+	-- a guildmate on a version from before there were teams changes the one team that version knows
+	check("teams: a change from an older version lands on the main team", (function()
+		local g = M.ns.G()
+		local rows = {}
+		for i, row in ipairs(g.raid.rows) do rows[i] = { r = row.r, c = row.c, s = row.s, p = row.p, pc = row.pc } end
+		rows[5].p = "Old Version"
+		SM.handlers.R(g, { k = "R", t = g.raid.t + 5, by = "Olaf Reed", n = "Hyjal Summit", rows = rows }, "Olaf Reed")
+		local list = SM.Teams()
+		return SM.Team(2).rows[5].p == "Old Version" and #list == 4 and SM.Team(3).rows[1].p == "Forty Lead" and g.raid.rows == SM.Team(2).rows
+	end)())
+	qa[#qa + 1] = { "Nora Finch", 3, "Hunter" }
+	for _, c in ipairs({ G, O, M }) do Event(c, "GUILD_ROSTER_UPDATE") end
+	local N = NewClient("Nora", "Finch", "Quality Guild", 3, qa)
+	boot(N) Run(90)
+	check("teams: someone who logs in later gets every team", Names(N) == "10 man:10,20 man:20,40 man:40,40 man (2):40" and N.ns.Store.Team(3).rows[2].p == "Forty Second", Names(N))
+	O.env.ForeverRecruiterDB = nil
+end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
 check("no lua errors at end", not ERRORS)

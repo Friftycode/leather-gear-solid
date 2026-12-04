@@ -19,9 +19,11 @@ end
 -- in it. Nothing is typed to place a player: you click the place, then the member.
 
 do
-	local slots, members, card, nameEdit, count, search, importButton
-	local roleButtons, classChips = {}, {}
-	local picked, loaded, armed
+	local slots, members, card, nameEdit, teamEdit, count, search, importButton, mainChip, removeTeam
+	local roleButtons, classChips, teamChips, addChips = {}, {}, {}, {}
+	local picked, loaded, armed, armedTeam
+	-- The teams sit on a strip of their own above the places
+	local TOP = 28
 	local toggles = { fits = true, cap = true, free = true }
 	-- The places on the left. On the right the picked place, read top to bottom: what it is for, who plays
 	-- it, and the guild's members to put in it.
@@ -29,14 +31,28 @@ do
 	local RIGHT_W = W - SLOT_W - PAD
 
 	local function Row()
-		local g = ns.G()
-		return g and g.raid and picked and g.raid.rows[picked]
+		local team = Store.Team()
+		return team and picked and team.rows[picked]
 	end
 
 	local function Refresh()
 		local g, rows, signed = ns.G(), {}, 0
-		local raid = g and g.raid
+		local teams, main, stamp = Store.Teams()
+		local raid = g and Store.Team()
 		local placed = {}
+		for i, chip in ipairs(teamChips) do
+			local team = teams[i]
+			chip:SetShown(team ~= nil)
+			if team then
+				chip.id = team.id
+				chip.text:SetText(team.name)
+				UI.Lit(chip, raid ~= nil and team.id == raid.id)
+			end
+		end
+		for _, chip in ipairs(addChips) do chip:SetShown(#teams < Store.MAX_TEAMS) end
+		mainChip:SetShown(raid ~= nil)
+		UI.Lit(mainChip, raid ~= nil and raid.id == main)
+		removeTeam:SetOn(#teams > 1)
 		for i, row in ipairs(raid and raid.rows or {}) do
 			if row.p then
 				signed = signed + 1
@@ -70,11 +86,12 @@ do
 			card.up:SetOn(picked > 1)
 			card.down:SetOn(picked < #rows)
 		end
-		local key = (picked or 0) .. ":" .. (raid and raid.t or 0)
+		local key = (raid and raid.id or 0) .. ":" .. (picked or 0) .. ":" .. math.max(stamp and stamp.t or 0, g and g.raid and g.raid.t or 0)
 		if key ~= loaded then
 			loaded = key
 			if not card.spec:HasFocus() then card.spec:SetText(row and Store.RowSpec(row) or "") end
-			if not nameEdit:HasFocus() then nameEdit:SetText(raid and raid.name or "") end
+			if not nameEdit:HasFocus() then nameEdit:SetText(raid and raid.raid or "") end
+			if not teamEdit:HasFocus() then teamEdit:SetText(raid and raid.name or "") end
 		end
 
 		local find, list = search:GetText():lower(), {}
@@ -98,14 +115,75 @@ do
 	end
 
 	local function Build(page)
+		-- Top: one chip a team, then the picked team's name, whether it is the main one, and new teams by size
+		for i = 1, Store.MAX_TEAMS do
+			local chip = UI.Button(page, "", 66, 22, "chip")
+			chip:SetPoint("TOPLEFT", PAD + (i - 1) * 70, -4)
+			chip:SetScript("OnClick", function(self)
+				picked, loaded = nil, nil
+				Store.View(self.id)
+			end)
+			teamChips[i] = chip
+		end
+		removeTeam = UI.Button(page, "Remove", 70, 22, "ghost")
+		removeTeam:SetPoint("TOPRIGHT", -PAD, -4)
+		removeTeam.text:SetTextColor(C.bad[1], C.bad[2], C.bad[3])
+		removeTeam:SetScript("OnClick", function(self)
+			local team = Store.Team()
+			if armedTeam and GetTime() - armedTeam < 4 then
+				armedTeam = nil
+				self.text:SetText("Remove")
+				if team and Store.TeamRemove(team.id) then picked, loaded = nil, nil end
+			else
+				armedTeam = GetTime()
+				self.text:SetText("Again")
+				ns.After(4, function() self.text:SetText("Remove") end)
+			end
+		end)
+		UI.Tip(removeTeam, "Remove this team", "Takes the whole team away. Click twice.")
+		mainChip = UI.Button(page, "Main", 50, 22, "chip")
+		mainChip:SetPoint("RIGHT", removeTeam, "LEFT", -6, 0)
+		mainChip:SetScript("OnClick", function()
+			local team = Store.Team()
+			if team then Store.TeamMain(team.id) end
+		end)
+		UI.Tip(mainChip, "Main team", "The team shown first.")
+		teamEdit = UI.Edit(page, 96, 22, "Team name")
+		teamEdit:SetPoint("RIGHT", mainChip, "LEFT", -6, 0)
+		teamEdit:SetMaxLetters(16)
+		local function SaveTeam()
+			local team = Store.Team()
+			if team and teamEdit:GetText() ~= team.name then
+				if not Store.TeamName(team.id, teamEdit:GetText()) then teamEdit:SetText(team.name) end
+			end
+		end
+		teamEdit:SetScript("OnEnterPressed", function(self)
+			self:ClearFocus()
+			SaveTeam()
+		end)
+		teamEdit:HookScript("OnEditFocusLost", SaveTeam)
+		for i, size in ipairs({ 40, 20, 10 }) do
+			local chip = UI.Button(page, "+" .. size, 34, 22, "chip")
+			chip:SetPoint("RIGHT", teamEdit, "LEFT", -10 - (i - 1) * 38, 0)
+			chip:SetScript("OnClick", function()
+				if Store.TeamAdd(size) then picked, loaded = nil, nil end
+			end)
+			UI.Tip(chip, "New team", size .. " places")
+			addChips[i] = chip
+		end
+		local strip = UI.Line(page)
+		strip:SetHeight(1)
+		strip:SetPoint("TOPLEFT", 0, -TOP)
+		strip:SetPoint("TOPRIGHT", 0, -TOP)
+
 		-- Left: the places
-		Field(page, "Raid", PAD, -14)
+		Field(page, "Raid", PAD, -14 - TOP)
 		nameEdit = UI.Edit(page, 130, 22, "Raid name")
-		nameEdit:SetPoint("TOPLEFT", PAD + 38, -9)
+		nameEdit:SetPoint("TOPLEFT", PAD + 38, -9 - TOP)
 		nameEdit:SetMaxLetters(40)
 		local function SaveName()
-			local g = ns.G()
-			if nameEdit:GetText() ~= (g and g.raid and g.raid.name or "") then Store.RaidName(nameEdit:GetText()) end
+			local team = Store.Team()
+			if nameEdit:GetText() ~= (team and team.raid or "") then Store.RaidName(nameEdit:GetText()) end
 		end
 		nameEdit:SetScript("OnEnterPressed", function(self)
 			self:ClearFocus()
@@ -113,8 +191,8 @@ do
 		end)
 		nameEdit:HookScript("OnEditFocusLost", SaveName)
 		count = UI.Text(page, "small", C.muted)
-		count:SetPoint("TOPRIGHT", page, "TOPLEFT", SLOT_W - PAD, -14)
-		slots = UI.Table(page, SLOT_W, H - 38 - 34, {
+		count:SetPoint("TOPRIGHT", page, "TOPLEFT", SLOT_W - PAD, -14 - TOP)
+		slots = UI.Table(page, SLOT_W, H - 38 - 34 - TOP, {
 			{ key = "n", title = "#", w = 16, align = "RIGHT", color = C.muted },
 			{ key = "role", title = "Role", w = 46 },
 			{ key = "player", title = "Player" },
@@ -136,7 +214,7 @@ do
 				end
 			end,
 		})
-		slots:SetPoint("TOPLEFT", 0, -38)
+		slots:SetPoint("TOPLEFT", 0, -38 - TOP)
 		local add = UI.Button(page, "Add a place", 110, 22, "primary")
 		add:SetPoint("BOTTOMLEFT", PAD, 7)
 		add:SetScript("OnClick", function()
@@ -156,17 +234,17 @@ do
 				ns.After(4, function() self.text:SetText("Import Recruiter") end)
 			end
 		end)
-		UI.Tip(importButton, "Import from the Recruiter addon", "Replaces this whole team with the roster in your Recruiter addon. Click twice. A change made in the Recruiter comes over by itself.")
+		UI.Tip(importButton, "Import from the Recruiter addon", "Replaces every team with the teams in your Recruiter addon. Click twice. A change made in the Recruiter comes over by itself.")
 		local edge = UI.Line(page)
 		edge:SetWidth(1)
-		edge:SetPoint("TOPLEFT", SLOT_W, 0)
+		edge:SetPoint("TOPLEFT", SLOT_W, -TOP)
 		edge:SetPoint("BOTTOMLEFT", SLOT_W, 0)
 
 		-- Right: the picked place
 		local x0 = SLOT_W + PAD
 		card = CreateFrame("Frame", nil, page)
-		card:SetPoint("TOPLEFT", x0, 0)
-		card:SetSize(RIGHT_W, H)
+		card:SetPoint("TOPLEFT", x0, -TOP)
+		card:SetSize(RIGHT_W, H - TOP)
 		card.title = UI.Text(card, "title", C.accent)
 		card.title:SetPoint("TOPLEFT", 0, -10)
 		card.empty = UI.Note(card, "No place picked.")
@@ -265,7 +343,7 @@ do
 				cx = cx + def[3] + 5
 			end
 		end
-		members = UI.Table(body, RIGHT_W + 8, H - 264 - 2, {
+		members = UI.Table(body, RIGHT_W + 8, H - 264 - 2 - TOP, {
 			{ key = "dot", w = 14 },
 			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player" },
@@ -300,7 +378,8 @@ do
 		local t = date("*t", time())
 		t.hour, t.min, t.sec = 20, 0, 0
 		local g = ns.G()
-		return { at = time(t) + 86400, name = g and g.raid and g.raid.name or "Barrow Deeps", note = "" }
+		local team = g and Store.Team()
+		return { at = time(t) + 86400, name = team and team.raid or "Barrow Deeps", note = "" }
 	end
 
 	local function Load(event)

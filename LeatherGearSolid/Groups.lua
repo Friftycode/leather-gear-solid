@@ -18,11 +18,7 @@ local mine
 function Groups.MyRole()
 	local role = ns.db and ns.db.ui.role
 	if ROLES[role] then return role end
-	local g = ns.G()
-	for _, row in ipairs(g and g.raid and g.raid.rows or {}) do
-		if row.p == ns.Me() then return row.r end
-	end
-	return "DPS"
+	return ns.G() and ns.Store.TeamRoles()[ns.Me()] or "DPS"
 end
 
 function Groups.NeedText(need)

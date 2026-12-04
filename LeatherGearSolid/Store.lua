@@ -371,30 +371,227 @@ local function CleanRows(rows)
 	return out
 end
 
+-- The guild raids in more than one size, so there is a team for each: ten, twenty, forty. One of them is the
+-- main team. g.raid is always the main team, as a record of its own: guildmates on a version from before
+-- there were teams know only that one, and whoever changes it there changes the main team here.
+local MAX_TEAMS = 5
+Store.MAX_TEAMS = MAX_TEAMS
+
+local function SizeName(n)
+	return (n <= 10 and 10 or n <= 20 and 20 or 40) .. " man"
+end
+
+local function CleanTeams(list)
+	local out, seen = {}, {}
+	if type(list) ~= "table" then return out end
+	for i = 1, MAX_TEAMS do
+		local team = list[i]
+		if type(team) ~= "table" then break end
+		local id = type(team.id) == "number" and team.id or i
+		if not seen[id] then
+			seen[id] = true
+			local rows = CleanRows(team.rows)
+			out[#out + 1] = { id = id, name = Trim(team.name, 16) or SizeName(#rows), raid = Trim(team.raid, 40) or "Raid", rows = rows }
+		end
+	end
+	return out
+end
+
+local function Teams(g)
+	if not g.teams then
+		g.teams = { t = 0, by = "", main = 1, list = {} }
+		if g.raid then g.teams.list[1] = { id = 1, name = SizeName(#g.raid.rows), raid = g.raid.name, rows = g.raid.rows } end
+	end
+	return g.teams
+end
+
+local function TeamOf(teams, id)
+	for i, team in ipairs(teams.list) do
+		if team.id == id then return team, i end
+	end
+end
+
+local function MainTeam(teams)
+	return TeamOf(teams, teams.main) or teams.list[1]
+end
+
+-- The main team and g.raid say the same; where they differ the newer stamp is right
+local function Reconcile(g)
+	local teams = Teams(g)
+	local main = MainTeam(teams)
+	if g.raid and g.raid.t > teams.t then
+		if not main then
+			main = { id = 1, name = SizeName(#g.raid.rows) }
+			teams.list[1], teams.main = main, 1
+		end
+		main.rows, main.raid = g.raid.rows, g.raid.name
+	elseif main then
+		g.raid = { t = teams.t, by = teams.by, name = main.raid, rows = main.rows }
+	end
+end
+
+function Store.Teams()
+	local g = ns.G()
+	if not g then return {}, nil end
+	Reconcile(g)
+	local teams = g.teams
+	local main = MainTeam(teams)
+	return teams.list, main and main.id, teams
+end
+
+-- The team the pages show and the officers change: the one picked, or the main one
+function Store.Team(id)
+	local g = ns.G()
+	if not g then return nil end
+	Reconcile(g)
+	return TeamOf(g.teams, id or Store.view) or MainTeam(g.teams)
+end
+
+function Store.View(id)
+	Store.view = id
+	ns.Fire("RAID")
+end
+
+-- Everyone with a place in a team and their role: the main team's first, then any other's
+function Store.TeamRoles()
+	local list, main = Store.Teams()
+	local roles = {}
+	for _, team in ipairs(list) do
+		for _, row in ipairs(team.rows) do
+			if row.p and (not roles[row.p] or team.id == main) then roles[row.p] = row.r end
+		end
+	end
+	return roles
+end
+
 local function RaidMessage(g)
 	Heard("R", "raid", g.raid.t)
 	return { k = "R", t = g.raid.t, by = g.raid.by, n = g.raid.name, rows = g.raid.rows }
 end
 
-local function SendRaid(g)
-	if g.raid then Comm.Send(RaidMessage(g)) end
+local function TeamsMessage(g)
+	local teams = g.teams
+	Heard("T", "teams", teams.t)
+	local list = {}
+	for i, team in ipairs(teams.list) do list[i] = { id = team.id, n = team.name, r = team.raid, rows = team.rows } end
+	return { k = "T", t = teams.t, by = teams.by, main = teams.main, list = list }
 end
 
--- Several clicks in a row leave as one message
+local function SendRaid(g)
+	if g.raid then Comm.Send(RaidMessage(g)) end
+	if g.teams and g.teams.t > 0 then Comm.Send(TeamsMessage(g)) end
+end
+
+-- Several clicks in a row leave as one message. The teams and the main team's own record carry one stamp.
+local function Commit(g)
+	local teams = g.teams
+	teams.by = ns.Me()
+	teams.t = math.max(teams.t, g.raid and g.raid.t or 0)
+	Touch(teams)
+	g.raid = nil
+	Reconcile(g)
+	ns.Debounce("raid", 1.5, function() SendRaid(g) end)
+	ns.Fire("RAID")
+end
+
+-- Sets the rows, and the raid's name, of the team being looked at
 function Store.SetRaid(rows, name)
 	local g, me = ns.G(), ns.Me()
 	if not g or not ns.IsOfficer(me) then return false end
-	g.raid = { t = g.raid and g.raid.t or 0, by = me, name = Trim(name, 40) or (g.raid and g.raid.name) or "Barrow Deeps", rows = CleanRows(rows) }
-	Touch(g.raid)
-	ns.Debounce("raid", 1.5, function() SendRaid(g) end)
-	ns.Fire("RAID")
+	Reconcile(g)
+	local teams = g.teams
+	local team = TeamOf(teams, Store.view) or MainTeam(teams)
+	rows = CleanRows(rows)
+	if not team then
+		team = { id = 1, name = SizeName(#rows), raid = "Barrow Deeps" }
+		teams.list[1], teams.main = team, 1
+	end
+	team.rows, team.raid = rows, Trim(name, 40) or team.raid
+	Commit(g)
+	return true
+end
+
+-- Every team at once, as the Recruiter keeps them
+function Store.SetTeams(list, main)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) then return false end
+	Reconcile(g)
+	local teams = g.teams
+	list = CleanTeams(list)
+	if #list == 0 then return false end
+	teams.list = list
+	teams.main = TeamOf(teams, main) and main or list[1].id
+	if not TeamOf(teams, Store.view) then Store.view = nil end
+	Commit(g)
+	return true
+end
+
+function Store.TeamAdd(size)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) then return false end
+	Reconcile(g)
+	local teams = g.teams
+	if #teams.list >= MAX_TEAMS then return false end
+	local id, taken = 0, {}
+	for _, team in ipairs(teams.list) do
+		id = math.max(id, team.id)
+		taken[team.name] = true
+	end
+	local base = SizeName(size)
+	local name, n = base, 1
+	while taken[name] do
+		n = n + 1
+		name = base .. " (" .. n .. ")"
+	end
+	local rows = {}
+	for i = 1, size <= 10 and 10 or size <= 20 and 20 or 40 do rows[i] = { r = "DPS", c = {}, s = {} } end
+	teams.list[#teams.list + 1] = { id = id + 1, name = name, raid = "Raid", rows = rows }
+	Store.view = id + 1
+	Commit(g)
+	return id + 1
+end
+
+function Store.TeamRemove(id)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) then return false end
+	Reconcile(g)
+	local teams = g.teams
+	local team, at = TeamOf(teams, id)
+	if not team or #teams.list <= 1 then return false end
+	table.remove(teams.list, at)
+	if teams.main == id then teams.main = teams.list[1].id end
+	if Store.view == id then Store.view = nil end
+	Commit(g)
+	return true
+end
+
+function Store.TeamName(id, name)
+	local g = ns.G()
+	name = Trim(name, 16)
+	if not g or not name or not ns.IsOfficer(ns.Me()) then return false end
+	Reconcile(g)
+	local team = TeamOf(g.teams, id)
+	if not team then return false end
+	team.name = name
+	Commit(g)
+	return true
+end
+
+function Store.TeamMain(id)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) then return false end
+	Reconcile(g)
+	if not TeamOf(g.teams, id) then return false end
+	g.teams.main = id
+	Commit(g)
 	return true
 end
 
 local function Edit(change)
 	local g = ns.G()
 	if not g or not ns.IsOfficer(ns.Me()) then return false end
-	local rows = CleanRows(g.raid and g.raid.rows)
+	local team = Store.Team()
+	local rows = CleanRows(team and team.rows)
 	local result = change(rows)
 	if result == false then return false end
 	Store.SetRaid(rows)
@@ -479,51 +676,65 @@ function Store.RaidRemove(i)
 end
 
 function Store.RaidName(name)
-	local g = ns.G()
+	local team = Store.Team()
 	if not Trim(name, 40) then return false end
-	return Store.SetRaid(g and g.raid and g.raid.rows or {}, name)
+	return Store.SetRaid(team and team.rows or {}, name)
 end
 
-local function RecruiterRows()
+local function RecruiterTeams()
 	local source = _G.LeatherGearSolidRecruiterDB or _G.ForeverRecruiterDB
-	if type(source) ~= "table" or type(source.roster) ~= "table" then return nil end
-	local rows = {}
-	for i, row in ipairs(source.roster) do
-		rows[i] = { r = row.role, c = row.classes, s = row.specs, p = row.player, pc = row.playerClass, pl = row.playerLevel }
+	if type(source) ~= "table" then return nil end
+	local function Rows(roster)
+		local rows = {}
+		for i, row in ipairs(type(roster) == "table" and roster or {}) do
+			rows[i] = { r = row.role, c = row.classes, s = row.specs, p = row.player, pc = row.playerClass, pl = row.playerLevel }
+		end
+		return rows
 	end
-	return rows, source.raidName
+	if type(source.teams) == "table" and #source.teams > 0 then
+		local list = {}
+		for i, team in ipairs(source.teams) do
+			if type(team) == "table" then list[#list + 1] = { id = team.id, name = team.name, raid = team.raid, rows = Rows(team.roster) } end
+		end
+		return list, source.mainTeam
+	end
+	if type(source.roster) ~= "table" then return nil end
+	return { { id = 1, name = SizeName(#source.roster), raid = source.raidName, rows = Rows(source.roster) } }, 1
 end
 
 function Store.HasRecruiter()
-	return RecruiterRows() ~= nil
+	return RecruiterTeams() ~= nil
 end
 
--- The Recruiter's roster as one string, to see when it has changed. Levels are left out: they change by themselves
+-- The Recruiter's teams as one string, to see when they have changed. Levels are left out: they change by themselves
 local function RecruiterMark()
-	local rows, name = RecruiterRows()
-	if not rows then return nil end
-	local parts = { tostring(name or "") }
-	for _, row in ipairs(rows) do
-		local specs = {}
-		for class, spec in pairs(type(row.s) == "table" and row.s or {}) do specs[#specs + 1] = tostring(class) .. "=" .. tostring(spec) end
-		table.sort(specs)
-		local classes = {}
-		for i, class in ipairs(type(row.c) == "table" and row.c or {}) do classes[i] = tostring(class) end
-		parts[#parts + 1] = tostring(row.r) .. ":" .. table.concat(classes, "/") .. ":" .. table.concat(specs, ",") .. ":" .. tostring(row.p or "")
+	local list, main = RecruiterTeams()
+	if not list then return nil end
+	local parts = { tostring(main or "") }
+	for _, team in ipairs(list) do
+		parts[#parts + 1] = "#" .. tostring(team.id) .. "=" .. tostring(team.name or "") .. "=" .. tostring(team.raid or "")
+		for _, row in ipairs(team.rows) do
+			local specs = {}
+			for class, spec in pairs(type(row.s) == "table" and row.s or {}) do specs[#specs + 1] = tostring(class) .. "=" .. tostring(spec) end
+			table.sort(specs)
+			local classes = {}
+			for i, class in ipairs(type(row.c) == "table" and row.c or {}) do classes[i] = tostring(class) end
+			parts[#parts + 1] = tostring(row.r) .. ":" .. table.concat(classes, "/") .. ":" .. table.concat(specs, ",") .. ":" .. tostring(row.p or "")
+		end
 	end
 	return table.concat(parts, ";")
 end
 
--- The Recruiter's roster comes with the name of the raid it is for
+-- The Recruiter's teams come with their names, their raids and which one is the main team
 function Store.ImportRecruiter()
-	local rows, name = RecruiterRows()
-	if not rows or not Store.SetRaid(rows, name) then return false end
+	local list, main = RecruiterTeams()
+	if not list or not Store.SetTeams(list, main) then return false end
 	ns.G().recruiter = RecruiterMark()
 	return true
 end
 
--- An officer who keeps the roster in the Recruiter changes it there, and the guild's team follows by itself.
--- What is changed here stays until the Recruiter's roster next changes.
+-- An officer who keeps the teams in the Recruiter changes them there, and the guild's teams follow by themselves.
+-- What is changed here stays until the Recruiter's teams next change.
 local function FollowRecruiter()
 	local g = ns.G()
 	if not g or not ns.IsOfficer(ns.Me()) then return end
@@ -554,7 +765,7 @@ function Store.Hello()
 	for name, list in pairs(Store.Wishers()) do w[name] = list.t end
 	local an, at = Digest(g.awards)
 	local cn, ct = Digest(g.catalog)
-	local message = { k = "H", v = ns.VERSION, w = w, an = an, at = at, cn = cn, ct = ct, s = g.settings.t, sr = g.settings.rt or 0, r = g.raid and g.raid.t or 0 }
+	local message = { k = "H", v = ns.VERSION, w = w, an = an, at = at, cn = cn, ct = ct, s = g.settings.t, sr = g.settings.rt or 0, r = g.raid and g.raid.t or 0, tm = Teams(g).t }
 	for _, part in ipairs(Store.helloParts) do part(g, message) end
 	Comm.Send(message)
 end
@@ -647,6 +858,13 @@ local function OfferRaid(g)
 	end, function() return g.raid and RaidMessage(g) end, 1)
 end
 
+local function OfferTeams(g)
+	Offer("T", function()
+		if g.teams.t == 0 or not Store.Trusted(g.teams.by, ns.Me()) then return {} end
+		return { { id = "teams", t = g.teams.t } }
+	end, function() return g.teams.t > 0 and TeamsMessage(g) end, 1)
+end
+
 local function Compare(theirN, theirT, records)
 	local n, newest = Digest(records)
 	theirN, theirT = tonumber(theirN) or 0, tonumber(theirT) or 0
@@ -681,8 +899,11 @@ local function OnHello(g, m, sender)
 	if lock < g.settings.t or (ranks and ranks < rt and ns.IsOfficer(ns.Me())) then OfferSettings(g) end
 	local r, mine = tonumber(m.r) or 0, g.raid and g.raid.t or 0
 	if r > mine then ask.r = true elseif r < mine then OfferRaid(g) end
+	-- A guildmate on a version from before there were teams says nothing about them
+	local tm, teams = tonumber(m.tm), Teams(g)
+	if tm and tm > teams.t then ask.tm = true elseif tm and tm < teams.t then OfferTeams(g) end
 	for _, handler in ipairs(Store.helloHandlers) do handler(g, m, ask) end
-	if ask.w or ask.a or ask.c or ask.s or ask.r or ask.x then
+	if ask.w or ask.a or ask.c or ask.s or ask.r or ask.tm or ask.x then
 		ns.After(0.5 + math.random() * 2, function()
 			if ask.w then
 				-- Drop what arrived while we waited
@@ -692,7 +913,7 @@ local function OnHello(g, m, sender)
 				end
 				ask.w = #still > 0 and still or nil
 			end
-			if ask.w or ask.a or ask.c or ask.s or ask.r or ask.x then Comm.Send(ask) end
+			if ask.w or ask.a or ask.c or ask.s or ask.r or ask.tm or ask.x then Comm.Send(ask) end
 		end)
 	end
 	ns.Fire("PEERS")
@@ -709,6 +930,7 @@ local function OnQuery(g, m)
 	if type(m.c) == "number" then OfferCatalog(g, m.c) end
 	if m.s then OfferSettings(g) end
 	if m.r then OfferRaid(g) end
+	if m.tm then OfferTeams(g) end
 	for _, handler in ipairs(Store.queryHandlers) do handler(g, m) end
 end
 
@@ -827,10 +1049,29 @@ local function OnRaid(g, m, sender)
 	Heard("R", "raid", m.t)
 	if m.t <= (g.raid and g.raid.t or 0) then return end
 	g.raid = { t = m.t, by = m.by:sub(1, 48), name = type(m.n) == "string" and m.n:sub(1, 40) or "Raid", rows = CleanRows(m.rows) }
+	Reconcile(g)
 	ns.Fire("RAID")
 end
 
-local HANDLERS = { H = OnHello, Q = OnQuery, W = OnWish, A = OnAwards, C = OnCatalog, S = OnSettings, R = OnRaid }
+local function OnTeams(g, m, sender)
+	if not Sane(m.t) or not Store.Trusted(m.by, sender) then return end
+	Heard("T", "teams", m.t)
+	local teams = Teams(g)
+	if m.t <= teams.t then return end
+	local list = {}
+	for i, team in ipairs(type(m.list) == "table" and m.list or {}) do
+		if type(team) == "table" then list[#list + 1] = { id = team.id, name = team.n, raid = team.r, rows = team.rows } end
+	end
+	list = CleanTeams(list)
+	if #list == 0 then return end
+	g.teams = { t = m.t, by = m.by:sub(1, 48), main = m.main, list = list }
+	if not TeamOf(g.teams, g.teams.main) then g.teams.main = list[1].id end
+	if not TeamOf(g.teams, Store.view) then Store.view = nil end
+	Reconcile(g)
+	ns.Fire("RAID")
+end
+
+local HANDLERS = { H = OnHello, Q = OnQuery, W = OnWish, A = OnAwards, C = OnCatalog, S = OnSettings, R = OnRaid, T = OnTeams }
 Store.handlers, Store.Offer, Store.Vouched, Store.Heard, Store.Compare, Store.Touch, Store.Trim = HANDLERS, Offer, Vouched, Heard, Compare, Touch, Trim
 
 ns.Listen("MESSAGE", function(message, sender)

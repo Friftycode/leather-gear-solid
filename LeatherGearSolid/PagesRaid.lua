@@ -23,12 +23,23 @@ end
 
 do
 	local list, summary, foot, edit
+	local chips = {}
 	-- Twenty places, a full Hyjal Summit team, show without scrolling
 	local ROW_H = 19
 
 	local function Refresh()
 		local g, me, rows = ns.G(), ns.Me(), {}
-		local raid = g and g.raid
+		local teams, _, stamp = Store.Teams()
+		local raid = g and Store.Team()
+		for i, chip in ipairs(chips) do
+			local team = teams[i]
+			chip:SetShown(team ~= nil and #teams > 1)
+			if team then
+				chip.id = team.id
+				chip.text:SetText(team.name)
+				UI.Lit(chip, raid ~= nil and team.id == raid.id)
+			end
+		end
 		local count = { Tank = { 0, 0 }, Healer = { 0, 0 }, DPS = { 0, 0 } }
 		local signed, on = 0, 0
 		for _, row in ipairs(raid and raid.rows or {}) do
@@ -49,14 +60,20 @@ do
 		end
 		list:SetData(rows)
 		summary:SetText(raid and ("%s:  |cff9ed4ffTanks %d/%d|r   |cff70db8cHealers %d/%d|r   |cfff2b35eDPS %d/%d|r   |cffccc3b0%d of %d places filled, %d online|r"):format(
-			raid.name, count.Tank[1], count.Tank[2], count.Healer[1], count.Healer[2], count.DPS[1], count.DPS[2], signed, #raid.rows, on) or "")
-		foot:SetText(raid and ("Changed %s by %s."):format(UI.Ago(raid.t), raid.by) or "")
+			raid.raid, count.Tank[1], count.Tank[2], count.Healer[1], count.Healer[2], count.DPS[1], count.DPS[2], signed, #raid.rows, on) or "")
+		local by = stamp and ((g.raid and g.raid.t > stamp.t) and g.raid or stamp)
+		foot:SetText(raid and by and by.t > 0 and ("Changed %s by %s."):format(UI.Ago(by.t), by.by) or "")
 		edit:SetShown(ns.IsOfficer(me))
 	end
 
 	local function Build(page)
-		summary = UI.Text(page, "bold", C.accent)
-		summary:SetPoint("TOPLEFT", PAD + 4, -10)
+		-- One chip a team on the top line; with a single team the line holds the summary alone
+		for i = 1, Store.MAX_TEAMS do
+			local chip = UI.Button(page, "", 70, 22, "chip")
+			chip:SetPoint("TOPLEFT", PAD + (i - 1) * 74, -5)
+			chip:SetScript("OnClick", function(self) Store.View(self.id) end)
+			chips[i] = chip
+		end
 		local top = 30
 		list = UI.Table(page, W, H - top - 30, {
 			{ key = "dot", title = "", w = 14 },
@@ -88,7 +105,9 @@ do
 		})
 		list:SetPoint("TOPLEFT", 0, -top)
 		foot = UI.Note(page, "")
-		foot:SetPoint("BOTTOMLEFT", PAD + 4, 10)
+		foot:SetPoint("TOPRIGHT", -PAD, -10)
+		summary = UI.Text(page, "bold", C.accent)
+		summary:SetPoint("BOTTOMLEFT", PAD + 4, 10)
 		edit = UI.Button(page, "Change the team", 130, 22)
 		edit:SetPoint("BOTTOMRIGHT", -PAD, 5)
 		edit:SetScript("OnClick", function() UI.Open("team") end)
@@ -143,10 +162,7 @@ do
 		if found and g then
 			local came = {}
 			for _, name in ipairs(found.came or {}) do came[name] = true end
-			local slot = {}
-			for _, row in ipairs(g.raid and g.raid.rows or {}) do
-				if row.p then slot[row.p] = row.r end
-			end
+			local slot = Store.TeamRoles()
 			local function Add(name, status)
 				if seen[name] then return end
 				seen[name] = true
@@ -270,9 +286,7 @@ do
 	local function Refresh()
 		local g, rows, names = ns.G(), {}, {}
 		if g then
-			for _, row in ipairs(g.raid and g.raid.rows or {}) do
-				if row.p then names[row.p] = row.r end
-			end
+			for name, role in pairs(Store.TeamRoles()) do names[name] = role end
 			if not teamOnly then
 				for name in pairs(g.gear or {}) do names[name] = names[name] or "" end
 			end
