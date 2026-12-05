@@ -1415,7 +1415,7 @@ local function OnHello(g, m, sender)
 	-- A guildmate on a version from before the lists were sealed says nothing about the seal
 	local sl = tonumber(m.sl)
 	if sl and sl > Seal(g).t then ask.sl = true elseif sl and sl < Seal(g).t then OfferSeal(g) end
-	for _, handler in ipairs(Store.helloHandlers) do handler(g, m, ask) end
+	for _, handler in ipairs(Store.helloHandlers) do handler(g, m, ask, sender) end
 	if ask.w or ask.a or ask.c or ask.s or ask.r or ask.tm or ask.sl or ask.x then
 		ns.After(0.5 + math.random() * 2, function()
 			if ask.w then

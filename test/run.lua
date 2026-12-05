@@ -1591,6 +1591,30 @@ do
 	local now = G.ns.G()[kind]["Mira Dale"]
 	check("remembered: a made-up copy of a member's own record is put right by its owner", M.ns.G()[kind]["Mira Dale"] == mine and now.t > mine.t - 1 and now.main ~= "Made Up"
 		and (kind ~= "recipes" or #now.r == #mine.r), now.t)
+
+	-- What an officer wrote reaches a late joiner from a member, marked unconfirmed until an officer says it
+	local function Title(C, text)
+		for _, n in ipairs(C.ns.Share.Notices()) do
+			if n.title:find(text, 1, true) then return n.title, n.unsure end
+		end
+	end
+	O.ns.Share.PostNotice("Bring flasks", "Wednesday") Run(15)
+	check("unconfirmed: a notice reaches the members", Title(M, "Bring flasks") == "Bring flasks" and Title(Late, "Bring flasks") == "Bring flasks")
+	local officers = {}
+	for i = #clients, 1, -1 do
+		if clients[i] == G or clients[i] == O then officers[#officers + 1] = table.remove(clients, i) end
+	end
+	Late.ns.G().notices = {}
+	Late.ns.Store.Hello() Run(60)
+	local title, unsure = Title(Late, "Bring flasks")
+	check("unconfirmed: with no officer on, a member passes the notice on and it is marked unconfirmed", title == "Bring flasks (unconfirmed)" and unsure == true, tostring(title))
+	M.ns.Comm.Send({ k = "X", c = "N", r = { { id = "made-up", t = G.env.GetServerTime(), by = "Olaf Reed", at = G.env.GetServerTime(), title = "Loot goes to Mira", text = "" } } }) Run(10)
+	check("unconfirmed: a made-up notice is only ever unconfirmed", Title(Late, "Loot goes to Mira") == "Loot goes to Mira (unconfirmed)")
+	for _, c in ipairs(officers) do clients[#clients + 1] = c end
+	O.ns.Store.Hello() Run(60)
+	check("unconfirmed: an officer back on confirms the real notice and not the made-up one",
+		Title(Late, "Bring flasks") == "Bring flasks" and Title(Late, "Loot goes to Mira") == "Loot goes to Mira (unconfirmed)"
+		and Title(O, "Loot goes to Mira") == nil and Title(G, "Loot goes to Mira") == nil)
 end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end

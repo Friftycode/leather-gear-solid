@@ -31,6 +31,61 @@ local function Live(g, def)
 	return out
 end
 
+-- What an officer wrote is an officer's word. A member may pass it on so it reaches whoever logs in while no
+-- officer is on, but a member's copy proves nothing: it is kept apart, marked unconfirmed, and never stands in
+-- for what an officer said. It goes when an officer says the same, or after two weeks.
+local UNSURE_MAX, UNSURE_DAYS, UNSURE_ASKS = 60, 14, 5
+local passing = false
+
+local function Said(by, sender)
+	return type(by) == "string" and (passing or Store.Trusted(by, sender))
+end
+
+local function Unsure(g, def)
+	g.maybe = g.maybe or {}
+	g.maybe[def.key] = g.maybe[def.key] or {}
+	return g.maybe[def.key]
+end
+
+local function Tidy(g, def)
+	if not def.officer then return end
+	local unsure, records, now, officer = Unsure(g, def), Records(g, def), ns.Now(), ns.IsOfficer(ns.Me())
+	for id, r in pairs(unsure) do
+		local have = records[id]
+		if officer or (have and have.t >= r.t) or (r.got or 0) < now - UNSURE_DAYS * DAY or (def.live and not def.live(g, r)) then unsure[id] = nil end
+	end
+end
+
+-- What we tell and hand on: a member also what it was only passed
+local function Held(g, def)
+	local live = Live(g, def)
+	if not def.officer or ns.IsOfficer(ns.Me()) then return live end
+	local out = {}
+	for id, r in pairs(Unsure(g, def)) do out[id] = r end
+	for id, r in pairs(live) do
+		if not out[id] or out[id].t <= r.t then out[id] = r end
+	end
+	return out
+end
+
+-- What a page lists: the confirmed, and the unconfirmed marked as such
+local function Listed(g, def, mark)
+	local out = {}
+	for id, r in pairs(Live(g, def)) do out[id] = r end
+	if def.officer and not ns.IsOfficer(ns.Me()) then
+		for id, r in pairs(Unsure(g, def)) do
+			if not Records(g, def)[id] then
+				local copy = {}
+				for k, v in pairs(r) do copy[k] = v end
+				copy.unsure = true
+				copy[mark] = (copy[mark] or "") .. " (unconfirmed)"
+				out[id] = copy
+			end
+		end
+	end
+	return out
+end
+
 local BATCH = 4
 
 local function Send(def, list)
@@ -46,7 +101,7 @@ end
 
 local function Newer(g, def, since)
 	local list = {}
-	for _, r in pairs(Live(g, def)) do
+	for _, r in pairs(Held(g, def)) do
 		if r.t > since then list[#list + 1] = r end
 	end
 	return list
@@ -62,24 +117,41 @@ local function Digest(records)
 end
 
 local function Offer(g, def, since)
-	Store.Offer("X" .. def.key, function() return Store.Vouched(Newer(g, def, since)) end,
+	Store.Offer("X" .. def.key, function() return Newer(g, def, since) end,
 		function(batch) return { k = "X", c = def.key, r = batch } end, BATCH, 2)
 end
 
 Store.helloParts[#Store.helloParts + 1] = function(g, message)
 	message.x = {}
 	for _, def in ipairs(order) do
-		local n, newest = Digest(Live(g, def))
+		Tidy(g, def)
+		local n, newest = Digest(Held(g, def))
 		message.x[def.key] = { n, newest }
 	end
 end
 
-Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask)
+Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask, sender)
 	-- A guildmate on an older version knows none of these kinds
 	if type(m.x) ~= "table" then return end
+	local officer, fromOfficer = ns.IsOfficer(ns.Me()), ns.IsOfficer(sender)
 	for _, def in ipairs(order) do
 		local theirs = type(m.x[def.key]) == "table" and m.x[def.key] or {}
-		local need, give = Store.Compare(theirs[1], theirs[2], Live(g, def))
+		local need, give = Store.Compare(theirs[1], theirs[2], Held(g, def))
+		if def.officer then
+			-- An officer takes none of these from a member, so asks none for them
+			if officer and not fromOfficer then need = nil end
+			-- An officer is here: ask again for what a member passed us, a few times, to have it confirmed or not
+			if fromOfficer and not officer then
+				local oldest
+				for _, r in pairs(Unsure(g, def)) do
+					if (r.asks or 0) < UNSURE_ASKS then
+						r.asks = (r.asks or 0) + 1
+						if not oldest or r.t < oldest then oldest = r.t end
+					end
+				end
+				if oldest and (not need or oldest - 1 < need) then need = oldest - 1 end
+			end
+		end
 		if need then
 			ask.x = ask.x or {}
 			ask.x[def.key] = need
@@ -119,7 +191,26 @@ Store.handlers.X = function(g, m, sender)
 					record.id, record.t = raw.id, raw.t
 					records[raw.id] = record
 					changed = true
+				elseif def.officer and not ns.IsOfficer(ns.Me()) then
+					-- From a member: kept as unconfirmed. Said, so the next member need not say it too.
+					local unsure = Unsure(g, def)
+					local maybe, n = unsure[raw.id], 0
+					for _ in pairs(unsure) do n = n + 1 end
+					passing = true
+					record = (not maybe or maybe.t < raw.t) and (maybe or n < UNSURE_MAX) and def.clean(g, raw, sender) or nil
+					passing = false
+					if record then
+						record.id, record.t, record.got, record.asks = raw.id, raw.t, ns.Now(), maybe and maybe.asks or nil
+						unsure[raw.id] = record
+						changed = true
+					end
+					said = record ~= nil or maybe ~= nil
 				end
+			end
+			-- An officer said it: the unconfirmed copy has done its work
+			if def.officer and g.maybe and g.maybe[def.key] and g.maybe[def.key][raw.id] and records[raw.id] and records[raw.id].t >= g.maybe[def.key][raw.id].t then
+				g.maybe[def.key][raw.id] = nil
+				changed = true
 			end
 			if said then Store.Heard("X" .. def.key, raw.id, raw.t) end
 		end
@@ -154,10 +245,10 @@ Share.Define, Share.Put, Share.Text, Share.Member = Define, Put, Text, Member
 -- Notices ------------------------------------------------------------------
 
 Define({
-	key = "N", field = "notices", signal = "NOTICES",
+	key = "N", field = "notices", signal = "NOTICES", officer = true,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
 	clean = function(_, r, sender)
-		if not Store.Trusted(r.by, sender) or type(r.at) ~= "number" then return nil end
+		if not Said(r.by, sender) or type(r.at) ~= "number" then return nil end
 		return { by = r.by:sub(1, 48), at = r.at, title = Text(r.title, 60) or "Notice", text = Text(r.text, 400) or "", x = r.x == true or nil }
 	end,
 })
@@ -165,7 +256,7 @@ Define({
 function Share.Notices()
 	local g, list = ns.G(), {}
 	if g then
-		for _, r in pairs(Live(g, kinds.N)) do
+		for _, r in pairs(Listed(g, kinds.N, "title")) do
 			if not r.x then list[#list + 1] = r end
 		end
 	end
@@ -203,10 +294,10 @@ local function CleanNames(list)
 end
 
 Define({
-	key = "E", field = "events", signal = "EVENTS",
+	key = "E", field = "events", signal = "EVENTS", officer = true,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 30 * DAY end,
 	clean = function(_, r, sender)
-		if not Store.Trusted(r.by, sender) or type(r.at) ~= "number" then return nil end
+		if not Said(r.by, sender) or type(r.at) ~= "number" then return nil end
 		return { by = r.by:sub(1, 48), at = r.at, name = Text(r.name, 40) or "Raid", note = Text(r.note, 200), came = CleanNames(r.came), x = r.x == true or nil }
 	end,
 })
@@ -224,7 +315,7 @@ Define({
 function Share.Events(past)
 	local g, list, now = ns.G(), {}, ns.Now()
 	if g then
-		for _, r in pairs(Live(g, kinds.E)) do
+		for _, r in pairs(Listed(g, kinds.E, "name")) do
 			-- A raid night stays "upcoming" for four hours after it starts
 			if not r.x and (r.at + 4 * 3600 < now) == (past == true) then list[#list + 1] = r end
 		end
@@ -304,10 +395,10 @@ end
 -- Officers ask, every member has one vote and may change it until the poll ends.
 
 Define({
-	key = "V", field = "polls", signal = "POLLS",
+	key = "V", field = "polls", signal = "POLLS", officer = true,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
 	clean = function(_, r, sender)
-		if not Store.Trusted(r.by, sender) or type(r.at) ~= "number" or type(r.ends) ~= "number" then return nil end
+		if not Said(r.by, sender) or type(r.at) ~= "number" or type(r.ends) ~= "number" then return nil end
 		local options = {}
 		if type(r.o) == "table" then
 			for i = 1, 5 do
@@ -335,7 +426,7 @@ Define({
 function Share.Polls()
 	local g, list, now = ns.G(), {}, ns.Now()
 	if g then
-		for _, r in pairs(Live(g, kinds.V)) do
+		for _, r in pairs(Listed(g, kinds.V, "q")) do
 			if not r.x then list[#list + 1] = r end
 		end
 	end
