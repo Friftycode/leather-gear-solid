@@ -120,6 +120,9 @@ do
 			end
 			card.player:SetText(row.p or "Nobody yet")
 			if row.p then card.player:SetTextColor(ns.ClassColor(row.p)) else card.player:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
+			card.note:SetShown(row.p ~= nil)
+			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
+			card.pickLabel:SetText(row.p and ("Swap " .. row.p .. " for a guild member") or "Put a guild member here")
 			card.remove:SetOn(row.p ~= nil)
 			card.lead:SetOn(row.p ~= nil)
 			UI.Lit(card.lead, row.ld == true)
@@ -161,7 +164,7 @@ do
 				and (find == "" or name:lower():find(find, 1, true)) then
 				list[#list + 1] = {
 					name = name, player = placed[name] and (name .. "  |cff948a78place " .. placed[name] .. "|r") or name,
-					level = m.level, online = m.online,
+					level = m.level, online = m.online, act = row and row.p and "Swap in" or "Put here",
 				}
 			end
 		end
@@ -501,10 +504,23 @@ do
 		card.lead:SetPoint("LEFT", card.remove, "RIGHT", 6, 0)
 		card.lead:SetScript("OnClick", function() Store.RaidLead(picked) end)
 
-		-- The guild's members to put in it
-		Field(body, "Guild members", 0, -150)
+		-- What only officers and the guild master read about the player
+		card.note = UI.Edit(body, RIGHT_W - 8, 22, "Officers' note")
+		card.note:SetPoint("TOPLEFT", 4, -146)
+		card.note:SetMaxLetters(200)
+		card.note:HookScript("OnEditFocusLost", function(self)
+			local row = Row()
+			if row and row.p then Store.SetNote(row.p, self:GetText()) end
+		end)
+		UI.Tip(card.note, "Officers' note", "Only officers and the guild master see it.")
+		ns.placeCard = card
+
+		-- The guild's members: a click puts one in this place
+		card.pickLabel = Field(body, "Put a guild member here", 0, -182)
+		card.pickLabel:SetWidth(RIGHT_W)
+		card.pickLabel:SetWordWrap(false)
 		search = UI.Edit(body, 200, 22, "Search a name", "search")
-		search:SetPoint("TOPLEFT", 4, -166)
+		search:SetPoint("TOPLEFT", 4, -198)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		toggles.chips = {}
 		local choices = { { "fits", "Right class", 74 }, { "cap", "Level " .. ns.LEVEL_CAP, 58 }, { "free", "Not placed", 70 } }
@@ -515,7 +531,7 @@ do
 			local cx = 214
 			for _, def in ipairs(choices) do
 				local chip = UI.Button(body, def[2], def[3], 22, "chip")
-				chip:SetPoint("TOPLEFT", cx, -166)
+				chip:SetPoint("TOPLEFT", cx, -198)
 				chip:SetScript("OnClick", function()
 					toggles[def[1]] = not toggles[def[1]]
 					UI.Refresh()
@@ -524,11 +540,11 @@ do
 				cx = cx + def[3] + 5
 			end
 		end
-		members = UI.Table(body, RIGHT_W + 8, H - 194 - 2 - TOP, {
+		members = UI.Table(body, RIGHT_W + 8, H - 226 - 2 - TOP, {
 			{ key = "dot", w = 14 },
 			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player" },
-			{ key = "level", w = 22, align = "RIGHT", color = C.sec },
+			{ key = "act", w = 64, align = "RIGHT", color = C.accent },
 		}, 20, {
 			noHeader = true, empty = "Nobody matches.",
 			build = function(row) row.dot = UI.Dot(row, 12) end,
@@ -541,7 +557,7 @@ do
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
 			end,
 		})
-		members:SetPoint("TOPLEFT", -8, -194)
+		members:SetPoint("TOPLEFT", -8, -226)
 	end
 
 	ns.Pages[#ns.Pages + 1] = {

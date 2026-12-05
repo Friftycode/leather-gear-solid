@@ -1470,6 +1470,29 @@ do
 			for _, d in ipairs(O.ns.officerSlots.list) do if d.heading then heads = heads + 1 else places = places + 1 end end
 			check("officers' page: each ten of the forty under its own heading", heads == 4 and places == 40 and O.ns.officerSlots.list[1].heading:find(SO.Team(a).name, 1, true) ~= nil)
 		end
+		do
+			local slots, card = O.ns.officerSlots, O.ns.placeCard
+			local hit
+			for _, r in ipairs(slots.rows) do
+				local d = rawget(r, "data")
+				if d and not d.heading and d.name and r.handlers.OnClick then hit = r break end
+			end
+			if not hit then
+				for _, r in ipairs(slots.rows) do
+					local d = rawget(r, "data")
+					if d and not d.heading and r.handlers.OnClick then hit = r break end
+				end
+			end
+			hit.handlers.OnClick(hit, "LeftButton") Run(1)
+			local who = card.player:GetText()
+			if who ~= "Nobody yet" then
+				card.note:SetText("Brings flasks") card.note.handlers.OnEditFocusLost(card.note) Run(1)
+				check("place card: the officers' note of the player is written there", O.ns.Store.Note(who) == "Brings flasks" and card.note:IsShown(), who)
+				check("place card: the member list says it swaps", card.pickLabel:GetText():find("^Swap ") ~= nil)
+			else
+				check("place card: an open place has no note and says it puts a member here", not card.note:IsShown() and card.pickLabel:GetText() == "Put a guild member here")
+			end
+		end
 		SM.FortyPick(a) Run(1)
 		check("forty: ticked off again, a team is looked at", SM.view ~= SM.FORTY and SM.Team().id ~= SM.FORTY)
 		-- deleting a team asks first, in a window of its own
