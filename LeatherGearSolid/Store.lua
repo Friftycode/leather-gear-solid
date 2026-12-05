@@ -1241,9 +1241,12 @@ function Store.Hello()
 	TidyUnsure(g)
 	local w = {}
 	for name, list in pairs(Store.Wishers()) do w[name] = list.t end
-	local an, at = Digest(AwardsHeld(g))
+	local an, at = Digest(g.awards)
 	local cn, ct = Digest(g.catalog)
 	local message = { k = "H", v = ns.VERSION, w = w, an = an, at = at, cn = cn, ct = ct, s = g.settings.t, sr = g.settings.rt or 0, r = g.raid and g.raid.t or 0, tm = Teams(g).t, sl = Seal(g).t }
+	-- A member also says what it holds with the unconfirmed counted in, for other members to compare with.
+	-- Officers compare with the confirmed alone, so nothing made up can keep an officer from handing over.
+	if not ns.IsOfficer(ns.Me()) then message.hn, message.ht = Digest(AwardsHeld(g)) end
 	for _, part in ipairs(Store.helloParts) do part(g, message) end
 	Comm.Send(message)
 	if Store.NotesHello then Store.NotesHello() end
@@ -1384,9 +1387,16 @@ local function OnHello(g, m, sender)
 	local ask = { k = "Q" }
 	if #want > 0 then ask.w = want end
 	local officer, fromOfficer = ns.IsOfficer(ns.Me()), ns.IsOfficer(sender)
-	local needAwards, giveAwards = Compare(m.an, m.at, AwardsHeld(g))
-	-- An officer takes no award from a member, so asks none for them
-	if officer and not fromOfficer then needAwards = nil end
+	local needAwards, giveAwards
+	if officer or fromOfficer then
+		needAwards, giveAwards = Compare(m.an, m.at, g.awards)
+		-- An officer takes no award from a member: it asks none, and a member offers it none
+		if officer and not fromOfficer then needAwards = nil end
+		if fromOfficer and not officer then giveAwards = nil end
+	elseif m.hn ~= nil then
+		-- Member to member, both able to pass on: what each holds, unconfirmed and all
+		needAwards, giveAwards = Compare(m.hn, m.ht, AwardsHeld(g))
+	end
 	-- An officer is here: ask again for what a member passed us, a few times, to have it confirmed or not
 	if fromOfficer and not officer then
 		local oldest

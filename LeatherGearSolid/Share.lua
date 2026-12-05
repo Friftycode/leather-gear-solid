@@ -125,8 +125,13 @@ Store.helloParts[#Store.helloParts + 1] = function(g, message)
 	message.x = {}
 	for _, def in ipairs(order) do
 		Tidy(g, def)
-		local n, newest = Digest(Held(g, def))
+		local n, newest = Digest(Live(g, def))
 		message.x[def.key] = { n, newest }
+		-- A member also says what it holds with the unconfirmed counted in, for other members
+		if def.officer and not ns.IsOfficer(ns.Me()) then
+			message.xh = message.xh or {}
+			message.xh[def.key] = { Digest(Held(g, def)) }
+		end
 	end
 end
 
@@ -136,10 +141,17 @@ Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask, sender)
 	local officer, fromOfficer = ns.IsOfficer(ns.Me()), ns.IsOfficer(sender)
 	for _, def in ipairs(order) do
 		local theirs = type(m.x[def.key]) == "table" and m.x[def.key] or {}
-		local need, give = Store.Compare(theirs[1], theirs[2], Held(g, def))
+		local need, give
+		if not def.officer or officer or fromOfficer then
+			need, give = Store.Compare(theirs[1], theirs[2], Live(g, def))
+		elseif type(m.xh) == "table" and type(m.xh[def.key]) == "table" then
+			-- Member to member, both able to pass on: what each holds, unconfirmed and all
+			need, give = Store.Compare(m.xh[def.key][1], m.xh[def.key][2], Held(g, def))
+		end
 		if def.officer then
-			-- An officer takes none of these from a member, so asks none for them
+			-- An officer takes none of these from a member: it asks none, and a member offers it none
 			if officer and not fromOfficer then need = nil end
+			if fromOfficer and not officer then give = nil end
 			-- An officer is here: ask again for what a member passed us, a few times, to have it confirmed or not
 			if fromOfficer and not officer then
 				local oldest

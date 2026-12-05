@@ -1615,6 +1615,27 @@ do
 	check("unconfirmed: an officer back on confirms the real notice and not the made-up one",
 		Title(Late, "Bring flasks") == "Bring flasks" and Title(Late, "Loot goes to Mira") == "Loot goes to Mira (unconfirmed)"
 		and Title(O, "Loot goes to Mira") == nil and Title(G, "Loot goes to Mira") == nil)
+
+	-- A message the game keeps refusing must not hold up everything behind it
+	local send = O.env.C_ChatInfo.SendAddonMessage
+	O.env.C_ChatInfo.SendAddonMessage = function(prefix, text, channel, ...)
+		if channel == "OFFICER" then return 9 end
+		return send(prefix, text, channel, ...)
+	end
+	O.ns.Store.SetNote("Mira Dale", "refused by the game")
+	O.ns.Share.PostNotice("After the stall", "x") Run(60)
+	check("send queue: a message the game keeps refusing is given up, and the rest still goes out", Title(M, "After the stall") == "After the stall" and O.ns.Comm.Waiting() == 0, O.ns.Comm.Waiting())
+	O.env.C_ChatInfo.SendAddonMessage = send
+
+	-- A made-up award stamped ahead of time must not keep an officer from handing over a real one
+	local now = G.env.GetServerTime()
+	M.ns.Comm.Send({ k = "A", r = { { id = "ahead", t = now + 800, item = 17067, to = "Mira Dale", by = "Olaf Reed" } } }) Run(10)
+	for i, c in ipairs(clients) do if c == Late then table.remove(clients, i) break end end
+	O.ns.G().awards["real-1"] = { id = "real-1", t = now + 5, at = now + 5, item = 17075, to = "Pia Holt", by = "Olaf Reed", p = 0 }
+	clients[#clients + 1] = Late
+	Late.ns.Store.Hello() Run(60)
+	check("sync: a made-up award stamped ahead does not keep an officer from handing over a real one",
+		Late.ns.Store.Unconfirmed()["ahead"] ~= nil and Late.ns.G().awards["real-1"] ~= nil)
 end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end

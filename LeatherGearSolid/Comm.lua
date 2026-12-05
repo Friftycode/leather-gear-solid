@@ -89,6 +89,7 @@ end
 -- The server allows a burst of ten messages per prefix and then one a second; more than that is dropped silently
 local BURST, RETRY = 10, { [3] = true, [8] = true, [9] = true, [11] = true }
 local tokens, lastFill, ticker, failures, holdUntil = BURST, 0, nil, 0, 0
+local GIVE_UP = 3
 
 -- Three lines: what was just done, answers to a guildmate's question, and the long list of known loot. A
 -- loot award must not wait minutes behind a list a newcomer asked for. A message is sent whole before the
@@ -134,11 +135,23 @@ local function Pump()
 			-- Held back by the game (throttle, boss fight, inside an instance): keep it and wait longer each time.
 			-- The record is saved either way, so the next hello carries it if we log out first.
 			failures = math.min(failures + 1, 30)
+			-- A throttle, a boss fight or an instance passes, and a guild message waits for that as long as it
+			-- takes. The officers' channel is different: where the game will not let us speak there the refusal
+			-- never passes, and everything behind that message would wait for ever. It is given up after a few
+			-- tries, and the notes go round again with the next hello.
+			local refused = ok and type(result) == "number" and result ~= 3 and result ~= 8 and result ~= 11
+			current.tries = (current.channel and refused) and (current.tries or 0) + 1 or 0
+			if current.tries >= GIVE_UP then
+				waiting[current.line] = waiting[current.line] - #current
+				current, failures = nil, 0
+				return
+			end
 			holdUntil = now + failures
 			tokens = 0
 			return
 		end
 		failures = 0
+		current.tries = 0
 		table.remove(current, 1)
 		waiting[current.line] = waiting[current.line] - 1
 		if not current[1] then current = nil end
