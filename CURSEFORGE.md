@@ -18,7 +18,7 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 
 ## Raids
 
-- **Raid team** - Every place with its role, class and player, and how well each role is covered. One team per raid size: ten, twenty and forty players, and more than one of a size. The raid leads are marked. Tick two teams of twenty to see them as one forty.
+- **Raid team** - Every place with its role, class, spec and player, and how well each role is covered. One team per raid size: ten, twenty and forty players, and more than one of a size. Each ten is under its own heading, and the raid leads have their own column. Tick two teams of twenty to see them as one forty.
 - **Raid nights** - Answer Coming, Maybe or Can't, and see who else is coming. Officers record attendance.
 - **Gear check** - Item level, empty slots and missing enchants for each raider.
 
@@ -32,13 +32,15 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 
 ## Professions
 
-- **Crafters** - Who in the guild has which profession.
-- **Recipes** - Every item of a profession once, with the guildmates who can make it, and what nobody can make yet. A click on a crafter shows all their recipes, a tab a profession. Members who run the addon are listed.
-- **Bank** - The guild bank as a member last saw it, searchable from anywhere.
+- **Crafters** - Who in the guild has which profession. Click a crafter to see all their recipes, a tab a profession. Right-click to whisper.
+- **Recipes** - Every member who runs the addon shares their recipes by themselves. One line an item, with a count and who can make it, online first in their class colour. Search by recipe or member, switch between Known and Missing, or pick All to see every profession at once. Right-click a line to whisper a crafter who is online.
+- **Cooldowns** - Mooncloth, Arcanite and the other transmutes, and the camp crafts like the Loom show when each crafter is ready again.
+- **Bank** - The guild bank as a member last saw it, searchable from anywhere. The gold is shown with coin icons, with when it was seen and by whom.
 
 ## For officers
 
-- **Raid team** - Add teams and places, set role and wanted classes, put members in them with a click and mark the raid leads. Drag a place to a new spot in its ten, onto a place in another ten to swap, or move it to another team. Tick two teams of twenty to set them up as one forty.
+- **Raid team** - Add teams and places, set role, wanted classes and spec (Offspec Tank included for warriors and paladins), put members in them with a click and mark the raid leads. Drag a place to a new spot in its ten, onto a place in another ten to swap, or move it to another team. Tick two teams of twenty to set them up as one forty.
+- **Officers' notes** - A private note on any player that only officers and the guild master see. It is sent only on the officer channel, so members never receive it. It shows on the member card, the raid place card and when hovering a player's line. The Recruiter addon uses the same notes if officers have it.
 - **Raid nights** - Plan the next ones with day, time and a note.
 - **Notices and polls** - Post what the guild should know and ask what it thinks.
 - **Wishlists** - Change any member's wishlist: add, remove and put in order.

@@ -25,19 +25,22 @@ Nobody sees another member's wishlist until the lists are locked, officers neith
 - Polls: the officers ask, every member has one vote.
 
 **Raids**, under the headings Raid and Loot
-- Raid team: who has which place, and how well each role is covered, with one team per raid size (ten, twenty, forty) and the raid leads marked; two teams of twenty can be looked at as one forty.
+- Raid team: who has which place, and how well each role is covered, with one team per raid size (ten, twenty, forty), each ten under its own heading and the raid leads in their own column; two teams of twenty can be looked at as one forty.
 - Raid nights: answer Coming, Maybe or Can't, and see who else is coming.
 - Gear check: item level, empty slots and missing enchants for each raider.
 - My wishlist: add items, then drag them into order or move them with Up and Down.
 - Guild wishlists, Raid drops and the loot history.
 
 **Professions**
-- Crafters: who in the guild has which profession.
-- Recipes: every recipe of a profession with the guildmates who know it, and the recipes nobody knows yet.
-- Bank: the guild bank as a member last saw it, searchable anywhere.
+- Crafters: who in the guild has which profession. Click a crafter for all their recipes, a tab a profession; right-click to whisper.
+- Recipes: shared by every member who runs the addon. One line an item with a count and who can make it, online first in their class colour; search by recipe or member, Known or Missing, one profession or All. Right-click a line to whisper an online crafter.
+- Cooldowns: Mooncloth, Arcanite and the other transmutes, and the camp crafts like the Loom, show when each crafter is ready again.
+- Bank: the guild bank as a member last saw it, searchable anywhere, with the gold in coin icons and when and by whom it was seen.
 
 **Officers**
-- Raid team setup, raid night planning with attendance, notices, polls and the loot rules.
+- Raid team setup: places grouped per ten, dragged between tens and teams, raid leads, a forty from two teams of twenty, and an Offspec Tank spec for warriors and paladins.
+- Raid night planning with attendance, notices, polls and the loot rules.
+- Officers' notes: a private note on any player that only officers and the guild master see. It goes only over the officer channel, so members never receive it, and shows on the member card, the raid place card and when hovering a player's line. The Recruiter addon uses the same notes if officers have it.
 - Wishlists: any member's wishlist, to add to, take from and put in order.
 
 Guildmates who share their position show on the world map with their class icon.
