@@ -1328,7 +1328,18 @@ do
 		check("cooldowns: cooldown events with nothing new change nothing", O.ns.G().recipes["Olaf Reed"].t == stampBefore)
 		O.env.GetSpellCooldown = function() return 0, 0 end
 		Event(O, "SPELL_UPDATE_COOLDOWN") Run(40)
-		check("cooldowns: ready again, the guild hears it", ShG.ReadyAt("Olaf Reed", 18560) <= G.env.GetServerTime() and O.ns.G().recipes["Olaf Reed"].t ~= stampBefore)
+		check("cooldowns: the game answering ready before its time does not wipe a cooldown written down", ShG.ReadyAt("Olaf Reed", 18560) > G.env.GetServerTime() + 3 * 86400 and O.ns.G().recipes["Olaf Reed"].t == stampBefore)
+		do
+			-- Each addon counts down by itself from the time it was told: nothing more is sent as time passes
+			local told = ShG.ReadyAt("Olaf Reed", 18560)
+			Run(3600)
+			check("cooldowns: the time ready is what is told, and every addon counts down from it", ShG.ReadyAt("Olaf Reed", 18560) == told and told - G.env.GetServerTime() < 4 * 86400 - 3600 and O.ns.G().recipes["Olaf Reed"].t == stampBefore)
+			-- Its time come, it is ready, with the game saying so too
+			local passed = O.env.GetServerTime() - 5
+			O.ns.G().recipes["Olaf Reed"].cd[18560], G.ns.G().recipes["Olaf Reed"].cd[18560] = passed, passed
+			Event(O, "SPELL_UPDATE_COOLDOWN") Run(40)
+			check("cooldowns: ready when its time has come, on every addon, with nothing sent", ShO.ReadyAt("Olaf Reed", 18560) <= O.env.GetServerTime() and ShG.ReadyAt("Olaf Reed", 18560) <= G.env.GetServerTime() and O.ns.G().recipes["Olaf Reed"].t == stampBefore)
+		end
 		do
 			-- Begun before the computer was started: the game hands the start back 49.7 days too late
 			local was = O.env.GetSpellCooldown

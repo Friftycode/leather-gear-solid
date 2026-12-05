@@ -842,6 +842,14 @@ function Share.UpdateRecipes()
 	if not g then return end
 	local books, cd = OwnBooks(), OwnCooldowns()
 	local have = g.recipes and g.recipes[me]
+	-- A cooldown once written down runs until its time. The game answering "ready" before that time, as it
+	-- does right after logging in when it has not loaded the spells yet, does not wipe it. Each addon counts
+	-- down from the time written, so what is said is the time, never what is left.
+	local now = ns.Now()
+	for spell, at in pairs(cd) do
+		local kept = have and have.cd and have.cd[spell]
+		if at == 0 and kept and kept > now and kept <= now + 8 * DAY then cd[spell] = kept end
+	end
 	if BookSignature(have and have.r) == BookSignature(books) and SameCooldowns(have and have.cd, cd) then return end
 	-- Right after logging in the game may not have the spells yet: an empty answer then is not news
 	if #books == 0 and GetTime() < (Share.recipesFrom or 0) + 120 then return end
