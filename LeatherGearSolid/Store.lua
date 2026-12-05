@@ -1767,6 +1767,18 @@ end)
 _G.LeatherGearSolidNotes = {
 	CanSee = function() return ns.G() ~= nil and ns.IsOfficer(ns.Me()) end,
 	Get = function(name) return (Store.Note(name)) end,
+	-- Whether a note was ever written for the player, also one since cleared
+	Known = function(name) return select(2, Store.Note(name)) ~= nil end,
+	-- Every note there is, by player, for an officer
+	All = function()
+		local g, out = ns.G(), {}
+		if g and ns.IsOfficer(ns.Me()) then
+			for name, n in pairs(Notes(g)) do
+				if n.text ~= "" then out[name] = n.text end
+			end
+		end
+		return out
+	end,
 	Set = function(name, text) return Store.SetNote(name, text) end,
 }
 
