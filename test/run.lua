@@ -63,11 +63,31 @@ for i, c in ipairs(clients) do if c == A then table.remove(clients, i) break end
 boot(D)
 Run(40)
 local SD = D.ns.Store
-check("a late joiner learns from B that A has a list, and not what is on it", SD.Count("Alda Stonefield") == 3 and #SD.List("Alda Stonefield") == 0 and D.ns.G().wish["Alda Stonefield"].items == nil)
+check("a member does not pass on another's wishlist: a late joiner learns nothing of A's from B", D.ns.G().wish["Alda Stonefield"] == nil)
+-- a member's forged copy of another's list is refused, by members and officers alike
+B.ns.Comm.Send({ k = "W", n = "Alda Stonefield", t = D.env.GetServerTime() + 5, h = ("ab"):rep(16), c = 1 }) Run(10)
+check("a forged wishlist from a member is refused", D.ns.G().wish["Alda Stonefield"] == nil)
 check("a late joiner does not take a member's word for what an officer did", not SD.Got("Brom Ashdown", 280883))
+do
+	local n, forged = 0, false
+	for id, r in pairs(SD.Unconfirmed()) do
+		n = n + 1
+		if id == "x-1" then forged = true end
+	end
+	check("the loot history reaches a late joiner from a member, held as unconfirmed", n > 0 and not forged, n)
+	B.ns.Comm.Send({ k = "A", r = { { id = "x-2", t = D.env.GetServerTime(), item = 17067, to = "Brom Ashdown", by = "Alda Stonefield" } } }) Run(10)
+	check("a made-up award from a member is only ever unconfirmed and counts for nothing", SD.Unconfirmed()["x-2"] ~= nil and not SD.Got("Brom Ashdown", 17067) and D.ns.G().awards["x-2"] == nil)
+	check("an officer keeps nothing a member says about awards", next(SA.Unconfirmed()) == nil and A.ns.G().awards["x-2"] == nil)
+end
 clients[#clients + 1] = A
 SA.Hello() Run(40)
 check("the awards reach the late joiner once an officer is there to hand them over", SD.Got("Brom Ashdown", 280883))
+do
+	local left = 0
+	for id in pairs(SD.Unconfirmed()) do if id ~= "x-2" then left = left + 1 end end
+	check("what the officer confirms is no longer unconfirmed; the made-up award still is", left == 0 and SD.Unconfirmed()["x-2"] ~= nil and not SD.Got("Brom Ashdown", 17067))
+	check("the owner's wishlist reaches the late joiner from the owner", SD.Count("Alda Stonefield") == 3)
+end
 for i, c in ipairs(clients) do if c == A then table.remove(clients, i) break end end
 check("catalog seeded and shared", D.ns.G().catalog[280883] ~= nil and D.ns.G().catalog[17067] ~= nil)
 -- lockdown holds messages and sends them later
@@ -985,11 +1005,11 @@ do
 	-- A member whose addon is from before the hashes: the list goes around in the open
 	local Nils
 	for i, c in ipairs(clients) do if c.ns.Me() == "Nils Voss" then Nils = table.remove(clients, i) break end end
-	Pia.ns.Comm.Send({ k = "W", n = "Nils Voss", t = G.env.GetServerTime(), i = { 17075, 17067 } }) Run(10)
+	Nils.ns.Comm.Send({ k = "W", n = "Nils Voss", t = G.env.GetServerTime(), i = { 17075, 17067 } }) Run(10)
 	check("an older addon's list is held but not shown before the lock", SOf.Count("Nils Voss") == 2 and Text(O, "Nils Voss") == "" and Text(M, "Nils Voss") == "")
 	SOf.SetLock(true) Run(15)
 	check("an older addon's list is sealed as it was held, and shown under the lock", Text(O, "Nils Voss") == "17075,17067" and Text(M, "Nils Voss") == "17075,17067" and Text(G, "Nils Voss") == "17075,17067")
-	Pia.ns.Comm.Send({ k = "W", n = "Nils Voss", t = G.env.GetServerTime() + 30, i = { 18813 } }) Run(10)
+	Nils.ns.Comm.Send({ k = "W", n = "Nils Voss", t = G.env.GetServerTime() + 30, i = { 18813 } }) Run(10)
 	check("and one sent after the lock does not take its place", Text(O, "Nils Voss") == "17075,17067" and Text(M, "Nils Voss") == "17075,17067")
 	SOf.SetLock(false) Run(15)
 	for _, c in ipairs(clients) do
@@ -1552,6 +1572,25 @@ do
 	local officerSees, memberSees = Hover(A, "members"), Hover(B, "members")
 	check("officers' note: an officer sees it on hovering the player's line", officerSees ~= nil and officerSees:find("Has Onyxia key", 1, true) ~= nil, tostring(officerSees))
 	check("officers' note: a member hovering sees no note", memberSees == nil or memberSees == "")
+end
+do
+	-- What a member wrote about itself is passed on by anyone, so it is there when its owner is not
+	local held = G.ns.G().recipes["Mira Dale"] or G.ns.G().profiles["Mira Dale"]
+	local kind = G.ns.G().recipes["Mira Dale"] and "recipes" or "profiles"
+	for i, c in ipairs(clients) do if c == M then table.remove(clients, i) break end end
+	qa[#qa + 1] = { "Lena Frost", 3, "Hunter" }
+	for _, c in ipairs(clients) do Event(c, "GUILD_ROSTER_UPDATE") end
+	local Late = NewClient("Lena", "Frost", "Quality Guild", 3, qa)
+	boot(Late) Run(60)
+	check("remembered: a late joiner gets an offline member's " .. kind .. " from whoever is on", held ~= nil and Late.ns.G()[kind]["Mira Dale"] ~= nil and Late.ns.G()[kind]["Mira Dale"].t == held.t)
+	clients[#clients + 1] = M
+	-- A made-up copy of someone's own record is answered by its owner
+	local mine = M.ns.G()[kind]["Mira Dale"]
+	local code = kind == "recipes" and "C" or "P"
+	Late.ns.Comm.Send({ k = "X", c = code, r = { { id = "Mira Dale", t = mine.t + 50, r = {}, p = {}, main = "Made Up" } } }) Run(30)
+	local now = G.ns.G()[kind]["Mira Dale"]
+	check("remembered: a made-up copy of a member's own record is put right by its owner", M.ns.G()[kind]["Mira Dale"] == mine and now.t > mine.t - 1 and now.main ~= "Made Up"
+		and (kind ~= "recipes" or #now.r == #mine.r), now.t)
 end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end

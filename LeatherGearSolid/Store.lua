@@ -306,6 +306,40 @@ end
 
 -- Awards -------------------------------------------------------------------
 
+-- An award is an officer's word. A member may pass on what it holds so the history reaches whoever logs in
+-- while no officer is on, but a member's copy proves nothing: it is kept apart, shown as unconfirmed and
+-- counted for nothing until an officer says the same. It never stands in for what an officer said.
+local UNSURE_MAX, UNSURE_DAYS, UNSURE_ASKS = 400, 14, 5
+
+local function Unsure(g)
+	g.unsure = g.unsure or {}
+	return g.unsure
+end
+
+-- What we tell and hand on: an officer its own, a member also what it was only passed
+local function AwardsHeld(g)
+	if ns.IsOfficer(ns.Me()) then return g.awards end
+	local out = {}
+	for id, a in pairs(Unsure(g)) do out[id] = a end
+	for id, a in pairs(g.awards) do
+		if not out[id] or out[id].t <= a.t then out[id] = a end
+	end
+	return out
+end
+
+local function TidyUnsure(g)
+	local unsure, now, officer = Unsure(g), ns.Now(), ns.IsOfficer(ns.Me())
+	for id, a in pairs(unsure) do
+		local have = g.awards[id]
+		if officer or (have and have.t >= a.t) or (a.got or 0) < now - UNSURE_DAYS * 86400 then unsure[id] = nil end
+	end
+end
+
+function Store.Unconfirmed()
+	local g = ns.G()
+	return g and Unsure(g) or {}
+end
+
 local function BuildGot(g)
 	gotIndex = { g = g, has = {}, count = {} }
 	for _, a in pairs(g.awards) do
@@ -1204,9 +1238,10 @@ function Store.Hello()
 	end
 	Reveal(g)
 	Store.AutoLock()
+	TidyUnsure(g)
 	local w = {}
 	for name, list in pairs(Store.Wishers()) do w[name] = list.t end
-	local an, at = Digest(g.awards)
+	local an, at = Digest(AwardsHeld(g))
 	local cn, ct = Digest(g.catalog)
 	local message = { k = "H", v = ns.VERSION, w = w, an = an, at = at, cn = cn, ct = ct, s = g.settings.t, sr = g.settings.rt or 0, r = g.raid and g.raid.t or 0, tm = Teams(g).t, sl = Seal(g).t }
 	for _, part in ipairs(Store.helloParts) do part(g, message) end
@@ -1253,6 +1288,14 @@ local function Vouched(list)
 	return out
 end
 
+-- Whose list we may say: our own, any as an officer, and under the seal one that gives the sealed hash
+function Store.MaySayWish(g, name)
+	if name == ns.Me() or ns.IsOfficer(ns.Me()) then return true end
+	local w = g.wish[name]
+	return SealOn(g) and w ~= nil and w.items ~= nil and w.salt ~= nil and g.seal.h ~= nil and g.seal.h[name] ~= nil
+		and HashOf(name, w.items, w.salt) == g.seal.h[name]
+end
+
 local function OfferWish(g, name)
 	local w, asked, done = g.wish[name], GetTime(), false
 	ns.After(1.5 + math.random() * 4, function()
@@ -1277,8 +1320,9 @@ end
 local function CatalogShape(item, r) return { i = item, t = r.t, s = r.s } end
 local function AwardShape(_, r) return r end
 
+-- A member hands on the whole history it holds; what it says is kept as unconfirmed by whoever hears it
 local function OfferAwards(g, since)
-	Offer("A", function() return Vouched(Since(g.awards, since, AwardShape)) end, function(batch) return { k = "A", r = batch } end, BATCH, 2)
+	Offer("A", function() return Since(AwardsHeld(g), since, AwardShape) end, function(batch) return { k = "A", r = batch } end, BATCH, 2)
 end
 
 local function OfferCatalog(g, since)
@@ -1335,11 +1379,25 @@ local function OnHello(g, m, sender)
 		if type(name) == "string" and type(t) == "number" and Listed(name) and (not mine or mine.t < t) then want[#want + 1] = name end
 	end
 	for name, w in pairs(Store.Wishers()) do
-		if w.t > 0 and (tonumber(theirs[name]) or 0) < w.t then OfferWish(g, name) end
+		if w.t > 0 and (tonumber(theirs[name]) or 0) < w.t and Store.MaySayWish(g, name) then OfferWish(g, name) end
 	end
 	local ask = { k = "Q" }
 	if #want > 0 then ask.w = want end
-	local needAwards, giveAwards = Compare(m.an, m.at, g.awards)
+	local officer, fromOfficer = ns.IsOfficer(ns.Me()), ns.IsOfficer(sender)
+	local needAwards, giveAwards = Compare(m.an, m.at, AwardsHeld(g))
+	-- An officer takes no award from a member, so asks none for them
+	if officer and not fromOfficer then needAwards = nil end
+	-- An officer is here: ask again for what a member passed us, a few times, to have it confirmed or not
+	if fromOfficer and not officer then
+		local oldest
+		for _, a in pairs(Unsure(g)) do
+			if (a.asks or 0) < UNSURE_ASKS then
+				a.asks = (a.asks or 0) + 1
+				if not oldest or a.t < oldest then oldest = a.t end
+			end
+		end
+		if oldest and (not needAwards or oldest - 1 < needAwards) then needAwards = oldest - 1 end
+	end
 	ask.a = needAwards
 	if giveAwards then OfferAwards(g, giveAwards) end
 	local needCatalog, giveCatalog = Compare(m.cn, m.ct, g.catalog)
@@ -1378,7 +1436,7 @@ end
 local function OnQuery(g, m)
 	if type(m.w) == "table" then
 		for _, name in pairs(m.w) do
-			if type(name) == "string" and g.wish[name] and Listed(name) then OfferWish(g, name) end
+			if type(name) == "string" and g.wish[name] and Listed(name) and Store.MaySayWish(g, name) then OfferWish(g, name) end
 		end
 	end
 	if type(m.a) == "number" then OfferAwards(g, m.a) end
@@ -1411,12 +1469,16 @@ local function OnWish(g, m, sender)
 	local name, t = m.n, m.t
 	if type(name) ~= "string" or not Sane(t) or #name > 48 then return end
 	if ns.rosterReady and not ns.roster[name] then return end
-	heardWish[name], heardWishAt[name] = math.max(heardWish[name] or 0, t), GetTime()
 	-- A hash alone, or a list: with its salt when its owner shows it, without from an addon of before the hashes
 	local items = m.i ~= nil and CleanItems(m.i) or nil
 	local h = type(m.h) == "string" and #m.h == 32 and not m.h:find("%X") and m.h or nil
 	local salt = type(m.x) == "string" and #m.x <= 24 and m.x or nil
 	if not items and not h then return end
+	-- A list is believed from its owner or from an officer. From anyone else only the list that gives the hash
+	-- an officer sealed: a member passing on another's list could otherwise put one of its own making in its place.
+	local sealed = SealOn(g) and items ~= nil and salt ~= nil and g.seal.h ~= nil and g.seal.h[name] ~= nil and HashOf(name, items, salt) == g.seal.h[name]
+	if name ~= ns.Me() and sender ~= name and not ns.IsOfficer(sender) and not sealed then return end
+	heardWish[name], heardWishAt[name] = math.max(heardWish[name] or 0, t), GetTime()
 	local mine = g.wish[name]
 	-- Set when an officer was the last to change the list
 	local by = type(m.by) == "string" and m.by ~= name and Store.Trusted(m.by, sender) and m.by:sub(1, 48) or nil
@@ -1453,18 +1515,42 @@ local function OnWish(g, m, sender)
 	ns.Fire("WISH")
 end
 
+local function unsureCount(unsure)
+	local n = 0
+	for _ in pairs(unsure) do n = n + 1 end
+	return n
+end
+
 local function OnAwards(g, m, sender)
 	if type(m.r) ~= "table" then return end
 	local changed
 	for _, r in pairs(m.r) do
 		if type(r) == "table" and type(r.id) == "string" and Sane(r.t) and type(r.item) == "number"
-			and type(r.to) == "string" and Store.Trusted(r.by, sender) then
+			and type(r.to) == "string" and type(r.by) == "string" then
 			local id = r.id:sub(1, 80)
 			local have = g.awards[id]
-			Heard("A", id, r.t)
-			if not have or have.t < r.t then
-				g.awards[id] = { id = id, t = r.t, at = tonumber(r.at) or r.t, item = r.item, to = r.to:sub(1, 48), by = r.by:sub(1, 48), p = tonumber(r.p) or 0, x = r.x == true or nil }
-				changed = true
+			local record = { id = id, t = r.t, at = tonumber(r.at) or r.t, item = r.item, to = r.to:sub(1, 48), by = r.by:sub(1, 48), p = tonumber(r.p) or 0, x = r.x == true or nil }
+			if Store.Trusted(r.by, sender) then
+				Heard("A", id, r.t)
+				if not have or have.t < r.t then
+					g.awards[id] = record
+					changed = true
+				end
+				local maybe = Unsure(g)[id]
+				if maybe and maybe.t <= g.awards[id].t then
+					g.unsure[id] = nil
+					changed = true
+				end
+			elseif not ns.IsOfficer(ns.Me()) then
+				-- From a member: said, so the next member need not say it too. An officer still does.
+				Heard("A", id, r.t)
+				local unsure = Unsure(g)
+				local maybe = unsure[id]
+				if not (have and have.t >= r.t) and not (maybe and maybe.t >= r.t) and (maybe or unsureCount(unsure) < UNSURE_MAX) then
+					record.got, record.asks = ns.Now(), maybe and maybe.asks or nil
+					unsure[id] = record
+					changed = true
+				end
 			end
 		end
 	end

@@ -107,7 +107,12 @@ Store.handlers.X = function(g, m, sender)
 		if type(raw) == "table" and type(raw.id) == "string" and #raw.id <= 90 and type(raw.t) == "number" and raw.t < ns.Now() + 900 then
 			local have = records[raw.id]
 			local said = have ~= nil and (type(have.by) ~= "string" or Store.Trusted(have.by, sender))
-			if not have or have.t < raw.t then
+			-- What we wrote about ourselves is ours to say. A newer copy from someone else is not ours: it is
+			-- answered with our own under a newer stamp, so a made-up one does not outlive our next login.
+			if have and def.owner and def.owner(raw) == ns.Me() and raw.t > have.t then
+				have.t = raw.t + 1
+				Send(def, { have })
+			elseif not have or have.t < raw.t then
 				local record = def.clean(g, raw, sender)
 				said = record ~= nil
 				if record then
@@ -207,7 +212,7 @@ Define({
 })
 
 Define({
-	key = "G", field = "signups", signal = "EVENTS",
+	key = "G", field = "signups", signal = "EVENTS", owner = function(r) return r.n end,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 30 * DAY end,
 	clean = function(_, r)
 		if not Member(r.n) or type(r.e) ~= "string" or #r.e > 60 or not STATUS[r.s] or type(r.at) ~= "number" then return nil end
@@ -317,7 +322,7 @@ Define({
 })
 
 Define({
-	key = "Y", field = "votes", signal = "POLLS",
+	key = "Y", field = "votes", signal = "POLLS", owner = function(r) return r.n end,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
 	clean = function(_, r)
 		local choice = tonumber(r.c)
@@ -407,7 +412,7 @@ for _, name in ipairs(PROFESSIONS) do isProfession[name] = true end
 local DRAKEFIRE_AMULET = 16309
 
 Define({
-	key = "P", field = "profiles", signal = "PROFILES",
+	key = "P", field = "profiles", signal = "PROFILES", owner = function(r) return r.id end,
 	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
 	clean = function(_, r)
 		if not Member(r.id) then return nil end
@@ -611,7 +616,7 @@ local hasRecipes = {}
 for _, name in ipairs(ns.Recipes.order) do hasRecipes[name] = true end
 
 Define({
-	key = "C", field = "recipes", signal = "RECIPES",
+	key = "C", field = "recipes", signal = "RECIPES", owner = function(r) return r.id end,
 	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
 	clean = function(_, r)
 		if not Member(r.id) or type(r.r) ~= "table" then return nil end

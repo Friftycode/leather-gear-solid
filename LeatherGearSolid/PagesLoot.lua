@@ -473,6 +473,14 @@ do
 						to = a.to, prio = a.p > 0 and a.p or "", by = a.by }
 				end
 			end
+			-- Passed on by a member while no officer was on: shown, and counted for nothing yet
+			for id, a in pairs(Store.Unconfirmed()) do
+				if not a.x and not g.awards[id] then
+					rows[#rows + 1] = { id = a.id, tip = a.item, at = a.at, when = date("%d.%m %H:%M", a.at), icon = Icon(a.item), item = ns.ItemText(a.item),
+						to = a.to, prio = a.p > 0 and a.p or "", by = "Unconfirmed", unsure = true,
+						tipLines = { "Not confirmed by an officer yet." } }
+				end
+			end
 		end
 		table.sort(rows, function(a, b) return a.at > b.at end)
 		list.officer = ns.IsOfficer(ns.Me())
@@ -499,7 +507,8 @@ do
 				end,
 				fill = function(row, d)
 					row.cells.to:SetTextColor(ns.ClassColor(d.to))
-					row.undo:SetShown(list.officer)
+					row:SetAlpha(d.unsure and 0.55 or 1)
+					row.undo:SetShown(list.officer and not d.unsure)
 				end,
 			})
 			list:SetPoint("TOPLEFT")
