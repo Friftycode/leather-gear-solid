@@ -766,7 +766,14 @@ local function ReadyAt(spell)
 		if ok then start, duration = a, b end
 	end
 	if type(start) ~= "number" or type(duration) ~= "number" or start <= 0 or duration <= 1.5 then return ns.Now() end
-	return ns.Now() + math.max(0, math.floor(start + duration - GetTime()))
+	-- The game counts a cooldown's start in milliseconds in 32 bits. One that began before this computer was
+	-- started comes back wrapped round, 2^32 ms (49.7 days) too late: a start in the future is that.
+	local WRAP = 4294967.296
+	if start > GetTime() + 1 then start = start - WRAP end
+	local left = start + duration - GetTime()
+	-- No cooldown is longer than its own length
+	if left > duration then left = left - WRAP end
+	return ns.Now() + math.max(0, math.floor(left))
 end
 
 local function Knows(spell)

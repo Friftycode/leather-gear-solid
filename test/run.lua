@@ -1329,6 +1329,21 @@ do
 		O.env.GetSpellCooldown = function() return 0, 0 end
 		Event(O, "SPELL_UPDATE_COOLDOWN") Run(40)
 		check("cooldowns: ready again, the guild hears it", ShG.ReadyAt("Olaf Reed", 18560) <= G.env.GetServerTime() and O.ns.G().recipes["Olaf Reed"].t ~= stampBefore)
+		do
+			-- Begun before the computer was started: the game hands the start back 49.7 days too late
+			local was = O.env.GetSpellCooldown
+			local cs = O.env.C_Spell and O.env.C_Spell.GetSpellCooldown
+			local length, left = 4 * 86400, 2 * 86400 + 23 * 3600
+			local start = O.env.GetTime() - (length - left) + 4294967.296
+			O.env.GetSpellCooldown = function(spell) if spell == 18560 then return start, length end return 0, 0 end
+			if O.env.C_Spell then O.env.C_Spell.GetSpellCooldown = function(spell) return spell == 18560 and { startTime = start, duration = length } or { startTime = 0, duration = 0 } end end
+			Event(O, "SPELL_UPDATE_COOLDOWN") Run(40)
+			local at = ShG.ReadyAt("Olaf Reed", 18560) - G.env.GetServerTime() + 40
+			check("cooldowns: a start the game wrapped round is read as 2d 23h, not 52d", math.abs(at - left) <= 120, at)
+			O.env.GetSpellCooldown = was
+			if O.env.C_Spell then O.env.C_Spell.GetSpellCooldown = cs end
+			Event(O, "SPELL_UPDATE_COOLDOWN") Run(40)
+		end
 		O.env.GetSpellCooldown = nil
 		M.spells[18401] = true
 		Event(M, "NEW_RECIPE_LEARNED") Run(60)
@@ -1587,7 +1602,7 @@ do
 	-- A made-up copy of someone's own record is answered by its owner
 	local mine = M.ns.G()[kind]["Mira Dale"]
 	local code = kind == "recipes" and "C" or "P"
-	Late.ns.Comm.Send({ k = "X", c = code, r = { { id = "Mira Dale", t = mine.t + 50, r = {}, p = {}, main = "Made Up" } } }) Run(30)
+	Late.ns.Comm.Send({ k = "X", c = code, r = { { id = "Mira Dale", t = mine.t + 50, r = {}, p = {}, main = "Made Up" } } }) Run(120)
 	local now = G.ns.G()[kind]["Mira Dale"]
 	check("remembered: a made-up copy of a member's own record is put right by its owner", M.ns.G()[kind]["Mira Dale"] == mine and now.t > mine.t - 1 and now.main ~= "Made Up"
 		and (kind ~= "recipes" or #now.r == #mine.r), now.t)
