@@ -680,12 +680,20 @@ do
 
 	local function Refresh()
 		local find, rows = search:GetText():lower(), {}
+		-- How many recipes of the profession the member's addon has told of
+		local books = {}
+		local function Known(name, prof)
+			books[name] = books[name] or Share.MemberRecipes(name)
+			local n = 0
+			for _ in pairs(books[name][prof] or {}) do n = n + 1 end
+			return n > 0 and n or ""
+		end
 		for _, row in ipairs(Share.Skills()) do
 			if (not filter or row.prof == filter) and (find == "" or row.name:lower():find(find, 1, true)) then
 				local m = ns.roster[row.name]
 				local profile = Share.Profile(row.name)
 				rows[#rows + 1] = {
-					name = row.name, player = row.name, prof = row.prof, skill = row.skill or "", rank = row.skill or -1, online = m and m.online or false,
+					name = row.name, player = row.name, prof = row.prof, skill = row.skill or "", recipes = Known(row.name, row.prof), rank = row.skill or -1, online = m and m.online or false,
 					main = profile and profile.main and ("alt of " .. profile.main) or "",
 				}
 			end
@@ -726,6 +734,7 @@ do
 			{ key = "player", title = "Member", w = 220 },
 			{ key = "prof", title = "Profession", w = 150 },
 			{ key = "skill", title = "Skill", w = 50, align = "RIGHT", color = C.accent },
+			{ key = "recipes", title = "Recipes", w = 60, align = "RIGHT", color = C.sec },
 			{ key = "main", title = "" , color = C.muted },
 		}, 20, {
 			empty = "Nothing known yet. The guild list may still be loading.",

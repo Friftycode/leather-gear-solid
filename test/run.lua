@@ -1518,6 +1518,16 @@ do
 		-- a member's own recipes in a window, from a click on the crafters list
 		G.ns.UI.Open("professions") Run(1)
 		local crafters = G.ns.craftersList
+		do
+			local counted, right = 0, true
+			for _, d in ipairs(crafters.list) do
+				local n = 0
+				for _ in pairs(G.ns.Share.MemberRecipes(d.name)[d.prof] or {}) do n = n + 1 end
+				if n > 0 then counted = counted + 1 end
+				if d.recipes ~= (n > 0 and n or "") then right = false end
+			end
+			check("crafters: a line says how many recipes of the profession the member knows", right and counted > 0, counted)
+		end
 		local first = crafters.rows[1]
 		if first.data then
 			first.handlers.OnClick(first, "LeftButton") Run(1)
