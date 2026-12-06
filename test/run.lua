@@ -1701,6 +1701,10 @@ do
 	-- a note being written stays with the member it was begun on
 	O.ns.UI.Open("members") Run(1)
 	local card = O.ns.memberCard
+	card:Fill(O.ns.Me())
+	local own = not card.invite:IsShown() and not card.whisper:IsShown()
+	card:Fill("Pia Holt")
+	check("member card: no Whisper or Invite on your own card, both on another member's", own and card.invite:IsShown() and card.whisper:IsShown())
 	do
 		local who
 		for name in pairs(O.ns.roster) do

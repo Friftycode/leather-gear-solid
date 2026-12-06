@@ -365,6 +365,9 @@ local function FillCard(card, name)
 	card.invite:SetWidth(width)
 	card.invite:ClearAllPoints()
 	card.invite:SetPoint("BOTTOMLEFT", 14 + width + 6, 10)
+	-- Nobody whispers or invites themselves
+	card.whisper:SetShown(name ~= ns.Me())
+	card.invite:SetShown(name ~= ns.Me())
 	if not m then
 		card.what:SetText("Not in the guild list")
 		card.icon:Hide()
