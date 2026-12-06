@@ -177,7 +177,6 @@ do
 		-- team's name, whether it is the main one, and new teams by size. A team is set up whole here; its halves
 		-- and groups of ten are places 1-20 and 21-40, 1-10, 11-20 and so on.
 		pick = UI.Dropdown(page, 160, function(root)
-			local twenties = {}
 			for _, team in ipairs((Store.Teams())) do
 				root:CreateRadio(team.name, function()
 					local raid = Store.Team()
@@ -186,29 +185,16 @@ do
 					picked, loaded = nil, nil
 					Store.View(team.id)
 				end)
-				if #team.rows == 20 then twenties[#twenties + 1] = team end
 			end
-			-- A forty is two of the teams of twenty together: tick the two
-			if #twenties >= 2 and root.CreateCheckbox then
-				if root.CreateDivider then root:CreateDivider() end
-				root:CreateRadio("40 man", function()
-					local raid = Store.Team()
-					return raid ~= nil and raid.id == Store.FORTY
+			-- A forty is two of the teams of twenty: one line for each two
+			for _, pair in ipairs(Store.FortyPairs()) do
+				root:CreateRadio(pair.name, function()
+					local raid, picks = Store.Team(), Store.FortyPicks()
+					return raid ~= nil and raid.id == Store.FORTY and picks[1] == pair.a and picks[2] == pair.b
 				end, function()
 					picked, loaded = nil, nil
-					Store.FortyView()
+					Store.FortySet(pair.a, pair.b)
 				end)
-				for _, team in ipairs(twenties) do
-					root:CreateCheckbox(team.name, function()
-						for _, id in ipairs(Store.FortyPicks()) do
-							if id == team.id then return true end
-						end
-						return false
-					end, function()
-						picked, loaded = nil, nil
-						Store.FortyPick(team.id)
-					end)
-				end
 			end
 			-- A new team, of ten or of twenty
 			if #(Store.Teams()) < Store.MAX_TEAMS then
@@ -221,7 +207,7 @@ do
 			end
 		end, function()
 			local raid = Store.Team()
-			return raid and raid.name or ""
+			return raid and (raid.id == Store.FORTY and Store.FortyName() or raid.name) or ""
 		end)
 		if pick then pick:SetPoint("TOPLEFT", PAD, -4) end
 		for i = 1, Store.MAX_TEAMS do

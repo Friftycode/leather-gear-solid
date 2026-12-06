@@ -109,33 +109,24 @@ do
 		-- The game's dropdown on the top line picks the team and nothing else; where the client has no such
 		-- dropdown, one chip a team. What of the team is looked at is picked on the page itself.
 		pick = UI.Dropdown(page, 160, function(root)
-			local twenties = {}
 			for _, team in ipairs((Store.Teams())) do
 				root:CreateRadio(team.name, function()
 					local raid = Store.Team()
 					return raid ~= nil and raid.id == team.id
 				end, function() Store.View(team.id) end)
-				if #team.rows == 20 then twenties[#twenties + 1] = team end
 			end
-			-- A forty is two of the teams of twenty: tick the two
-			if #twenties >= 2 and root.CreateCheckbox then
-				if root.CreateDivider then root:CreateDivider() end
-				root:CreateRadio("40 man", function()
-					local raid = Store.Team()
-					return raid ~= nil and raid.id == Store.FORTY
-				end, function() Store.FortyView() end)
-				for _, team in ipairs(twenties) do
-					root:CreateCheckbox(team.name, function()
-						for _, id in ipairs(Store.FortyPicks()) do
-							if id == team.id then return true end
-						end
-						return false
-					end, function() Store.FortyPick(team.id) end)
-				end
+			-- A forty is two of the teams of twenty: one line for each two
+			for _, pair in ipairs(Store.FortyPairs()) do
+				root:CreateRadio(pair.name, function()
+					local raid, picks = Store.Team(), Store.FortyPicks()
+					return raid ~= nil and raid.id == Store.FORTY and picks[1] == pair.a and picks[2] == pair.b
+				end, function()
+					Store.FortySet(pair.a, pair.b)
+				end)
 			end
 		end, function()
 			local raid = Store.Team()
-			return raid and raid.name or ""
+			return raid and (raid.id == Store.FORTY and Store.FortyName() or raid.name) or ""
 		end)
 		if pick then pick:SetPoint("TOPLEFT", PAD, -4) end
 		for i = 1, Store.MAX_TEAMS do

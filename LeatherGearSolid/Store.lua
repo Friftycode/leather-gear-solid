@@ -800,6 +800,40 @@ function Store.FortyView()
 	Store.View(FORTY)
 end
 
+-- Every forty there can be: each two teams of twenty, named after the two
+function Store.FortyPairs()
+	local g, twenties, pairs_ = ns.G(), {}, {}
+	if not g then return pairs_ end
+	for _, team in ipairs(g.teams.list) do
+		if #team.rows == 20 then twenties[#twenties + 1] = team end
+	end
+	for i = 1, #twenties do
+		for j = i + 1, #twenties do
+			local a, b = twenties[i], twenties[j]
+			local head, tail = a.name:match("^(.-)%s*(%d+)$")
+			local other = b.name:match("^" .. (head or "\0"):gsub("%p", "%%%0") .. "%s*(%d+)$")
+			local both = (head and head ~= "" and other) and ("%s %s and %s"):format(head, tail, other) or ("%s and %s"):format(a.name, b.name)
+			pairs_[#pairs_ + 1] = { a = a.id, b = b.id, name = both .. " (40 man)" }
+		end
+	end
+	return pairs_
+end
+
+-- The name of the forty being looked at, as the team list has it
+function Store.FortyName()
+	local picks = Store.FortyPicks()
+	for _, pair in ipairs(Store.FortyPairs()) do
+		if pair.a == picks[1] and pair.b == picks[2] then return pair.name end
+	end
+	return "40 man"
+end
+
+function Store.FortySet(a, b)
+	local picks = Store.FortyPicks()
+	picks[1], picks[2], picks[3] = a, b, nil
+	Store.FortyView()
+end
+
 -- The team the pages show and the officers change: the one picked, or the main one
 function Store.Team(id)
 	local g = ns.G()

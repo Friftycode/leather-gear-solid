@@ -1588,6 +1588,10 @@ do
 		GS.FortyView()
 		check("forty: picked with nothing ticked it is the first two teams of twenty", GS.Team().id == GS.FORTY and #GS.Team().rows == 40 and #GS.FortyPicks() == 2)
 		GS.View(a)
+		local pairs_ = SM.FortyPairs()
+		check("forty: the team list names it after its two teams", #pairs_ >= 1 and pairs_[1].name:find(" and ", 1, true) ~= nil and pairs_[1].name:sub(-9) == " (40 man)", pairs_[1] and pairs_[1].name)
+		SM.View(a) SM.FortySet(pairs_[1].a, pairs_[1].b)
+		check("forty: picked by that line it is that forty", SM.Team().id == SM.FORTY and SM.Team().halves[1].id == pairs_[1].a and SM.FortyName() == pairs_[1].name)
 		SO.FortyPick(a) SO.FortyPick(b)
 		local a4, b5 = SO.Team(a).rows[4].p, SO.Team(b).rows[5].p
 		check("forty: an officer drops a place of one team on a place of the other, and the two change teams", SO.Team().id == SO.FORTY and SO.RaidDrop(4, 25) == true
