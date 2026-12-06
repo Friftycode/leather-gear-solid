@@ -328,6 +328,46 @@ Event(B, "GUILDBANKBAGSLOTS_CHANGED") Run(15)
 check("nothing is read once the bank is closed", #A.ns.Bank.Tabs()[1].items == 1)
 check("other guild sees no bank", #X.ns.Bank.Tabs() == 0)
 
+-- the bank's log: read by whoever opens the bank, shown to everyone
+do
+	local asked = {}
+	local tabLog = {
+		{ "deposit", "Brom Ashdown-77", "|cffffffff|Hitem:13444::::|h[x]|h|r", 20, 0, 0, 0, 0, 2, 5 },
+		{ "withdraw", "Alda Stonefield-77", "|cffffffff|Hitem:13446::::|h[x]|h|r", 3, 0, 0, 0, 0, 0, 1 },
+	}
+	local goldLog = { { "deposit", "Alda Stonefield-77", 500000, 0, 0, 1, 0 }, { "repair", "Brom Ashdown-77", 12345, 0, 0, 0, 2 } }
+	B.env.QueryGuildBankLog = function(tab) asked[#asked + 1] = tab; timers[#timers + 1] = { at = clock + 0.3, f = function() Event(B, "GUILDBANKLOG_UPDATE") end } end
+	B.env.GetNumGuildBankTransactions = function(tab) return tab == 1 and #tabLog or 0 end
+	B.env.GetGuildBankTransaction = function(tab, i) return unpack(tabLog[i]) end
+	B.env.GetNumGuildBankMoneyTransactions = function() return #goldLog end
+	B.env.GetGuildBankMoneyTransaction = function(i) return unpack(goldLog[i]) end
+	bank[1].slots = { [1] = { 13444, 20 } }
+	Event(B, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 10)
+	Run(30)
+	local log, gold = A.ns.Bank.Log("tab1"), A.ns.Bank.Log("gold")
+	check("bank log: a tab's log reaches the guild, newest first", log ~= nil and #log.e == 2 and log.e[1][1] == "w" and log.e[1][2] == "Alda Stonefield" and log.e[1][3] == 13446 and log.e[1][4] == 3
+		and log.e[2][1] == "d" and log.e[2][2] == "Brom Ashdown" and log.by == "Brom Ashdown", log and #log.e)
+	check("bank log: how long ago is kept as a time", log ~= nil and math.abs((A.ns.Now() - log.e[1][5]) - 3600) < 3700 and A.ns.Now() - log.e[2][5] > 2 * 86400)
+	check("bank log: the gold's log too, asked for after the tabs", gold ~= nil and #gold.e == 2 and gold.e[1][1] == "r" and gold.e[1][3] == 12345 and gold.e[2][3] == 500000 and asked[#asked] == 9, asked[#asked])
+	check("bank log: a tab the rank cannot see is not asked for", (function() for _, tab in ipairs(asked) do if tab == 2 then return false end end return true end)())
+	check("bank log: the other guild sees none", X.ns.Bank.Log("tab1") == nil)
+	before = sent
+	Event(B, "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 10) Run(2)
+	Event(B, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 10) Run(30)
+	check("bank log: the same log read again is not sent again", A.ns.Bank.Log("tab1").t == log.t)
+	A.ns.UI.Open("bank") Run(1)
+	local page = A.ns.bankPage
+	page.logChip:Click() Run(1)
+	check("bank log: the Log chip shows the picked tab's log", page.log:IsShown() and #page.log.list == 2 and page.log.list[1].what == "Withdrew" and page.log.list[1].who == "Alda Stonefield" and page.log.list[1].count == 3)
+	local goldRow
+	for _, d in ipairs(page.tabs.list) do if d.n == "gold" then goldRow = d end end
+	check("bank log: the gold has a line of its own under the tabs", goldRow ~= nil and goldRow.name == "Gold")
+	page.logChip:Click() Run(1)
+	check("bank log: and the items are back with another click", not page.log:IsShown())
+	Event(B, "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 10) Run(2)
+	B.env.QueryGuildBankLog = nil
+end
+
 -- gear
 local worn = { [1] = "item:16929:0:", [5] = "item:16931:1892:", [15] = "item:17102::", [16] = "item:18873:2504:" }
 B.env.GetInventoryItemLink = function(_, slot) return worn[slot] and ("|cffa335ee|H" .. worn[slot] .. ":::|h[x]|h|r") end

@@ -28,8 +28,11 @@ end
 -- on the right; a search looks through every tab at once.
 
 do
-	local tabs, items, search, gold, goldSeen, foot
+	local tabs, items, search, gold, goldSeen, foot, log, logChip
 	local picked
+	-- The picked tab's items, or what its log says was put in and taken out
+	local logs = false
+	local GOLD = "gold"
 
 	local function Refresh()
 		local list, money = Bank.Tabs()
@@ -40,11 +43,41 @@ do
 			rows[#rows + 1] = { n = tab.n, name = tab.name, nameSub = ("%d items, seen %s by %s"):format(count, UI.Ago(tab.t), tab.by) }
 			if tab.n == picked then found = tab end
 		end
-		if not found and list[1] then
+		-- The gold has no items, only a log: a line of its own under the tabs once someone has read it
+		local goldLog = Bank.Log(GOLD)
+		if goldLog then
+			rows[#rows + 1] = { n = GOLD, name = "Gold", nameSub = ("%d entries, seen %s by %s"):format(#goldLog.e, UI.Ago(goldLog.t), goldLog.by) }
+		end
+		local onGold = picked == GOLD and goldLog ~= nil
+		if not found and not onGold and list[1] then
 			found = list[1]
 			picked = found.n
 		end
+		local showLog = logs or onGold
 		tabs:SetData(rows)
+		items:SetShown(not showLog)
+		log:SetShown(showLog)
+		logChip:SetShown(not onGold)
+		UI.Lit(logChip, logs)
+		search:SetShown(not showLog)
+		if showLog then
+			local record = onGold and goldLog or (found and Bank.Log("tab" .. found.n))
+			local entries = {}
+			for _, e in ipairs(record and record.e or {}) do
+				entries[#entries + 1] = {
+					name = e[2] ~= "" and e[2] or nil, who = e[2] ~= "" and e[2] or "Unknown", what = Bank.KIND[e[1]] or "", when = UI.Ago(e[5]),
+					icon = not onGold and Icon(e[3]) or "Interface\\MoneyFrame\\UI-GoldIcon", tip = not onGold and e[3] or nil,
+					item = onGold and Money(e[3]) or ns.ItemText(e[3]), count = not onGold and e[4] or "",
+				}
+			end
+			log.empty:SetText(onGold and "No gold has gone in or out." or "Nobody with the addon has read this tab's log yet. It is read when the bank is opened.")
+			log:SetData(entries)
+			gold:SetText(money and Money(money.c) or "")
+			goldSeen:SetText(money and ("Seen " .. UI.Ago(money.t)) or "")
+			goldSeen.by = money and money.by
+			foot:SetText(record and ("%s log: the last %d, seen %s by %s."):format(onGold and "Gold" or found.name, #entries, UI.Ago(record.t), record.by) or "")
+			return
+		end
 		gold:SetText(money and Money(money.c) or "")
 		goldSeen:SetText(money and ("Seen " .. UI.Ago(money.t)) or "")
 		goldSeen.by = money and money.by
@@ -76,7 +109,7 @@ do
 		-- The bank's gold on the right, apart from the search, and when and by whom it was seen under it
 		gold = UI.Text(page, "body", C.text)
 		gold:SetPoint("TOPRIGHT", -PAD, -6)
-		gold:SetWidth(W - listW - 4 - 220 - 24 - PAD * 2)
+		gold:SetWidth(W - listW - 4 - 220 - 24 - 58 - PAD * 2)
 		gold:SetJustifyH("RIGHT")
 		gold:SetWordWrap(false)
 		goldSeen = UI.Text(page, "small", C.muted)
@@ -102,7 +135,7 @@ do
 			{ key = "name", title = "Tab", sub = true },
 		}, 32, {
 			empty = "Nobody with the addon has opened the guild bank yet.",
-			selected = function(d) return d.n == picked and search:GetText() == "" end,
+			selected = function(d) return d.n == picked and (logs or picked == GOLD or search:GetText() == "") end,
 			onClick = function(d)
 				picked = d.n
 				search:SetText("")
@@ -110,6 +143,35 @@ do
 			end,
 		})
 		tabs:SetPoint("TOPLEFT")
+		logChip = UI.Button(page, "Log", 50, 22, "chip")
+		logChip:SetPoint("TOPLEFT", listW + PAD + 4 + 228, -9)
+		logChip:SetScript("OnClick", function()
+			logs = not logs
+			UI.Refresh()
+		end)
+		UI.Tip(logChip, "Bank log", "Who put in and took out what, as the last visitor with the addon read it.")
+		log = UI.Table(page, W - listW, H - 38 - 22, {
+			{ key = "when", title = "When", w = 70, color = C.muted, font = "small" },
+			{ key = "who", title = "Who", w = 150 },
+			{ key = "what", title = "", w = 76, color = C.sec },
+			{ key = "icon", title = "", w = 18, icon = true },
+			{ key = "item", title = "What" },
+			{ key = "count", title = "Count", w = 44, align = "RIGHT", color = C.accent },
+		}, 22, {
+			empty = "Nothing here.",
+			fill = function(row, d)
+				if d.name then
+					row.cells.who:SetTextColor(ns.ClassColor(d.name))
+				else
+					row.cells.who:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+				end
+				local c = d.what == "Withdrew" and C.amber or C.sec
+				row.cells.what:SetTextColor(c[1], c[2], c[3])
+			end,
+		})
+		log:SetPoint("TOPLEFT", listW, -38)
+		log:Hide()
+		ns.bankPage.log, ns.bankPage.logChip, ns.bankPage.tabs = log, logChip, tabs
 		local edge = UI.Line(page)
 		edge:SetWidth(1)
 		edge:SetPoint("TOPLEFT", listW, 0)
