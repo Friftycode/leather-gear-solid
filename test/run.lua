@@ -363,7 +363,7 @@ do
 	for _, d in ipairs(page.tabs.list) do if d.n == "gold" then goldRow = d end end
 	check("bank log: the gold has a line of its own under the tabs", goldRow ~= nil and goldRow.name == "Gold")
 	page.logChip:Click() Run(1)
-	check("bank log: and the items are back with another click", not page.log:IsShown())
+	check("bank log: and the items are back with another click", not page.log:IsShown() and page.logChip.text:GetText() == "Show log")
 	Event(B, "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 10) Run(2)
 	B.env.QueryGuildBankLog = nil
 end

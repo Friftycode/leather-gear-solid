@@ -58,7 +58,7 @@ do
 		items:SetShown(not showLog)
 		log:SetShown(showLog)
 		logChip:SetShown(not onGold)
-		UI.Lit(logChip, logs)
+		logChip.text:SetText(logs and "Show items" or "Show log")
 		search:SetShown(not showLog)
 		if showLog then
 			local record = onGold and goldLog or (found and Bank.Log("tab" .. found.n))
@@ -109,7 +109,7 @@ do
 		-- The bank's gold on the right, apart from the search, and when and by whom it was seen under it
 		gold = UI.Text(page, "body", C.text)
 		gold:SetPoint("TOPRIGHT", -PAD, -6)
-		gold:SetWidth(W - listW - 4 - 220 - 24 - 58 - PAD * 2)
+		gold:SetWidth(W - listW - 4 - 220 - 24 - PAD * 2)
 		gold:SetJustifyH("RIGHT")
 		gold:SetWordWrap(false)
 		goldSeen = UI.Text(page, "small", C.muted)
@@ -131,7 +131,7 @@ do
 		end)
 		hover:SetScript("OnLeave", GameTooltip_Hide)
 		ns.bankPage = { gold = gold, seen = goldSeen }
-		tabs = UI.Table(page, listW, H, {
+		tabs = UI.Table(page, listW, H - 36, {
 			{ key = "name", title = "Tab", sub = true },
 		}, 32, {
 			empty = "Nobody with the addon has opened the guild bank yet.",
@@ -143,8 +143,9 @@ do
 			end,
 		})
 		tabs:SetPoint("TOPLEFT")
-		logChip = UI.Button(page, "Log", 50, 22, "chip")
-		logChip:SetPoint("TOPLEFT", listW + PAD + 4 + 228, -9)
+		-- Under the tabs, the game's own button: the picked tab's items, or its log
+		logChip = UI.Button(page, "Show log", listW - 24, 22)
+		logChip:SetPoint("BOTTOMLEFT", 12, 8)
 		logChip:SetScript("OnClick", function()
 			logs = not logs
 			UI.Refresh()
