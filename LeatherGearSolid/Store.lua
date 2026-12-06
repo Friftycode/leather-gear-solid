@@ -1104,6 +1104,69 @@ function Store.RaidToTeam(i, id)
 	return at
 end
 
+-- Where every player with a place stands: the team, its name and the place. A player with places in more
+-- than one team is told by the one in the team being looked at, else the first.
+function Store.Placed()
+	local g, out = ns.G(), {}
+	if not g then return out end
+	Reconcile(g)
+	local viewed = Store.view ~= FORTY and (TeamOf(g.teams, Store.view) or MainTeam(g.teams)) or nil
+	for _, team in ipairs(g.teams.list) do
+		for i, row in ipairs(team.rows) do
+			if row.p and (not out[row.p] or team == viewed) then
+				out[row.p] = { id = team.id, team = team.name, at = i, spec = Store.RowSpec(row), role = row.r }
+			end
+		end
+	end
+	return out
+end
+
+-- The team and the place behind a place of the team being looked at: a forty's places are its two teams'
+local function PlaceOf(g, i)
+	if Store.view == FORTY then
+		local forty = Forty(g)
+		local half = forty and forty.halves[math.ceil(i / 20)]
+		return half, half and ((i - 1) % 20 + 1)
+	end
+	return TeamOf(g.teams, Store.view) or MainTeam(g.teams), i
+end
+
+-- A guild member goes into a place. One who has a place already changes places with whoever is here, in this
+-- team or another, so nobody loses theirs by it; one without a place takes this one, and whoever was here
+-- is without a place.
+function Store.RaidSwap(i, text)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) then return false end
+	Reconcile(g)
+	local name = FindMember(text)
+	local team, at = PlaceOf(g, i)
+	if not name or not team or not team.rows[at] then return false end
+	if team.rows[at].p == name then return false end
+	local other, there
+	for j, row in ipairs(team.rows) do
+		if row.p == name then other, there = team, j break end
+	end
+	if not other then
+		for _, t in ipairs(g.teams.list) do
+			for j, row in ipairs(t.rows) do
+				if row.p == name and not other then other, there = t, j end
+			end
+		end
+	end
+	team.rows = CleanRows(team.rows)
+	local here = team.rows[at]
+	if other then
+		if other ~= team then other.rows = CleanRows(other.rows) end
+		local row = other.rows[there]
+		here.p, here.pc, here.pl, here.ld, row.p, row.pc, row.pl, row.ld = row.p, row.pc, row.pl, row.ld, here.p, here.pc, here.pl, here.ld
+	else
+		local m = ns.roster[name]
+		here.p, here.pc, here.pl, here.ld = name, m and m.class or nil, m and m.level or nil, nil
+	end
+	Commit(g)
+	return true
+end
+
 function Store.RaidMove(i, delta)
 	return Edit(function(rows)
 		local j = i and i + delta

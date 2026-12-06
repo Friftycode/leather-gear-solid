@@ -1565,7 +1565,7 @@ do
 		check("forty: a forty keeps forty places and has no raid name of its own", SO.RaidAdd() == false and SO.RaidRemove(1) == false and SO.RaidName("Naxx") == false and #SO.Team(a).rows == 20)
 		SO.RaidDrop(4, 25)
 		O.ns.UI.Open("team") Run(1)
-		check("forty: the officers' page shows it whole, and moves no place to another team from there", SO.view == SO.FORTY and not O.ns.moveChips[1]:IsShown())
+		check("forty: the officers' page shows it whole, and moves no place to another team from there", SO.view == SO.FORTY and O.ns.moveChips == nil)
 		do
 			local heads, places = 0, 0
 			for _, d in ipairs(O.ns.officerSlots.list) do if d.heading then heads = heads + 1 else places = places + 1 end end
@@ -1585,8 +1585,8 @@ do
 				end
 			end
 			hit.handlers.OnClick(hit, "LeftButton") Run(1)
-			local who = card.player:GetText()
-			if who ~= "Nobody yet" then
+			local who = card.who:GetText()
+			if who ~= "Open" then
 				card.note:SetText("Brings flasks") card.note.handlers.OnEditFocusLost(card.note) Run(1)
 				check("place card: the officers' note of the player is written there", O.ns.Store.Note(who) == "Brings flasks" and card.noteBox:IsShown(), who)
 				check("place card: the member list says it swaps", card.pickLabel:GetText():find("^Swap ") ~= nil)
@@ -1844,6 +1844,70 @@ do
 		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
 		check("gear check: and No once it is gone", row ~= nil and row.ony == "No")
 	end
+end
+do
+	-- the place panel: the name beside the place, and a picker of everyone that changes two places
+	local SO = O.ns.Store
+	SO.View(nil)
+	local team = SO.Team()
+	local a, b
+	for i, row in ipairs(team.rows) do
+		if row.p and not a then a = i elseif row.p and a and not b then b = i end
+	end
+	if not (a and b) then
+		local free = {}
+		for name in pairs(O.ns.roster) do if not SO.Placed()[name] then free[#free + 1] = name end end
+		table.sort(free)
+		SO.RaidSwap(1, free[1]) SO.RaidSwap(2, free[2]) Run(3)
+		a, b, team = 1, 2, SO.Team()
+	end
+	local pa, pb = SO.Team().rows[a].p, SO.Team().rows[b].p
+	check("swap: a player with a place in the team changes places with the one here", SO.RaidSwap(a, pb) == true and SO.Team().rows[a].p == pb and SO.Team().rows[b].p == pa, tostring(pa) .. " / " .. tostring(pb))
+	local unplaced
+	for name in pairs(O.ns.roster) do if not SO.Placed()[name] and (not unplaced or name < unplaced) then unplaced = name end end
+	check("swap: a player without a place takes it, and whoever was here has none", unplaced ~= nil and SO.RaidSwap(a, unplaced) == true and SO.Team().rows[a].p == unplaced and SO.Placed()[pb] == nil, tostring(unplaced))
+	check("swap: a member cannot", A.ns.Store.RaidSwap(1, pa) == false or A.ns.IsOfficer(A.ns.Me()))
+	local teams = SO.Teams()
+	if #teams >= 2 then
+		local other
+		for _, t in ipairs(teams) do if t.id ~= SO.Team().id then other = t end end
+		local there, who
+		for j, row in ipairs(other.rows) do if row.p and not there then there, who = j, row.p end end
+		if not there then
+			SO.View(other.id) SO.RaidSwap(1, pb) Run(3)
+			there, who = 1, pb
+			SO.View(nil)
+		end
+		local mine = SO.Team().rows[a].p
+		check("swap: with a player of another team the two change teams", SO.RaidSwap(a, who) == true and SO.Team().rows[a].p == who and SO.Team(other.id).rows[there].p == mine, tostring(who) .. " / " .. tostring(mine))
+	end
+	Run(5)
+	O.ns.UI.Open("team") Run(1)
+	local card = O.ns.placeCard
+	O.ns.officerSlots.rows[2]:Click("LeftButton") Run(1)
+	local shown = SO.Team().rows[1]
+	for _, r in ipairs(O.ns.officerSlots.rows) do
+		local d = rawget(r, "data")
+		if d and d.n == a then r:Click("LeftButton") end
+	end
+	Run(1)
+	check("place panel: the player's name stands beside the place's number", card.title:GetText() == "Place " .. a and card.who:GetText() == SO.Team().rows[a].p)
+	card.pick:Click() Run(1)
+	local list, seenSelf, placedAfter = card.members.list, false, true
+	for i, d in ipairs(list) do
+		if d.name == SO.Team().rows[a].p then seenSelf = true end
+		if i > 1 and list[i - 1].rank > d.rank then placedAfter = false end
+	end
+	check("place panel: the picker lists the guild, not the player already here, those without a place first", card.popup:IsShown() and #list > 3 and not seenSelf and placedAfter, #list)
+	local withPlace
+	for _, d in ipairs(list) do if d.placed then withPlace = d break end end
+	check("place panel: each line says where the member stands now", withPlace ~= nil and withPlace.where:find(", place ", 1, true) ~= nil and list[1].where ~= nil)
+	local pickedName = list[1].name
+	for _, r in ipairs(card.members.rows) do
+		if rawget(r, "data") == list[1] then r:Click("LeftButton") break end
+	end
+	Run(1)
+	check("place panel: a click on a member puts them in the place and closes the picker", SO.Team().rows[a].p == pickedName and not card.popup:IsShown(), pickedName)
 end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
