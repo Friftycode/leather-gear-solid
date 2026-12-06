@@ -1995,11 +1995,24 @@ do
 		local row
 		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
 		check("gear check: a member with the Onyxia key says so, and the column shows it", O.ns.Share.Profile(who) ~= nil and O.ns.Share.Profile(who).ony == true and row ~= nil and row.ony == "Yes", who)
+		-- the amulet opens the raid round the neck: worn or only in the bags
+		local hadSlot = rawget(client.env, "GetInventoryItemID")
+		client.env.GetInventoryItemID = function(_, slot) return slot == 2 and 1234 or nil end
+		client.ns.Share.UpdateMe() Run(30)
+		O.ns.UI.Open("gear") Run(1)
+		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
+		check("gear check: the key in the bags and not round the neck says In bags", row ~= nil and row.ony == "In bags" and O.ns.Share.Profile(who).ow == 0, row and row.ony)
+		client.env.GetInventoryItemID = function(_, slot) return slot == 2 and 16309 or nil end
+		Event(client, "PLAYER_EQUIPMENT_CHANGED", 2) Run(30)
+		O.ns.UI.Open("gear") Run(1)
+		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
+		check("gear check: put on, it says Worn by itself", row ~= nil and row.ony == "Worn" and O.ns.Share.Profile(who).ow == 1, row and row.ony)
+		client.env.GetInventoryItemID = hadSlot
 		client.env.GetItemCount = function() return 0 end
 		client.ns.Share.UpdateMe() Run(30)
 		O.ns.UI.Open("gear") Run(1)
 		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
-		check("gear check: and No once it is gone", row ~= nil and row.ony == "No")
+		check("gear check: and No once it is gone", row ~= nil and row.ony == "No" and O.ns.Share.Profile(who).ow == nil)
 		-- Stats: read as the character window has them, sent with the gear, shown under it
 		do
 			local G = client.ns.Gear
