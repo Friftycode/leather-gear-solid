@@ -20,8 +20,8 @@ local function Stub(parent)
 		SetScript = function(self, k, f) self.handlers[k] = f end,
 		HookScript = function(self, k, f) local old = self.handlers[k]; self.handlers[k] = function(...) if old then old(...) end f(...) end end,
 		GetScript = function(self, k) return self.handlers[k] end,
-		CreateTexture = function(self) return Stub(self) end,
-		CreateFontString = function(self) local fs = Stub(self) fs.isText = true return fs end,
+		CreateTexture = function(self, _, layer) local t = Stub(self) if RECORD then t.isTex, t.p_layer = true, layer end return t end,
+		CreateFontString = function(self, _, layer, font) local fs = Stub(self) fs.isText = true if RECORD then fs.p_layer, fs.p_font = layer, font end return fs end,
 		SetText = function(self, t) self.text = t; if self.handlers.OnTextChanged then self.handlers.OnTextChanged(self, false) end end,
 		GetText = function(self) return self.text end,
 		Show = function(self) self:SetShown(true) end, Hide = function(self) self:SetShown(false) end,
@@ -33,15 +33,33 @@ local function Stub(parent)
 		SetEnabled = function(self, v) self.disabled = not v end,
 		GetFontString = function(self) local fs = rawget(self, "fontString") if not fs then fs = Stub() fs.text = rawget(self, "text") rawset(self, "fontString", fs) end return fs end,
 		IsShown = function(self) return self.shown end, IsVisible = function(self) return self.shown end,
-		GetStringWidth = function() return 80 end, GetWidth = function(self) return rawget(self, "w") or 140 end,
-		GetFont = function() return "font", 12, "" end, HasFocus = function(self) return self.focus end,
+		GetStringWidth = function(self)
+			-- For the preview pictures: about as wide as the game would draw it
+			if RECORD then
+				local text = tostring(rawget(self, "text") or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "xx")
+				return #text * ((rawget(self, "p_font") or ""):find("Small") and 5.0 or (rawget(self, "p_font") or ""):find("Large") and 8.0 or 5.9)
+			end
+			return 80
+		end, GetWidth = function(self) return rawget(self, "w") or 140 end,
+		GetFont = function() return "font", 12, "" end, HasFocus = function(self) return rawget(self, "focus") == true end,
 		SetFocus = function(self) self.focus = true if self.handlers.OnEditFocusGained then self.handlers.OnEditFocusGained(self) end end,
 		ClearFocus = function(self) local had = self.focus self.focus = false if had and self.handlers.OnEditFocusLost then self.handlers.OnEditFocusLost(self) end end, GetCenter = function() return 0, 0 end,
 		GetEffectiveScale = function() return 1 end, RegisterEvent = function(self, e) if e == "NOPE_EVENT" then error("x") end end,
 		Click = function(self, ...) if self.handlers.OnClick then self.handlers.OnClick(self, ...) end end,
 	}
 	OBJECTS[#OBJECTS + 1] = o
-	return setmetatable(o, { __index = function(_, k) return fixed[k] or function() end end })
+	-- For the preview pictures every other call is kept with what it was given, so a page can be drawn from it
+	return setmetatable(o, { __index = function(_, k)
+		if fixed[k] then return fixed[k] end
+		if RECORD then
+			-- As in the game: a method answers, a field never set is nil
+			if type(k) == "string" and k:find("^[A-Z]") then
+				return function(self, ...) if type(self) == "table" then rawset(self, "c_" .. k, { ... }) end end
+			end
+			return nil
+		end
+		return function() end
+	end })
 end
 
 -- Where something sits, in the coordinates of whichever ancestor has a rect set by hand: left, top, right
@@ -80,7 +98,7 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	local c = { env = env, name = full, guild = guild, inbox = {}, officerChat = rankIndex <= 1 }
 	env._G = env
 	c.frames = {}
-	env.CreateFrame = function(kind, name, parent) local f = Stub(parent); if name then env[name] = f end; f.kind = kind; c.eventFrame = c.eventFrame or f; c.frames[#c.frames + 1] = f; return f end
+	env.CreateFrame = function(kind, name, parent, template) local f = Stub(parent); if name then env[name] = f end; f.kind = kind; if RECORD then f.p_template = template end; c.eventFrame = c.eventFrame or f; c.frames[#c.frames + 1] = f; return f end
 	env.CreateFont = function() return Stub() end
 	env.UIParent, env.Minimap, env.GameTooltip, env.ItemRefTooltip = Stub(), Stub(), Stub(), Stub()
 	env.GameFontHighlight, env.DEFAULT_CHAT_FRAME = Stub(), { AddMessage = function(_, t) c.lastPrint = t; if VERBOSE then print("[" .. first .. "] " .. t) end end }
@@ -157,6 +175,8 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	env.SendChatMessage = function(text, kind) c.said = { text, kind } end
 	env.SetOverrideBindingClick = function() KEYS = true end
 	env.SetOverrideBinding = env.SetOverrideBindingClick
+	-- The preview pictures give the game more to say before the addon loads
+	if PREPARE then PREPARE(c) end
 	local ns = {}
 	c.ns = ns
 	for _, file in ipairs(FILES) do
