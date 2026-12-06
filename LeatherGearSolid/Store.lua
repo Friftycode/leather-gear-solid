@@ -1167,6 +1167,17 @@ function Store.RaidSwap(i, text)
 	return true
 end
 
+-- How many places the team being looked at has over a whole ten, twenty or forty: the ones Add a place put
+-- there. Only those can be taken away again, so a team is never left short of its size.
+function Store.Extra()
+	if Store.view == FORTY then return 0 end
+	local team = Store.Team()
+	local n = team and #team.rows or 0
+	if n > 20 and n < 40 then return n - 20 end
+	if n > 10 and n < 20 then return n - 10 end
+	return 0
+end
+
 -- A place emptied and kept: the player, the raid lead, the classes wanted and the spec go, the role stays. The
 -- team keeps its size: a ten is ten places and a twenty is twenty.
 function Store.RaidClear(i)

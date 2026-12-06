@@ -1904,6 +1904,29 @@ do
 		end
 		check("clear: the panel's button clears the place, it removes none", card.clear ~= nil and card.clear.text:GetText() == "Clear place")
 	end
+	do
+		-- Add a place, every way round: a team over its size still works, and only the added place can go
+		local size = #SO.Team().rows
+		check("places: a whole team has no place to take away", SO.Extra() == 0 and not card.extra:IsShown())
+		local n = SO.RaidAdd() Run(1)
+		check("places: Add a place makes the team one larger, and that one can be taken away", n == size + 1 and #SO.Team().rows == size + 1 and SO.Extra() == 1)
+		local parts, last = SO.Parts(SO.Team()), nil
+		for _, part in ipairs(parts) do if part.key:sub(1, 1) == "g" then last = part end end
+		check("places: the extra place is in a group of its own, and every group is found", last ~= nil and last.first == size + 1 and last.last == size + 1)
+		check("places: a team over twenty is no half of a forty", size ~= 20 or (function() SO.FortyPick(SO.Team().id) local ok = SO.Team(SO.FORTY) == nil for _, id in ipairs(SO.FortyPicks()) do if id == SO.Team().id then SO.FortyPick(id) break end end return ok end)())
+		SO.View(SO.Team().id)
+		check("places: a player is put on the added place and swapped off it again", SO.RaidSwap(n, SO.Team().rows[a].p) == true and SO.Team().rows[n].p ~= nil and SO.RaidSwap(a, SO.Team().rows[n].p) == true)
+		O.ns.UI.Open("team") Run(1)
+		for _, r in ipairs(O.ns.officerSlots.rows) do
+			local d = rawget(r, "data")
+			if d and d.n == a then r:Click("LeftButton") end
+		end
+		Run(1)
+		check("places: the panel offers to remove a place only now", card.extra:IsShown())
+		SO.RaidRemove(n) Run(1)
+		check("places: taken away, the team is its size again", #SO.Team().rows == size and SO.Extra() == 0)
+		SO.View(nil)
+	end
 	check("place panel: the player's name stands beside the place's number", card.title:GetText() == "Place " .. a and card.who:GetText() == SO.Team().rows[a].p)
 	card.pick:Click() Run(1)
 	local list, seenSelf, placedAfter = card.members.list, false, true

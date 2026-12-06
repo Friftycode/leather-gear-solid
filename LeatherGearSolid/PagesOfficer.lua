@@ -30,7 +30,7 @@ end
 -- in it. Nothing is typed to place a player: you click the place, then the member.
 
 do
-	local slots, members, card, teamEdit, count, search, importButton, mainChip, removeTeam, pick
+	local slots, members, card, teamEdit, count, search, importButton, mainChip, removeTeam, pick, addPlace
 	local roleButtons, classChips, teamChips, addChips = {}, {}, {}, {}
 	local picked, loaded
 	-- The teams sit on a strip of their own above the places
@@ -97,6 +97,8 @@ do
 		slots:SetData(rows)
 		count:SetText(signed .. " of " .. #places .. " filled")
 		importButton:SetShown(Store.HasRecruiter())
+		-- A forty is its two teams, and forty places is the most
+		addPlace:SetOn(raid ~= nil and not forty and #places < 40)
 
 		local row = Row()
 		card.title:SetText(row and ("Place " .. picked) or "No place picked")
@@ -125,7 +127,9 @@ do
 			if card.note.who and card.note.who ~= row.p and card.note:HasFocus() then card.note:ClearFocus() end
 			card.noteBox:SetShown(row.p ~= nil)
 			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
-			card.pickLabel:SetText(row.p and "Swap in a guild member" or "Put a guild member here")
+			card.pickLabel:SetText(row.p and "Swap places with another raider" or "Put a guild member here")
+			-- A place Add a place put there over the team's size can be taken away again; no other can
+			card.extra:SetShown(Store.Extra() > 0)
 			card.remove:SetOn(row.p ~= nil)
 			card.lead:SetOn(row.p ~= nil)
 			card.lead.text:SetText(row.ld == true and "Not raid lead" or "Make raid lead")
@@ -328,6 +332,7 @@ do
 		slots:SetPoint("TOPLEFT", 0, -38 - TOP)
 		ns.officerSlots = slots
 		local add = UI.Button(page, "Add a place", 110, 22, "primary")
+		addPlace = add
 		add:SetPoint("BOTTOMLEFT", PAD, 7)
 		add:SetScript("OnClick", function()
 			local n = Store.RaidAdd()
@@ -382,6 +387,21 @@ do
 		end)
 		UI.Tip(clear, "Clear this place", "The player, the classes wanted and the spec go. The place stays, so the team keeps its size.")
 		card.clear = clear
+		-- Only while the team has more places than a ten or a twenty: the place picked goes, back to its size
+		card.extra = UI.Button(body, "Remove extra place", 140, 22)
+		card.extra:SetPoint("BOTTOMLEFT", 0, 8)
+		card.extra:SetScript("OnClick", function()
+			local row, at = Row(), picked
+			if not row or Store.Extra() <= 0 then return end
+			UI.Confirm(("Remove place %d?"):format(at),
+				("The team has %d more than its size. The %s place%s goes, and the places under it move up."):format(Store.Extra(), row.r, row.p and (" of " .. row.p) or ""),
+				"Remove place", function()
+					if Store.Extra() > 0 then Store.RaidRemove(at) end
+					loaded = nil
+				end)
+		end)
+		UI.Tip(card.extra, "Remove a place added over the team's size", "Shown only while the team has more places than a 10 or a 20 man.")
+		card.extra:Hide()
 		local rule = UI.Line(body)
 		rule:SetHeight(1)
 		rule:SetPoint("TOPLEFT", 0, -36)
@@ -508,10 +528,10 @@ do
 		end
 
 		-- Who plays it: one button opens the guild's members to pick from, then the two for the player here
-		card.pick = UI.Button(body, "Put a guild member here", 190, 22)
+		card.pick = UI.Button(body, "Put a guild member here", 214, 22)
 		card.pick:SetPoint("TOPLEFT", 0, -46)
 		card.pickLabel = card.pick.text
-		UI.Tip(card.pick, "Pick a guild member", "Someone who has a place changes places with whoever is here. Someone without one takes this place.")
+		UI.Tip(card.pick, "Pick a guild member", "A raider who has a place changes places with whoever is here, in this team or another. A member without a place takes this one.")
 		card.remove = UI.Button(body, "Remove player", 104, 22)
 		card.remove:SetPoint("LEFT", card.pick, "RIGHT", 8, 0)
 		card.remove:SetScript("OnClick", function() Store.RaidPlayer(picked, nil) end)
