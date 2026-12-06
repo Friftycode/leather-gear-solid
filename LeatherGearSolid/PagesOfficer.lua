@@ -372,7 +372,8 @@ do
 
 		-- The place itself: its order in the list, or out of the team
 		local delete = UI.Button(body, "Delete place", 90, 22, "ghost")
-		delete:SetPoint("TOPRIGHT", 0, -8)
+		-- Right under Delete team, edge to edge
+		delete:SetPoint("TOPRIGHT", removeTeam, "BOTTOMRIGHT", 0, -10)
 		delete.text:SetTextColor(C.bad[1], C.bad[2], C.bad[3])
 		delete:SetScript("OnClick", function()
 			local row, at = Row(), picked
