@@ -382,12 +382,13 @@ do
 		end
 		for name, role in pairs(names) do
 			local sheet, m = Gear.Of(name), ns.roster[name]
-			local empty = sheet and #Gear.Empty(sheet) or nil
+			-- The Onyxia key, as the member's own addon tells it with their professions
+			local profile = Share.Profile(name)
 			rows[#rows + 1] = {
 				name = name, player = name, role = role, online = m and m.online or false,
 				il = sheet and ("%.1f"):format(sheet.il / 10) or "", ilNumber = sheet and sheet.il or -1,
-				empty = sheet and (empty > 0 and empty or "") or "", miss = sheet and (#sheet.miss > 0 and #sheet.miss or "") or "",
-				shared = sheet ~= nil,
+				ony = profile and (profile.ony and "Yes" or "No") or "", miss = sheet and (#sheet.miss > 0 and #sheet.miss or "") or "",
+				shared = sheet ~= nil or profile ~= nil,
 			}
 		end
 		table.sort(rows, function(a, b)
@@ -431,7 +432,7 @@ do
 			{ key = "player", title = "Player" },
 			{ key = "role", title = "Role", w = 48 },
 			{ key = "il", title = "iLvl", w = 38, align = "RIGHT", color = C.accent },
-			{ key = "empty", title = "Empty", w = 40, align = "RIGHT", color = C.bad },
+			{ key = "ony", title = "Ony key", w = 46, align = "RIGHT" },
 			{ key = "miss", title = "No ench.", w = 54, align = "RIGHT", color = C.amber },
 		}, 22, {
 			empty = "Nobody to show. The raid team is set under Officers, Raid team.",
@@ -447,10 +448,13 @@ do
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
 				local rc = ns.ROLE_COLOR[d.role] or C.muted
 				row.cells.role:SetTextColor(rc[1], rc[2], rc[3])
+				local oc = d.ony == "Yes" and C.good or C.bad
+				row.cells.ony:SetTextColor(oc[1], oc[2], oc[3])
 				row:SetAlpha(d.shared and 1 or 0.6)
 			end,
 		})
 		list:SetPoint("TOPLEFT", 0, -38)
+		ns.gearList = list
 
 		-- Every slot in two columns, so the whole sheet is in view at once
 		card = UI.Card(page, nil, CARD_W, H - 16)

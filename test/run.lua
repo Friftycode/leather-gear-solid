@@ -1812,6 +1812,31 @@ do
 	for days = -3, 9 do same = same and os.date("%H:%M", O.ns.AddDays(at, days)) == "20:00" end
 	check("days: a raid at 20:00 stays at 20:00 whatever day it is moved to", same and os.date("%d", O.ns.AddDays(at, 7)) == "02")
 end
+do
+	-- the Onyxia key: checked by each member's own addon, told with the profile, shown on the gear check
+	local roles = O.ns.Store.TeamRoles()
+	local who, client
+	for _, c in ipairs(clients) do
+		if c ~= O and c.guild == O.guild and O.ns.roster[c.name] then who, client = c.name, c break end
+	end
+	if client and not roles[who] then
+		O.ns.Store.View(nil)
+		O.ns.Store.RaidPlayer(1, who) Run(5)
+	end
+	if client then
+		client.env.GetItemCount = function(item) return item == 16309 and 1 or 0 end
+		client.ns.Share.UpdateMe() Run(30)
+		O.ns.UI.Open("gear") Run(1)
+		local row
+		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
+		check("gear check: a member with the Onyxia key says so, and the column shows it", O.ns.Share.Profile(who) ~= nil and O.ns.Share.Profile(who).ony == true and row ~= nil and row.ony == "Yes", who)
+		client.env.GetItemCount = function() return 0 end
+		client.ns.Share.UpdateMe() Run(30)
+		O.ns.UI.Open("gear") Run(1)
+		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
+		check("gear check: and No once it is gone", row ~= nil and row.ony == "No")
+	end
+end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
 check("no lua errors at end", not ERRORS)
