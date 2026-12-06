@@ -1404,10 +1404,28 @@ if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil,
 
 -- Minimap button ---------------------------------------------------------------
 
--- Where the hole of the minimap button's ring is, from the icon the button library places, and how wide a
--- round icon has to be to fill it and still end under the ring. Measured in the game, twice: the hole is 21
--- across, the ring 25.5, and the library's icon sits 1.25 right of and 1 below the hole's middle.
-local HOLE_X, HOLE_Y, HOLE = -1.25, 1, 23.5
+-- The button is laid out as the game's own round buttons are, whichever way the button library set it
+-- for this client: a 31 button, the ring 50 from its top left corner, the dark disc and the icon on the
+-- button's middle. The icon is round and a little wider than the ring's hole, so its rim ends under the ring.
+local RING, DISC, ICON = 50, 24, 24
+local function Seat(button)
+	local tex, ring, disc = button.icon, button.border, button.background
+	if type(tex) ~= "table" or type(tex.SetPoint) ~= "function" then return end
+	button:SetSize(31, 31)
+	if type(ring) == "table" and ring.SetPoint then
+		ring:ClearAllPoints()
+		ring:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
+		ring:SetSize(RING, RING)
+	end
+	if type(disc) == "table" and disc.SetPoint then
+		disc:ClearAllPoints()
+		disc:SetPoint("CENTER", button, "CENTER", 0, 0)
+		disc:SetSize(DISC, DISC)
+	end
+	tex:ClearAllPoints()
+	tex:SetPoint("CENTER", button, "CENTER", 0, 0)
+	tex:SetSize(ICON, ICON)
+end
 
 local function BuildMinimap()
 	local broker = LibStub and LibStub("LibDataBroker-1.1", true)
@@ -1423,23 +1441,14 @@ local function BuildMinimap()
 			OnClick = UI.Toggle, OnTooltipShow = Tooltip,
 		})
 		if launcher and pcall(icon.Register, icon, "LeatherGearSolid", launcher, ns.db.ui.minimap) then
-			-- The library sets a square icon a little off the ring's hole and smaller than it, which shows on a
-			-- round one: ours is moved onto the hole and made to fill it. The library only makes the button
-			-- once it is to be shown.
-			local function Seat()
+			-- The library only makes the button once it is to be shown
+			local function SeatIcon()
 				local button = type(icon.GetMinimapButton) == "function" and icon:GetMinimapButton("LeatherGearSolid")
-				local tex = type(button) == "table" and button.icon
-				if type(tex) ~= "table" or type(tex.GetPoint) ~= "function" or button.seated then return end
-				local point, rel, relPoint, x, y = tex:GetPoint(1)
-				if not point then return end
-				button.seated = true
-				tex:ClearAllPoints()
-				tex:SetPoint(point, rel, relPoint, (x or 0) + HOLE_X, (y or 0) + HOLE_Y)
-				tex:SetSize(HOLE, HOLE)
+				if type(button) == "table" then Seat(button) end
 			end
-			Seat()
+			SeatIcon()
 			UI.minimap = {
-				Show = function() icon:Show("LeatherGearSolid") Seat() end,
+				Show = function() icon:Show("LeatherGearSolid") SeatIcon() end,
 				Hide = function() icon:Hide("LeatherGearSolid") end,
 			}
 			return
@@ -1450,15 +1459,14 @@ local function BuildMinimap()
 	b:SetFrameStrata("MEDIUM")
 	b:SetFrameLevel(8)
 	b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-	local border = b:CreateTexture(nil, "OVERLAY")
-	border:SetSize(50, 50)
-	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-	border:SetPoint("TOPLEFT")
-	local tex = b:CreateTexture(nil, "ARTWORK")
-	tex:SetSize(HOLE, HOLE)
-	tex:SetTexture(ART .. "Minimap.tga")
-	tex:SetTexCoord(0.05, 0.95, 0.05, 0.95)
-	tex:SetPoint("CENTER", HOLE_X, HOLE_Y)
+	b.border = b:CreateTexture(nil, "OVERLAY")
+	b.border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+	b.background = b:CreateTexture(nil, "BACKGROUND")
+	b.background:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+	b.icon = b:CreateTexture(nil, "ARTWORK")
+	b.icon:SetTexture(ART .. "Minimap.tga")
+	b.icon:SetTexCoord(0.05, 0.95, 0.05, 0.95)
+	Seat(b)
 	local function Place()
 		local angle = math.rad(ns.db.ui.minimap.minimapPos or 215)
 		local radius = Minimap:GetWidth() / 2 + 5
