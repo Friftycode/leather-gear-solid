@@ -1022,7 +1022,7 @@ end
 
 function Share.OnyxiaText(profile, yes, no)
 	if not profile then return "" end
-	if profile.ony then return profile.ow == 1 and "Worn" or profile.ow == 0 and "In bags" or yes end
+	if profile.ony then return profile.ow == 1 and "Worn" or profile.ow == 0 and "In bag" or yes end
 	if profile.oq and profile.ot then return profile.oq .. "/" .. profile.ot end
 	return no
 end

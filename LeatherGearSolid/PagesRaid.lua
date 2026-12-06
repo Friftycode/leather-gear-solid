@@ -444,7 +444,7 @@ do
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
 				local rc = ns.ROLE_COLOR[d.role] or C.muted
 				row.cells.role:SetTextColor(rc[1], rc[2], rc[3])
-				local oc = (d.ony == "Yes" or d.ony == "Worn") and C.good or d.ony == "In bags" and C.amber or C.bad
+				local oc = (d.ony == "Yes" or d.ony == "Worn") and C.good or d.ony == "In bag" and C.amber or C.bad
 				row.cells.ony:SetTextColor(oc[1], oc[2], oc[3])
 				row:SetAlpha(d.shared and 1 or 0.6)
 			end,
