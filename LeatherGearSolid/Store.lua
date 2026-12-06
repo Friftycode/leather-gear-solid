@@ -616,9 +616,22 @@ end
 
 local ROLES = { Tank = true, Healer = true, DPS = true }
 
+-- The first bytes of a text, never ending in half a letter: a letter outside the plain ones (an "å", an "é")
+-- is two to four bytes, and one cut through shows as a broken sign on every addon it is sent to
+local function Cut(text, limit)
+	if #text <= limit then return text end
+	text = text:sub(1, limit)
+	local tail = text:match("[\192-\255][\128-\191]*$")
+	if tail then
+		local first = tail:byte(1)
+		if #tail < (first >= 240 and 4 or first >= 224 and 3 or 2) then text = text:sub(1, #text - #tail) end
+	end
+	return text
+end
+
 local function Trim(text, limit)
 	if type(text) ~= "string" then return nil end
-	text = text:gsub("|", ""):match("^%s*(.-)%s*$"):sub(1, limit)
+	text = Cut(text:gsub("|", ""):match("^%s*(.-)%s*$"), limit)
 	return text ~= "" and text or nil
 end
 
@@ -1750,8 +1763,11 @@ ns.Listen("OFFICER_MESSAGE", function(m, sender)
 	elseif m.k == "NT" and type(m.r) == "table" then
 		local notes, changed = Notes(g), false
 		for _, r in pairs(m.r) do
+			-- The officer handing it over answers for it. Who wrote it may have left the guild or stepped down
+			-- since: asking that they still be an officer would keep their notes from every officer after them,
+			-- and have them offered again at every hello.
 			if type(r) == "table" and type(r.n) == "string" and #r.n <= 48 and type(r.t) == "number" and r.t < ns.Now() + 900
-				and type(r.by) == "string" and ns.IsOfficer(r.by) and type(r.x) == "string" then
+				and type(r.by) == "string" and type(r.x) == "string" then
 				local have = notes[r.n]
 				if not have or have.t < r.t then
 					notes[r.n] = { t = r.t, by = r.by:sub(1, 48), text = Trim(r.x, NOTE_MAX) or "" }

@@ -127,7 +127,7 @@ do
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "bank", group = "Bank", nav = "Guild bank", title = "Guild bank",
+		key = "bank", group = "Guild", nav = "Bank", title = "Guild bank",
 		build = Build, refresh = Refresh,
 	}
 end

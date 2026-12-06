@@ -884,7 +884,7 @@ end
 -- list on the left, and the page itself in the inset on the right. Only the page you are on is drawn, so
 -- the window never shows everything at once. A page is built the first time it opens.
 
-local TABS = { "Guild", "Raids", "Professions", "Bank", "Officers" }
+local TABS = { "Guild", "Raids", "Professions", "Officers" }
 local SETTINGS = "Settings"
 local frame, body, current
 

@@ -1044,7 +1044,7 @@ do
 			ns.db.ui.bankShare = ns.db.ui.bankShare == false
 			UI.Refresh()
 		end)
-		rows.bank.note:SetText("What your rank can see is recorded, so the guild can look under Bank.")
+		rows.bank.note:SetText("What your rank can see is recorded, so the guild can look under Guild, Bank.")
 
 		local name = UI.Text(page, "bold")
 		name:SetPoint("TOPLEFT", right, Y(3))

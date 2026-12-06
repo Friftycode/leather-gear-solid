@@ -396,8 +396,10 @@ local function FillCard(card, name)
 		guild[#guild + 1] = { "Alts", table.concat(alts, ", ") }
 	end
 	Group("Guild", guild)
-	local skills = Share.ProfessionText(name, false, "\n")
-	Group("Professions", skills ~= "" and { { false, skills } } or {})
+	-- A line a profession, its name where the other groups have theirs and the skill beside it
+	local skills = {}
+	for _, entry in ipairs(Share.ProfessionsOf(name)) do skills[#skills + 1] = { entry[1], entry[2] and tostring(entry[2]) or "" } end
+	Group("Professions", skills)
 	if g then
 		local raid = {}
 		local slot, row = TeamSlot(g, name)
@@ -466,7 +468,7 @@ local function MemberCard(parent, width, height)
 	card.what = UI.Text(card, "body", C.sec)
 	card.what:SetPoint("TOPLEFT", 54, -30)
 	card.lines = {}
-	for i = 1, 20 do
+	for i = 1, 26 do
 		local line = CreateFrame("Frame", nil, card)
 		line:SetSize(width - 28, 14)
 		line.head = UI.Text(line, "bold", C.accent)

@@ -312,11 +312,9 @@ check("a tab the rank cannot see is never asked for", #queried == 2 and queried[
 check("bank gold is shared", gold and gold.c == 1234567)
 A.ns.UI.Open("bank") Run(1)
 do
-	local at, names = {}, {}
-	for i, tab in ipairs(A.ns.UI.frame and A.ns.UI.frame.tabs or {}) do at[tab.name] = i end
-	local page
-	for _, p in ipairs(A.ns.Pages) do if p.key == "bank" then page = p end end
-	check("the bank has a tab of its own, between Professions and Officers", page.group == "Bank" and (not next(at) or (at.Bank == at.Professions + 1 and at.Officers == at.Bank + 1)))
+	local order = {}
+	for _, p in ipairs(A.ns.Pages) do if p.group == "Guild" then order[#order + 1] = p.key end end
+	check("the bank is a page of the Guild tab, after the members", table.concat(order, " ") == "home info members bank groups polls", table.concat(order, " "))
 end
 check("bank gold shows each coin with its icon, without a label", A.ns.bankPage.gold:GetText():find("^123|TInterface\\MoneyFrame\\UI%-GoldIcon") ~= nil
 	and A.ns.bankPage.gold:GetText():find("45|T", 1, true) ~= nil and A.ns.bankPage.gold:GetText():find("67|T", 1, true) ~= nil, A.ns.bankPage.gold:GetText())
@@ -522,11 +520,11 @@ local function Group()
 end
 A.ns.UI.Open("members") Run(1)
 local listed, marked = Listed()
-check("the left list holds the pages of the picked tab", listed == 5 and marked == "members")
-check("there is a name tab for every group and one for the settings", #rawget(window, "tabs") == 6)
+check("the left list holds the pages of the picked tab", listed == 6 and marked == "members")
+check("there is a name tab for every group and one for the settings", #rawget(window, "tabs") == 5)
 rawget(window, "strip"):SetTab(2) Run(1)
 check("a name tab opens its own pages, the loot pages among the raid ones", Group() == "Raids" and Listed() == 7)
-rawget(window, "strip"):SetTab(6) Run(1)
+rawget(window, "strip"):SetTab(5) Run(1)
 check("the last name tab is the settings", A.ns.db.ui.page == "settings" and Listed() == 0)
 A.ns.UI.Open("members") Run(1)
 local function Heads()
@@ -540,7 +538,7 @@ check("a tab with one part has one heading", #Heads() == 1)
 Heads()[1]:Click() Run(1)
 check("the heading of the list folds it", Listed() == 0)
 Heads()[1]:Click() Run(1)
-check("and opens it again", Listed() == 5)
+check("and opens it again", Listed() == 6)
 A.ns.UI.Open("roster") Run(1)
 check("the raid tab lists its pages under two headings, Raid and Loot", #Heads() == 2 and Listed() == 7)
 Heads()[2]:Click() Run(1)
@@ -1596,6 +1594,15 @@ do
 	A.ns.G().notes["Cira Vale"] = nil
 	SA.NotesHello() Run(60)
 	check("officers' note: an officer who missed one gets it on hello", SA.Note("Cira Vale") == "Has Onyxia key")
+	-- a note written by an officer who has since left still reaches an officer who lacks it
+	E.ns.G().notes["Dag Moen"] = { t = E.ns.Now() - 50, by = "Gone Officer", text = "Good tank, written by one who left" }
+	SA.NotesHello() Run(60)
+	check("officers' note: one written by a former officer is still handed on by an officer", SA.Note("Dag Moen") == "Good tank, written by one who left")
+	E.ns.G().notes["Dag Moen"], A.ns.G().notes["Dag Moen"] = nil, nil
+	-- a text is cut between letters, never through one
+	local long = ("a"):rep(199) .. "\195\165\195\165"
+	check("text: a cut at the limit never leaves half a letter", SA.Trim(long, 200) == ("a"):rep(199) and SA.Trim(("a"):rep(198) .. "\195\165x", 200) == ("a"):rep(198) .. "\195\165"
+		and SA.Trim("\226\130\172\226\130\172", 5) == "\226\130\172" and SA.Trim("plain", 3) == "pla")
 	check("officers' note: the Recruiter reads it", A.env.LeatherGearSolidNotes.CanSee() and A.env.LeatherGearSolidNotes.Get("Cira Vale") == "Has Onyxia key")
 	check("officers' note: nothing for the Recruiter of a member", not B.env.LeatherGearSolidNotes.CanSee() and B.env.LeatherGearSolidNotes.Get("Cira Vale") == nil)
 	-- Hovering a player's line on a list shows the note to an officer, and nothing to a member
@@ -1627,6 +1634,8 @@ do
 	boot(Late) Run(60)
 	check("remembered: a late joiner gets an offline member's " .. kind .. " from whoever is on", held ~= nil and Late.ns.G()[kind]["Mira Dale"] ~= nil and Late.ns.G()[kind]["Mira Dale"].t == held.t)
 	clients[#clients + 1] = M
+	-- Back on, the owner's guild list has the newcomer too
+	Event(M, "GUILD_ROSTER_UPDATE") Run(3)
 	-- A made-up copy of someone's own record is answered by its owner
 	local mine = M.ns.G()[kind]["Mira Dale"]
 	local code = kind == "recipes" and "C" or "P"
@@ -1692,6 +1701,25 @@ do
 	-- a note being written stays with the member it was begun on
 	O.ns.UI.Open("members") Run(1)
 	local card = O.ns.memberCard
+	do
+		local who
+		for name in pairs(O.ns.roster) do
+			local list = O.ns.Share.ProfessionsOf(name)
+			if #list >= 2 and list[1][2] then who = name break end
+		end
+		if who then
+			card:Fill(who)
+			local list, found = O.ns.Share.ProfessionsOf(who), 0
+			for _, line in ipairs(card.lines) do
+				if rawget(line, "shown") ~= false then
+					for _, entry in ipairs(list) do
+						if line.label:GetText() == entry[1] and line.value:GetText() == tostring(entry[2] or "") then found = found + 1 end
+					end
+				end
+			end
+			check("member card: each profession has a line of its own, the name and the skill beside it", found == #list, who .. " " .. found .. "/" .. #list)
+		end
+	end
 	card:Fill("Pia Holt")
 	card.note:SetFocus()
 	card.note:SetText("Reliable healer")
