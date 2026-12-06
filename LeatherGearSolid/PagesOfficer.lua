@@ -337,7 +337,7 @@ do
 				if Store.ImportRecruiter() then picked, loaded = nil, nil end
 			end)
 		end)
-		UI.Tip(importButton, "Import from the Recruiter addon", "A change made in the Recruiter comes over by itself.")
+		UI.Tip(importButton, "Import from the Recruiter addon", "Replaces the teams here with the Recruiter's. Nothing comes over by itself.")
 		local edge = UI.Line(page)
 		edge:SetWidth(1)
 		edge:SetPoint("TOPLEFT", SLOT_W, -TOP)

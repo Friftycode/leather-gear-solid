@@ -1845,7 +1845,14 @@ do
 		check("import: a player of another class than the place wanted makes the place theirs", ok and rows[1].c[1] == "Druid" and #rows[1].c == 1 and O.ns.Store.RowSpec(rows[1]) == nil
 			and rows[2].c[1] == "Shaman" and O.ns.Store.RowSpec(rows[2]) == "Restoration", ok and (tostring(rows[1].c[1]) .. " " .. tostring(O.ns.Store.RowSpec(rows[1])) .. " " .. tostring(rows[2].c[1]) .. " " .. tostring(O.ns.Store.RowSpec(rows[2]))))
 		check("import: a player of a class the place wanted, and an open place, stay as they were", ok and #rows[3].c == 2 and O.ns.Store.RowSpec(rows[3]) == "Arcane" and rows[4].c[1] == "Rogue" and O.ns.Store.RowSpec(rows[4]) == "Combat")
+		-- the guild's teams are this addon's: a change in the Recruiter comes over only when asked for
+		O.byHand = true
+		O.env.ForeverRecruiterDB.teams[1].roster[4].player, O.env.ForeverRecruiterDB.teams[1].roster[4].playerClass = "Dunn Harrow", "Rogue"
+		Run(30)
+		check("recruiter: a change there does not come over by itself", ok and O.ns.Store.Team(1).rows[4].p == nil, tostring(O.ns.Store.Team(1).rows[4].p))
+		check("recruiter: asked for, it comes over", O.env.LeatherGearSolidImportRecruiter() == true and O.ns.Store.Team(1).rows[4].p == "Dunn Harrow")
 		O.env.ForeverRecruiterDB = kept
+		O.byHand = nil
 		O.ns.Store.SetTeams(before, main) Run(30)
 	end
 

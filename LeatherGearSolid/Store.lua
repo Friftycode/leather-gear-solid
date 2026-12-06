@@ -1359,13 +1359,10 @@ _G.LeatherGearSolidTeamsForRecruiter = function()
 	return { t = teams.t, by = teams.by, changed = teams.ui == true and teams.t ~= teams.fromRecruiter, main = teams.main, list = list }
 end
 
--- An officer who keeps the teams in the Recruiter changes them there, and the guild's teams follow by themselves.
--- What is changed here stays until the Recruiter's teams next change.
-local function FollowRecruiter()
-	local g = ns.G()
-	if not g or not ns.IsOfficer(ns.Me()) then return end
-	local mark = RecruiterMark()
-	if mark and mark ~= g.recruiter then Store.ImportRecruiter() end
+-- The guild's teams are what this addon holds: what an officer changes here is how they stand. The
+-- Recruiter's teams come over only when an officer asks for them, with Import Recruiter or by this call.
+_G.LeatherGearSolidImportRecruiter = function()
+	return Store.ImportRecruiter()
 end
 
 -- Sync ---------------------------------------------------------------------
@@ -1948,7 +1945,6 @@ ns.On("PLAYER_ENTERING_WORLD", function()
 	if Store.started then return end
 	Store.started = true
 	ns.After(12 + math.random() * 6, Store.Hello)
-	C_Timer.NewTicker(4, FollowRecruiter)
 	C_Timer.NewTicker(900, Store.Hello)
 	C_Timer.NewTicker(15, Store.AutoLock)
 end)

@@ -184,6 +184,29 @@ function NewClient(first, surname, guild, rankIndex, roster)
 		setfenv(chunk, env)
 		chunk("LeatherGearSolid", ns)
 	end
+	-- The tests were written when the Recruiter's teams came over by themselves. They still do here, by the
+	-- call an officer's click makes, unless a test turns it off with c.byHand.
+	local function Sign(v)
+		if type(v) ~= "table" then return tostring(v) end
+		local keys = {}
+		for k in pairs(v) do keys[#keys + 1] = k end
+		table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+		local out = {}
+		for i, k in ipairs(keys) do out[i] = tostring(k) .. "=" .. Sign(v[k]) end
+		return "{" .. table.concat(out, ",") .. "}"
+	end
+	local last
+	local function Follow()
+		timers[#timers + 1] = { at = clock + 4, f = Follow }
+		local source = env.LeatherGearSolidRecruiterDB or env.ForeverRecruiterDB
+		if c.byHand or type(source) ~= "table" or type(env.LeatherGearSolidImportRecruiter) ~= "function" then return end
+		local now = Sign(source)
+		if now ~= last and c.ns.G() and c.ns.IsOfficer(c.ns.Me()) then
+			last = now
+			env.LeatherGearSolidImportRecruiter()
+		end
+	end
+	timers[#timers + 1] = { at = clock + 4, f = Follow }
 	clients[#clients + 1] = c
 	return c
 end
