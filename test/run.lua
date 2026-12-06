@@ -1891,6 +1891,19 @@ do
 		if d and d.n == a then r:Click("LeftButton") end
 	end
 	Run(1)
+	do
+		local size = #SO.Team().rows
+		local n
+		for i, row in ipairs(SO.Team().rows) do if row.p and i ~= a and not n then n = i end end
+		if n then
+			local role = SO.Team().rows[n].r
+			SO.RaidClass(n, "Mage") SO.RaidSpec(n, "Frost")
+			check("clear: a place is emptied and kept, so the team keeps its size", SO.RaidClear(n) == true and #SO.Team().rows == size and SO.Team().rows[n].p == nil
+				and #SO.Team().rows[n].c == 0 and SO.RowSpec(SO.Team().rows[n]) == nil and SO.Team().rows[n].r == role)
+			check("clear: a member cannot", A.ns.Store.RaidClear(1) == false or A.ns.IsOfficer(A.ns.Me()))
+		end
+		check("clear: the panel's button clears the place, it removes none", card.clear ~= nil and card.clear.text:GetText() == "Clear place")
+	end
 	check("place panel: the player's name stands beside the place's number", card.title:GetText() == "Place " .. a and card.who:GetText() == SO.Team().rows[a].p)
 	card.pick:Click() Run(1)
 	local list, seenSelf, placedAfter = card.members.list, false, true

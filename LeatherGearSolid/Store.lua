@@ -1167,6 +1167,16 @@ function Store.RaidSwap(i, text)
 	return true
 end
 
+-- A place emptied and kept: the player, the raid lead, the classes wanted and the spec go, the role stays. The
+-- team keeps its size: a ten is ten places and a twenty is twenty.
+function Store.RaidClear(i)
+	return Edit(function(rows)
+		local row = rows[i]
+		if not row then return false end
+		row.p, row.pc, row.pl, row.ld, row.sp, row.c, row.s = nil, nil, nil, nil, nil, {}, {}
+	end)
+end
+
 function Store.RaidMove(i, delta)
 	return Edit(function(rows)
 		local j = i and i + delta

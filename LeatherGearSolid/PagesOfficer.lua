@@ -365,20 +365,23 @@ do
 		card.who:SetWordWrap(false)
 		card.tag = UI.Text(card, "small", C.accent)
 		card.tag:SetPoint("LEFT", card.who, "RIGHT", 10, -1)
-		-- The place itself goes from the team: alone at the bottom right, away from the everyday buttons
-		local delete = UI.Button(body, "Remove place", 110, 22)
-		delete:SetPoint("BOTTOMRIGHT", -2, 8)
-		delete:SetScript("OnClick", function()
+		-- The place emptied and kept, so the team keeps its size: alone at the bottom right, away from the
+		-- everyday buttons
+		local clear = UI.Button(body, "Clear place", 110, 22)
+		clear:SetPoint("BOTTOMRIGHT", -2, 8)
+		clear:SetScript("OnClick", function()
 			local row, at = Row(), picked
 			if not row then return end
-			UI.Confirm(("Remove place %d?"):format(at),
-				("The %s place%s goes from the team, and the places under it move up."):format(row.r, row.p and (" of " .. row.p) or ""),
-				"Remove place", function()
-					Store.RaidRemove(at)
+			UI.Confirm(("Clear place %d?"):format(at),
+				("%s. The classes wanted and the spec are cleared too. The place stays in the team as an open %s place."):format(
+					row.p and (row.p .. " is taken off it") or "Nobody is on it", row.r),
+				"Clear place", function()
+					Store.RaidClear(at)
 					loaded = nil
 				end)
 		end)
-		UI.Tip(delete, "Remove this place from the team", "The team gets one place smaller. To empty the place and keep it, use Remove player.")
+		UI.Tip(clear, "Clear this place", "The player, the classes wanted and the spec go. The place stays, so the team keeps its size.")
+		card.clear = clear
 		local rule = UI.Line(body)
 		rule:SetHeight(1)
 		rule:SetPoint("TOPLEFT", 0, -36)
