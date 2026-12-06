@@ -424,7 +424,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 			if not (id or spell) then return end
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			-- An enchant makes no item: its own spell is shown
-			if id then GameTooltip:SetHyperlink("item:" .. id) else pcall(GameTooltip.SetHyperlink, GameTooltip, "spell:" .. spell) end
+			if id then ns.ItemTip(GameTooltip, id) else pcall(GameTooltip.SetHyperlink, GameTooltip, "spell:" .. spell) end
 			-- Lines of the page's own under the game's tooltip
 			local more = self.data.tipLines
 			if more and #more > 0 then

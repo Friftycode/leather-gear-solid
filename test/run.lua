@@ -293,6 +293,30 @@ check("other guild sees no poll", #X.ns.Share.Polls() == 0)
 ShA.RemovePoll(poll) Run(15)
 check("a removed poll is gone", #ShB.Polls() == 0)
 
+-- tier pieces the client does not have yet: our own list gives their icon, slot and tooltip
+do
+	local _, _, quality, icon = A.ns.Item(280883)
+	check("hidden tier piece: the icon comes from our list", icon == "Interface\\Icons\\inv_chest_cloth_raidwarlockhyjalc60_d_01" and quality == 4, tostring(icon))
+	check("hidden tier piece: the slot too, and each word is taken whole", A.ns.seedInfo[280883][1] == "Chest" and A.ns.seedInfo[280910][1] == "Head" and A.ns.seedInfo[280901][1] == "Legs" and A.ns.seedInfo[280897][1] == "Shoulder")
+	check("hidden tier piece: a hunter's and a priest's shoulders have their own icons", select(4, A.ns.Item(280897)):find("shoulder_l_mail_raidhunter", 1, true) ~= nil and select(4, A.ns.Item(280923)):find("shoulder_r_cloth_raidpriest", 1, true) ~= nil)
+	local every = true
+	for _, item in ipairs(A.ns.SEED) do
+		if item[3] == "Tier 1 set" and not A.ns.seedInfo[item[1]] then every = false end
+	end
+	check("hidden tier piece: every one of the list is known", every)
+	local tip = { lines = {} }
+	function tip:SetHyperlink(link) self.link = link end
+	function tip:SetText(text) self.title = text end
+	function tip:AddLine(text) self.lines[#self.lines + 1] = text end
+	function tip:AddDoubleLine(left, right) self.lines[#self.lines + 1] = left .. " " .. right end
+	A.ns.ItemTip(tip, 280883)
+	check("hidden tier piece: the tooltip is ours while the game has none", tip.link == nil and tip.title == "Demonheart Robes" and tip.lines[1] == "Chest Cloth" and tip.lines[2] == "Classes: Warlock", tostring(tip.title) .. "/" .. tostring(tip.lines[1]))
+	tip = { lines = {} }
+	function tip:SetHyperlink(link) self.link = link end
+	A.ns.ItemTip(tip, 17068)
+	check("an item outside that list keeps the game's tooltip", tip.link == "item:17068")
+end
+
 -- guild bank: recorded by whoever opens it, read by everyone
 local bank = { [1] = { name = "Consumables", slots = { [1] = { 13444, 20 }, [2] = { 13444, 5 }, [7] = { 13446, 3 } } }, [2] = { name = "Officers", slots = {}, hidden = true }, [3] = { name = "Cloth", slots = { [4] = { 14047, 20 } } } }
 local queried = {}

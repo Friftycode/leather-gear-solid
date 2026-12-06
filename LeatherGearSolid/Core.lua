@@ -85,6 +85,28 @@ end
 local GetItemInfoFn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local GetItemInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
 ns.seedName, ns.seedSource, ns.asked = {}, {}, {}
+-- What our own list knows of an item the client does not: { slot, class, armor, icon }
+ns.seedInfo = {}
+local QUESTION_MARK = 134400
+
+-- The set and slot a tier piece's name tells
+local function TierInfo(name)
+	for _, set in ipairs(ns.TIER_SETS or {}) do
+		if name:find(set[1], 1, true) then
+			for _, slot in ipairs(ns.TIER_SLOTS) do
+				for _, word in ipairs(slot[3]) do
+					-- A whole word: a Greathelm is no Helm twice, and Legplates are not Plate
+					if (" " .. name .. " "):find(" " .. word .. " ", 1, true) then
+						local part = slot[2]
+						if part == true then part = set[4] elseif part == false then part = set[5] end
+						return { slot[1], set[2], set[3],
+							("Interface\\Icons\\inv_%s_%s_raid%shyjalc60_d_01"):format(part, set[3]:lower(), set[2]:lower()) }
+					end
+				end
+			end
+		end
+	end
+end
 
 function ns.ItemID(text)
 	if type(text) == "number" then return text end
@@ -102,7 +124,7 @@ function ns.Item(id)
 	end
 	if GetItemInstant then
 		local ok, _, _, _, slot, tex = pcall(GetItemInstant, id)
-		if ok then icon = tex end
+		if ok and tex ~= QUESTION_MARK then icon = tex end
 		if ok and slot and slot ~= "" then ns.slotOf = ns.slotOf or {} ns.slotOf[id] = _G[slot] end
 	end
 	-- Ask once: an item the client cannot load answers "failed" every time, and asking again would loop
@@ -110,7 +132,29 @@ function ns.Item(id)
 		ns.asked[id] = true
 		pcall(C_Item.RequestLoadItemDataByID, id)
 	end
-	return name or ns.seedName[id] or ("Item " .. id), link, quality or 4, icon
+	local known = ns.seedInfo[id]
+	return name or ns.seedName[id] or ("Item " .. id), link, quality or 4, icon or (known and known[4]) or nil
+end
+
+-- Whether the game can show the item's own tooltip, or only ours
+function ns.ItemLoaded(id)
+	if not GetItemInfoFn then return true end
+	local ok, name = pcall(GetItemInfoFn, id)
+	return not ok or name ~= nil
+end
+
+-- The item's tooltip: the game's own, or what our list knows where the game has nothing yet
+function ns.ItemTip(tooltip, id)
+	local known = ns.seedInfo[id]
+	if ns.ItemLoaded(id) or not known then
+		tooltip:SetHyperlink("item:" .. id)
+		return
+	end
+	local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[4]
+	tooltip:SetText(ns.seedName[id] or ("Item " .. id), color and color.r or 0.64, color and color.g or 0.21, color and color.b or 0.93)
+	tooltip:AddDoubleLine(known[1], known[3], 1, 1, 1, 1, 1, 1)
+	tooltip:AddLine("Classes: " .. known[2], 1, 1, 1)
+	tooltip:AddLine(ns.seedSource[id] or "", 0.58, 0.54, 0.47)
 end
 
 function ns.ItemText(id)
@@ -120,7 +164,7 @@ function ns.ItemText(id)
 end
 
 function ns.Slot(id)
-	return ns.slotOf and ns.slotOf[id] or ""
+	return ns.slotOf and ns.slotOf[id] or (ns.seedInfo[id] and ns.seedInfo[id][1]) or ""
 end
 
 -- Guild roster, by short name
@@ -396,6 +440,7 @@ ns.On("ADDON_LOADED", function(name)
 	if ns.db.ui.alert == nil then ns.db.ui.alert = true end
 	for _, item in ipairs(ns.SEED) do
 		ns.seedName[item[1]], ns.seedSource[item[1]] = item[2], item[3]
+		ns.seedInfo[item[1]] = item[3] == "Tier 1 set" and TierInfo(item[2]) or nil
 	end
 	ns.Fire("READY")
 end)

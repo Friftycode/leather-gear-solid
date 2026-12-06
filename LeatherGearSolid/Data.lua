@@ -111,3 +111,27 @@ ns.SEED = {
 	{ 280962, "Spiritcaller Mantle", "Tier 1 set" },
 	{ 280963, "Spiritcaller Headdress", "Tier 1 set" },
 }
+
+-- The tier pieces from the first raids are not in the client until one has dropped: the game then knows
+-- neither their icon nor their slot, and its tooltip only says it is fetching the item. What is known of
+-- them is kept here: the class and armor of each set, the slot each name is for, and the icon, which is in
+-- the client because the crafted pieces of the same sets use it.
+ns.TIER_SETS = {
+	-- part of the name, class, armor, the icon's word for the chest and for the shoulders
+	{ "Grimstitch", "Rogue", "Leather", "robe", "shoulder" },
+	{ "Demonheart", "Warlock", "Cloth", "chest", "shoulder" },
+	{ "Wildstalker", "Hunter", "Mail", "chest", "shoulder_l" },
+	{ "of Glory", "Warrior", "Plate", "chest", "shoulder" },
+	{ "of Conviction", "Priest", "Cloth", "robe", "shoulder_r" },
+	{ "Justice", "Paladin", "Plate", "chest", "shoulder" },
+	{ "Spiritcaller", "Shaman", "Mail", "chest", "shoulder" },
+}
+ns.TIER_SLOTS = {
+	-- the slot, the icon's word for it, and the names the pieces of that slot go by
+	{ "Head", "helm", { "Mask", "Skullcap", "Helm", "Greathelm", "Halo", "Crown", "Headpiece", "Helmet", "Headdress" } },
+	{ "Shoulder", false, { "Spaulders", "Shoulders", "Pauldrons", "Mantle", "Epaulets" } },
+	{ "Chest", true, { "Chestpiece", "Robes", "Breastplate", "Chestguard", "Garb", "Tunic", "Armor", "Embrace" } },
+	{ "Hands", "glove", { "Gloves", "Gauntlets", "Handguards", "Grips" } },
+	{ "Legs", "pant", { "Pants", "Leggings", "Legguards", "Legplates", "Kilt" } },
+	{ "Feet", "boot", { "Boots", "Greaves", "Sabatons", "Treads" } },
+}
