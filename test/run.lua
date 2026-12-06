@@ -1894,6 +1894,17 @@ do
 		check("raid nights: without sign-ups nobody's answer shows and the Answer heading is gone", O.ns.Share.Events()[1].id == id and answered == 0 and not people.heads.answer:IsShown(), answered)
 		O.ns.Share.RemoveEvent(id) Run(120)
 	end
+	do
+		-- a fourth role: a place can be an off-tank's, and the guild sees it
+		O.ns.Store.View(nil)
+		local team = O.ns.Store.Team()
+		local was = team.rows[3].r
+		check("off-tank: an officer makes a place an off-tank's", O.ns.Store.RaidRole(3, "Off-tank") ~= false and O.ns.Store.Team().rows[3].r == "Off-tank" and O.ns.Store.RaidRole(3, "Jester") == false)
+		Run(30)
+		check("off-tank: and the guild has it", M.ns.Store.Team(team.id).rows[3].r == "Off-tank")
+		O.ns.UI.Open("roster") Run(1)
+		O.ns.Store.RaidRole(3, was) Run(120)
+	end
 	O.ns.UI.Open("members") Run(1)
 	local card = O.ns.memberCard
 	card:Fill(O.ns.Me())
@@ -1929,6 +1940,7 @@ do
 		end
 	end
 	card:Fill("Pia Holt")
+	local others = card.invite:IsShown() and card.whisper:IsShown()
 	do
 		-- a guildmate three days ahead: this addon says it is behind, once
 		local ns, kept = O.ns, O.ns.VERSION
@@ -1947,7 +1959,7 @@ do
 		check("version: OK closes it, and it is said once", not box:IsShown())
 		ns.VERSION, ns.toldBehind = kept, nil
 	end
-	check("member card: no Whisper or Invite on your own card, both on another member's", own and card.invite:IsShown() and card.whisper:IsShown())
+	check("member card: no Whisper or Invite on your own card, both on another member's", own and others)
 	do
 		local who
 		for name in pairs(O.ns.roster) do

@@ -5,7 +5,7 @@ local C = UI.C
 local W, H = UI.CONTENT_W - 1, UI.CONTENT_H - 1
 local PAD = 12
 
-local ROLE_COLOR = { Tank = { 0.62, 0.83, 1 }, Healer = { 0.44, 0.86, 0.55 }, DPS = { 0.95, 0.70, 0.37 } }
+local ROLE_COLOR = { Tank = { 0.62, 0.83, 1 }, ["Off-tank"] = { 0.74, 0.66, 1 }, Healer = { 0.44, 0.86, 0.55 }, DPS = { 0.95, 0.70, 0.37 } }
 ns.ROLE_COLOR = ROLE_COLOR
 
 function ns.WantedText(row)
@@ -66,7 +66,7 @@ do
 				UI.Lit(chip, (Store.part or false) == chip.key)
 			end
 		end
-		local count = { Tank = { 0, 0 }, Healer = { 0, 0 }, DPS = { 0, 0 } }
+		local count = { Tank = { 0, 0 }, ["Off-tank"] = { 0, 0 }, Healer = { 0, 0 }, DPS = { 0, 0 } }
 		local signed, on = 0, 0
 		-- Looked at whole, a team of more than ten shows each group of ten under its own heading
 		local whole = raid and not Store.part and #places > 10
@@ -98,8 +98,11 @@ do
 			if d.heading then d.headingNote = ("%d / %d"):format(d.filled, d.size) end
 		end
 		list:SetData(rows)
-		summary:SetText(raid and ("%s:  |cff9ed4ffTanks %d/%d|r   |cff70db8cHealers %d/%d|r   |cfff2b35eDPS %d/%d|r   |cffccc3b0%d of %d places filled, %d online|r"):format(
-			raid.name, count.Tank[1], count.Tank[2], count.Healer[1], count.Healer[2], count.DPS[1], count.DPS[2], signed, #places, on) or "")
+		-- Off-tanks are counted on their own only where the team has such places
+		local off = count["Off-tank"]
+		summary:SetText(raid and ("%s:  |cff9ed4ffTanks %d/%d|r   %s|cff70db8cHealers %d/%d|r   |cfff2b35eDPS %d/%d|r   |cffccc3b0%d of %d places filled, %d online|r"):format(
+			raid.name, count.Tank[1], count.Tank[2], off[2] > 0 and ("|cffbda8ffOff-tanks %d/%d|r   "):format(off[1], off[2]) or "",
+			count.Healer[1], count.Healer[2], count.DPS[1], count.DPS[2], signed, #places, on) or "")
 		local by = stamp and ((g.raid and g.raid.t > stamp.t) and g.raid or stamp)
 		foot:SetText(raid and by and by.t > 0 and ("Changed %s by %s."):format(UI.Ago(by.t), by.by) or "")
 		edit:SetShown(ns.IsOfficer(me))

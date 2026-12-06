@@ -614,7 +614,7 @@ end
 -- Raid roster --------------------------------------------------------------
 -- Officers set the raid team here; everyone in the guild sees it. The newest change wins.
 
-local ROLES = { Tank = true, Healer = true, DPS = true }
+local ROLES = { Tank = true, ["Off-tank"] = true, Healer = true, DPS = true }
 
 -- The first bytes of a text, never ending in half a letter: a letter outside the plain ones (an "å", an "é")
 -- is two to four bytes, and one cut through shows as a broken sign on every addon it is sent to

@@ -5,7 +5,7 @@ local C = UI.C
 local W, H = UI.CONTENT_W - 1, UI.CONTENT_H - 1
 local PAD = 12
 
-local ROLES = { "Tank", "Healer", "DPS" }
+local ROLES = { "Tank", "Off-tank", "Healer", "DPS" }
 local CLASSES = { "Warrior", "Paladin", "Hunter", "Rogue", "Priest", "Shaman", "Mage", "Warlock", "Druid" }
 local SPECS = {
 	Warrior = { "Arms", "Fury", "Protection", "Offspec Tank" },
@@ -426,8 +426,8 @@ do
 			card.role:SetPoint("TOPLEFT", ColX(1), WANTS_Y - 36)
 		else
 			for i, role in ipairs(ROLES) do
-				local b = UI.Button(body, role, 40, 22, "chip")
-				b:SetPoint("TOPLEFT", ColX(1) + (i - 1) * 42, WANTS_Y - 38)
+				local b = UI.Button(body, role, role == "Off-tank" and 56 or 40, 22, "chip")
+				b:SetPoint("TOPLEFT", ColX(1) + (i - 1) * 42 + (i > 2 and 16 or 0), WANTS_Y - 38)
 				b.role = role
 				b:SetScript("OnClick", function() Store.RaidRole(picked, role) end)
 				roleButtons[i] = b
