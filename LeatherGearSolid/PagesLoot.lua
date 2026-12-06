@@ -82,7 +82,7 @@ local function WishPage(officers)
 			if not got then place = place + 1 end
 			rows[#rows + 1] = {
 				id = id, tip = id, prio = got and "" or place, icon = Icon(id), item = ns.ItemText(id),
-				itemSub = got and "Received" or (ns.Slot(id) ~= "" and ns.Slot(id) or (ns.seedSource[id] or "")),
+				itemSub = got and "Received" or ns.ItemSub(id),
 				comp = got and "" or Competition(id, who), got = got,
 			}
 		end
@@ -101,7 +101,7 @@ local function WishPage(officers)
 			for id, entry in pairs(g.catalog) do
 				local name = ns.Item(id)
 				if not onList[id] and (find == "" or name:lower():find(find, 1, true)) and (not raid or ns.RaidOf(entry.s) == raid) then
-					items[#items + 1] = { id = id, tip = id, icon = Icon(id), item = ns.ItemText(id), itemSub = entry.s, name = name }
+					items[#items + 1] = { id = id, tip = id, icon = Icon(id), item = ns.ItemText(id), itemSub = ns.SourceText(id, entry.s), name = name }
 				end
 			end
 		end
@@ -306,7 +306,7 @@ local function Board(mode)
 				end
 			end
 			for id, n in pairs(count) do
-				rows[#rows + 1] = { id = id, tip = id, icon = Icon(id), item = ns.ItemText(id), itemSub = ns.Slot(id), state = n, name = ns.Item(id) }
+				rows[#rows + 1] = { id = id, tip = id, icon = Icon(id), item = ns.ItemText(id), itemSub = ns.ItemSub(id), state = n, name = ns.Item(id) }
 			end
 			table.sort(rows, function(a, b)
 				if a.state ~= b.state then return a.state > b.state end

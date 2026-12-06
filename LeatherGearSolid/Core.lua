@@ -87,6 +87,15 @@ local GetItemInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInst
 ns.seedName, ns.seedSource, ns.asked = {}, {}, {}
 -- What our own list knows of an item the client does not: { slot, class, armor, icon }
 ns.seedInfo = {}
+-- Loot of our list that nobody has confirmed for Forever yet
+ns.seedUnsure = {}
+
+-- Where an item is from, as a line under its name says it
+function ns.SourceText(id, source)
+	source = source or ns.seedSource[id] or ""
+	if ns.seedUnsure[id] and source == ns.seedSource[id] then return source .. ", unconfirmed" end
+	return source
+end
 local QUESTION_MARK = 134400
 
 -- The set and slot a tier piece's name tells
@@ -161,6 +170,13 @@ function ns.ItemText(id)
 	local name, _, quality = ns.Item(id)
 	local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
 	return (color and color.hex or "|cffb990f5") .. name .. "|r"
+end
+
+-- The line under an item's name where its slot is wanted: the slot, else where it is from
+function ns.ItemSub(id)
+	local slot = ns.Slot(id)
+	if slot == "" then return ns.SourceText(id) end
+	return ns.seedUnsure[id] and (slot .. ", unconfirmed") or slot
 end
 
 function ns.Slot(id)
@@ -441,6 +457,7 @@ ns.On("ADDON_LOADED", function(name)
 	for _, item in ipairs(ns.SEED) do
 		ns.seedName[item[1]], ns.seedSource[item[1]] = item[2], item[3]
 		ns.seedInfo[item[1]] = item[3] == "Tier 1 set" and TierInfo(item[2]) or nil
+		ns.seedUnsure[item[1]] = item[4] == true or nil
 	end
 	ns.Fire("READY")
 end)

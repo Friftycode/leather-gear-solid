@@ -110,7 +110,10 @@ for name, g in pairs(GEAR) do
 	c.env.GetDodgeChance = function() return caster and 3.4 or 11.2 + seed % 6 end
 	c.env.UnitResistance = function(_, school) return 0, school == 2 and 60 + seed * 3 or 10 end
 	local chain, done = c.ns.Share.ONYXIA_CHAIN.Alliance, {}
-	for i = 1, g[4] or 0 do done[chain[i]] = true end
+	for i = 1, g[4] or 0 do
+		local quest = chain[i]
+		done[type(quest) == "table" and quest[1] or quest] = true
+	end
 	c.env.C_QuestLog = { IsQuestFlaggedCompleted = function(q) return done[q] == true end }
 	c.ns.Gear.UpdateMe()
 	c.ns.Share.UpdateMe()

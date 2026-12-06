@@ -304,6 +304,8 @@ do
 		if item[3] == "Tier 1 set" and not A.ns.seedInfo[item[1]] then every = false end
 	end
 	check("hidden tier piece: every one of the list is known", every)
+	check("unconfirmed loot: Deathbringer is marked, the backpack and a tier piece are not", A.ns.SourceText(17068) == "Onyxia's Lair, unconfirmed" and A.ns.SourceText(17966) == "Onyxia's Lair" and A.ns.SourceText(280883) == "Tier 1 set")
+	check("unconfirmed loot: it still counts as Onyxia's, and a source the guild learned stands as it is", A.ns.RaidOf(A.ns.SourceText(17068)) == "Onyxia's Lair" and A.ns.SourceText(17068, "Hyjal Summit") == "Hyjal Summit")
 	local tip = { lines = {} }
 	function tip:SetHyperlink(link) self.link = link end
 	function tip:SetText(text) self.title = text end

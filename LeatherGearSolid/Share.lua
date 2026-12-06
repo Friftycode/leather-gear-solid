@@ -514,9 +514,10 @@ local isProfession = {}
 for _, name in ipairs(PROFESSIONS) do isProfession[name] = true end
 local DRAKEFIRE_AMULET = 16309
 -- The quests that end in the amulet, for each side. The four Tests of Skulls can be done in any order, so
--- how far a member has come is how many of the chain are done, not which one is next.
+-- how far a member has come is how many of the chain are done, not which one is next. A place with two
+-- numbers counts as done when either is: Forever gave The Great Masquerade a number of its own (99435).
 local ONYXIA_CHAIN = {
-	Alliance = { 4182, 4183, 4184, 4185, 4186, 4223, 4224, 4241, 4242, 4264, 4282, 4322, 6402, 6403, 6501, 6502 },
+	Alliance = { 4182, 4183, 4184, 4185, 4186, 4223, 4224, 4241, 4242, 4264, 4282, 4322, 6402, { 99435, 6403 }, 6501, 6502 },
 	Horde = { 4903, 4941, 4974, 6566, 6567, 6568, 6569, 6570, 6582, 6583, 6584, 6585, 6601, 6602 },
 }
 Share.ONYXIA_CHAIN = ONYXIA_CHAIN
@@ -618,8 +619,12 @@ local function OnyxiaQuests()
 	if not chain or type(flagged) ~= "function" then return nil end
 	local done, mask = 0, {}
 	for i, quest in ipairs(chain) do
-		local ok, is = pcall(flagged, quest)
-		if not ok then return nil end
+		local is = false
+		for _, id in ipairs(type(quest) == "table" and quest or { quest }) do
+			local ok, yes = pcall(flagged, id)
+			if not ok then return nil end
+			is = is or yes == true
+		end
 		if is then done = done + 1 end
 		mask[i] = is and "1" or "0"
 	end
