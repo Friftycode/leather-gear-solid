@@ -1787,7 +1787,7 @@ do
 	local card = O.ns.memberCard
 	card:Fill(O.ns.Me())
 	local own = not card.invite:IsShown() and not card.whisper:IsShown()
-	check("member card: your own card names the addon version you run", card.addon:GetText() == "Addon " .. O.ns.VERSION, card.addon:GetText())
+	check("member card: your own card names the addon version you run", card.addon.text:GetText() == "Addon " .. O.ns.VERSION, card.addon.text:GetText())
 	do
 		local g, seen = O.ns.G(), nil
 		for name in pairs(O.ns.roster) do
@@ -1795,16 +1795,47 @@ do
 		end
 		if seen then
 			card:Fill(seen)
-			check("member card: a member's version is the one their addon said", card.addon:GetText() == "Addon " .. g.peers[seen].v, card.addon:GetText())
+			check("member card: a member's version is the one their addon said", card.addon.text:GetText() == "Addon " .. g.peers[seen].v, card.addon.text:GetText())
 			local peer, profile = g.peers[seen], g.profiles[seen]
 			g.peers[seen], g.profiles[seen] = nil, nil
 			card:Fill(seen)
-			check("member card: a member the addon never heard from has none", card.addon:GetText() == "No addon", card.addon:GetText())
+			check("member card: a member the addon never heard from has none", card.addon.text:GetText() == "No addon", card.addon.text:GetText())
 			g.peers[seen], g.profiles[seen] = peer, profile
 		end
 		check("member card: the addon line was tried", seen ~= nil)
+		if seen then
+			local today, was = O.env.GetServerTime(), g.peers[seen].v
+			local function V(daysAgo, n) local d = os.date("*t", today - daysAgo * 86400) return ("%d.%d.%d.%d"):format(d.year, d.month, d.day, n) end
+			local mine = O.ns.VERSION
+			O.ns.VERSION, g.peers[seen].v = V(0, 5), V(4, 2)
+			card:Fill(seen)
+			check("member card: an addon four days behind is old, and the card says so", card.addon.text:GetText() == "Addon " .. V(4, 2) .. "  (old)" and card.addon.tip.old == true and card.addon.tip.behind == 4 and card.addon.tip.newest == V(0, 5), card.addon.text:GetText())
+			card.addon.handlers.OnEnter(card.addon)
+			g.peers[seen].v = V(1, 2)
+			card:Fill(seen)
+			check("member card: one day behind is not old", card.addon.text:GetText() == "Addon " .. V(1, 2) and card.addon.tip.behind == 1 and not card.addon.tip.old)
+			O.ns.VERSION, g.peers[seen].v = mine, was
+		end
 	end
 	card:Fill("Pia Holt")
+	do
+		-- a guildmate three days ahead: this addon says it is behind, once
+		local ns, kept = O.ns, O.ns.VERSION
+		local today = O.env.GetServerTime()
+		local function V(daysAgo, n) local d = os.date("*t", today - daysAgo * 86400) return ("%d.%d.%d.%d"):format(d.year, d.month, d.day, n) end
+		if ns.UI.confirmBox then ns.UI.confirmBox:Hide() end
+		ns.VERSION = V(5, 3)
+		ns.HeardVersion(V(3, 9)) ns.HeardVersion("test") ns.HeardVersion(V(-30, 1)) Run(10)
+		check("version: two days ahead, no version, or one from the future says nothing", ns.toldBehind == nil and not (ns.UI.confirmBox and ns.UI.confirmBox:IsShown()))
+		ns.HeardVersion(V(2, 1)) Run(10)
+		local box = ns.UI.confirmBox
+		check("version: three days ahead and a box says to update, with one button", box ~= nil and box:IsShown() and rawget(box.title, "text") == "Update Leather Gear Solid"
+			and rawget(box.detail, "text"):find(V(2, 1), 1, true) ~= nil and not box.no:IsShown())
+		box.yes.handlers.OnClick(box.yes) Run(1)
+		ns.HeardVersion(V(0, 1)) Run(10)
+		check("version: OK closes it, and it is said once", not box:IsShown())
+		ns.VERSION, ns.toldBehind = kept, nil
+	end
 	check("member card: no Whisper or Invite on your own card, both on another member's", own and card.invite:IsShown() and card.whisper:IsShown())
 	do
 		local who

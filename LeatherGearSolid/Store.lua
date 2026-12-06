@@ -1520,7 +1520,8 @@ local function Compare(theirN, theirT, records)
 end
 
 local function OnHello(g, m, sender)
-	g.peers[sender] = { v = tostring(m.v or "?"):sub(1, 12), t = ns.Now() }
+	g.peers[sender] = { v = tostring(m.v or "?"):sub(1, 16), t = ns.Now() }
+	ns.HeardVersion(g.peers[sender].v)
 	local theirs = type(m.w) == "table" and m.w or {}
 	local want = {}
 	for name, t in pairs(theirs) do

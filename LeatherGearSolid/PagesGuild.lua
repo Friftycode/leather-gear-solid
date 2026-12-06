@@ -142,6 +142,7 @@ do
 		motd:SetWidth(W - PAD * 2 - 8)
 		motd:SetHeight(26)
 		motd:SetJustifyV("TOP")
+		if motd.SetNonSpaceWrap then motd:SetNonSpaceWrap(true) end
 
 		local top = -58
 		local gap = 28
@@ -262,6 +263,8 @@ do
 		text:SetWidth(width)
 		text:SetHeight(height - 26)
 		text:SetJustifyV("TOP")
+		-- A word wider than the text, a link or a long shout, breaks instead of ending the text there
+		if text.SetNonSpaceWrap then text:SetNonSpaceWrap(true) end
 		local edit = UI.Button(section, "Edit", 56, 18)
 		edit:SetPoint("TOPRIGHT", 0, 3)
 		edit:SetScript("OnClick", function()
@@ -372,7 +375,8 @@ local function FillCard(card, name)
 		card.what:SetText("Not in the guild list")
 		card.icon:Hide()
 		for _, line in ipairs(card.lines) do line:Hide() end
-		card.addon:SetText("")
+		card.addon.text:SetText("")
+		card.addon.tip = nil
 		return
 	end
 	card.what:SetText(("Level %d %s"):format(m.level, m.class or ""))
@@ -419,7 +423,14 @@ local function FillCard(card, name)
 	-- Whether the member has the addon, and which version it last said it runs
 	local peer = g and g.peers[name]
 	local version = name == ns.Me() and ns.VERSION or peer and peer.v
-	card.addon:SetText(version and ("Addon " .. version) or profile and "Addon" or "No addon")
+	-- One three days or more behind the newest heard of is old, and stands in red
+	local newest = ns.NewestVersion()
+	local behind = version and ns.VersionDay(version) and ns.VersionDay(newest) and ns.VersionDay(newest) - ns.VersionDay(version) or 0
+	local old = behind >= 3
+	card.addon.text:SetText(version and ("Addon " .. version .. (old and "  (old)" or "")) or profile and "Addon" or "No addon")
+	local color = old and C.bad or C.muted
+	card.addon.text:SetTextColor(color[1], color[2], color[3])
+	card.addon.tip = { version = version, newest = newest, behind = behind, old = old, heard = peer and peer.t, known = version ~= nil or profile ~= nil }
 	-- Officers write a note only they see, above the buttons
 	local officer = ns.IsOfficer(ns.Me())
 	card.note:SetShown(officer)
@@ -501,7 +512,33 @@ local function MemberCard(parent, width, height)
 	card.invite:SetPoint("BOTTOMLEFT", 14 + half + 6, 10)
 	card.invite:SetScript("OnClick", function() UI.Invite(card.member or ns.Me()) end)
 	UI.Tip(card.invite, "Invite to your group")
-	card.addon = UI.Text(card, "small", C.muted)
+	card.addon = CreateFrame("Frame", nil, card)
+	card.addon:SetSize(width - 28, 14)
+	card.addon:EnableMouse(true)
+	card.addon.text = UI.Text(card.addon, "small", C.muted)
+	card.addon.text:SetPoint("LEFT")
+	card.addon:SetScript("OnEnter", function(self)
+		local tip = self.tip
+		if not tip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Addon", 1, 1, 1)
+		if tip.version then
+			GameTooltip:AddDoubleLine("Version", tip.version, 0.8, 0.76, 0.69, 1, 1, 1)
+			GameTooltip:AddDoubleLine("Newest in the guild", tip.newest, 0.8, 0.76, 0.69, 1, 1, 1)
+			if tip.behind > 0 then
+				local r, g, b = 0.8, 0.76, 0.69
+				if tip.old then r, g, b = C.bad[1], C.bad[2], C.bad[3] end
+				GameTooltip:AddDoubleLine("Behind", tip.behind == 1 and "1 day" or tip.behind .. " days", 0.8, 0.76, 0.69, r, g, b)
+			end
+			if tip.heard then GameTooltip:AddDoubleLine("Last heard", UI.Ago(tip.heard), 0.8, 0.76, 0.69, 1, 1, 1) end
+		elseif tip.known then
+			GameTooltip:AddLine("Has the addon. Its version shows once it is online with you.", 0.8, 0.76, 0.69, true)
+		else
+			GameTooltip:AddLine("The addon has never been heard from this member.", 0.8, 0.76, 0.69, true)
+		end
+		GameTooltip:Show()
+	end)
+	card.addon:SetScript("OnLeave", GameTooltip_Hide)
 	card.manage = UI.Button(card, "Manage", math.floor((width - 40) / 3), 22)
 	card.manage:SetPoint("BOTTOMRIGHT", -14, 10)
 	card.manage:SetScript("OnClick", function()

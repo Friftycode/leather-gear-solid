@@ -72,6 +72,39 @@ function ns.After(delay, fn)
 	C_Timer.After(delay, fn)
 end
 
+-- A version is the day it was made and a number: 2026.12.6.75. The day, counted in days, or nil
+local function VersionDay(version)
+	local y, m, d = tostring(version or ""):match("^(%d%d%d%d)%.(%d%d?)%.(%d%d?)%.%d+$")
+	if not y then return nil end
+	return math.floor(time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 }) / 86400)
+end
+
+ns.VersionDay = VersionDay
+
+-- The newest version heard of: this one, or a guildmate's that is ahead of it
+function ns.NewestVersion()
+	local best, day, build = ns.VERSION, VersionDay(ns.VERSION) or 0, tonumber(ns.VERSION:match("%.(%d+)$")) or 0
+	local g, today = ns.G and ns.G(), math.floor(time() / 86400)
+	for _, peer in pairs(g and g.peers or {}) do
+		local d, n = VersionDay(peer.v), tonumber(tostring(peer.v):match("%.(%d+)$")) or 0
+		if d and d <= today + 1 and (d > day or (d == day and n > build)) then best, day, build = peer.v, d, n end
+	end
+	return best
+end
+
+-- A guildmate's addon says its version in every hello. One three days or more ahead of this one means
+-- this one is behind: say so once, in a box, when the player is out of combat.
+function ns.HeardVersion(theirs)
+	local mine, other = VersionDay(ns.VERSION), VersionDay(theirs)
+	if ns.toldBehind or not mine or not other or other - mine < 3 or other > math.floor(time() / 86400) + 1 then return end
+	ns.toldBehind = theirs
+	local function Tell()
+		if InCombatLockdown and InCombatLockdown() then return ns.After(5, Tell) end
+		ns.UI.Alert("Update Leather Gear Solid", ("Guildmates run version %s. You run %s.\nGet the new version on CurseForge."):format(theirs, ns.VERSION))
+	end
+	ns.After(3, Tell)
+end
+
 -- One call per burst of changes: the last request inside the window wins
 local debounced = {}
 function ns.Debounce(key, delay, fn)
@@ -472,7 +505,11 @@ ns.On("GUILD_RANKS_UPDATE", function()
 	ns.autoRank = nil
 	ns.Fire("SETTINGS")
 end)
-ns.On("GUILD_MOTD", function() ns.Fire("ROSTER") end)
+-- The guild information comes with the roster, so a change in the game's guild window asks for it again
+ns.On("GUILD_MOTD", function()
+	ns.RequestRoster()
+	ns.Fire("ROSTER")
+end)
 ns.On("GROUP_ROSTER_UPDATE", function()
 	ns.groupDirty = true
 	ns.Fire("GROUP")

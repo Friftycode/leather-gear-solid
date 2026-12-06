@@ -782,11 +782,20 @@ function UI.Confirm(question, detail, yes, onYes)
 	confirm.detail:SetText(detail or "")
 	confirm.yes.text:SetText(yes)
 	confirm.onYes = onYes
+	-- Something only to be told has one button
+	confirm.no:SetShown(onYes ~= false)
+	confirm.yes:ClearAllPoints()
+	if onYes == false then confirm.yes:SetPoint("BOTTOMRIGHT", -14, 12) else confirm.yes:SetPoint("RIGHT", confirm.no, "LEFT", -8, 0) end
 	confirm:ClearAllPoints()
 	local main = _G.LeatherGearSolidFrame
-	if main then confirm:SetPoint("CENTER", main, "CENTER", 0, 40) else confirm:SetPoint("CENTER") end
+	if main and main:IsShown() then confirm:SetPoint("CENTER", main, "CENTER", 0, 40) else confirm:SetPoint("CENTER", UIParent, "CENTER", 0, 120) end
 	confirm:Show()
 	confirm:Raise()
+end
+
+-- A box that tells something, with OK to close it. It shows with the window open or closed.
+function UI.Alert(title, detail)
+	UI.Confirm(title, detail, "OK", false)
 end
 
 -- A panel of any size set into the page: the game's own inset edge, drawn from its corner and edge pieces so
