@@ -10,7 +10,7 @@ Run(5)
 S("Odric Fallowmere").Share.PostNotice("Guild bank", "Flask reagents go in the Consumables tab. Ask an officer for raid flasks.")
 local t = os.date("*t", now + 2 * DAY)
 t.hour, t.min, t.sec = 20, 0, 0
-local night = V.ns.Share.SaveEvent(nil, os.time(t), "Onyxia's Lair", "Invites 19:45. Fire resistance helps.")
+local night = V.ns.Share.SaveEvent(nil, os.time(t), "Onyxia's Lair", "Invites 19:45. Fire resistance helps.", os.time(t) + 3 * 3600)
 t = os.date("*t", now + 6 * DAY)
 t.hour, t.min, t.sec = 20, 0, 0
 V.ns.Share.SaveEvent(nil, os.time(t), "Barrow Deeps", "First look. Read the notice first.")
@@ -29,7 +29,7 @@ Run(30)
 
 -- The raid team: ten places for Onyxia, one still open
 local TEAM = {
-	{ "Tank", "Warrior", "Protection", "Brakka Stonehand" }, { "Tank", "Paladin", "Protection", "Odric Fallowmere" },
+	{ "Tank", "Warrior", "Protection", "Brakka Stonehand" }, { "Off-tank", "Paladin", "Protection", "Odric Fallowmere" },
 	{ "Healer", "Priest", "Holy", "Sella Brightmoor" }, { "Healer", "Druid", "Restoration", "Ilsa Thornwood" }, { "Healer", "Priest", "Holy", nil },
 	{ "DPS", "Warlock", "Destruction", "Tobin Ashgrove" }, { "DPS", "Mage", "Frost", "Maren Coldwater" }, { "DPS", "Rogue", "Combat", "Wynn Harrowgate" },
 	{ "DPS", "Hunter", "Marksmanship", "Keth Varrow" }, { "DPS", "Paladin", "Retribution", "Corin Vale" },
@@ -75,10 +75,10 @@ local SETS = {
 local ARMOR = { 1, 3, 5, 6, 7, 8, 9, 10 }
 local EXTRA = { [2] = 18205, [11] = 18813, [12] = 13098, [13] = 13965, [14] = 11815, [15] = 17078, [16] = 17068, [17] = 12602, [18] = 12651 }
 local GEAR = {
-	-- item level, slots without an enchant, has the key, quests done
-	["Brakka Stonehand"] = { 63.4, {}, true }, ["Odric Fallowmere"] = { 62.9, { 15 }, true }, ["Maren Coldwater"] = { 62.6, {}, true },
-	["Tobin Ashgrove"] = { 62.1, {}, false, 14 }, ["Sella Brightmoor"] = { 61.8, { 9, 10 }, true }, ["Ilsa Thornwood"] = { 61.5, {}, false, 12 },
-	["Keth Varrow"] = { 61.1, { 8 }, false, 9 }, ["Wynn Harrowgate"] = { 60.7, {}, true }, ["Corin Vale"] = { 59.8, { 5, 15, 16 }, false, 5 },
+	-- item level, slots without an enchant, has the key, quests done, where the key is
+	["Brakka Stonehand"] = { 63.4, {}, true, nil, "worn" }, ["Odric Fallowmere"] = { 62.9, { 15 }, true, nil, "bag" }, ["Maren Coldwater"] = { 62.6, {}, true, nil, "worn" },
+	["Tobin Ashgrove"] = { 62.1, {}, false, 14 }, ["Sella Brightmoor"] = { 61.8, { 9, 10 }, true, nil, "bank" }, ["Ilsa Thornwood"] = { 61.5, {}, false, 12 },
+	["Keth Varrow"] = { 61.1, { 8 }, false, 9 }, ["Wynn Harrowgate"] = { 60.7, {}, true, nil, "worn" }, ["Corin Vale"] = { 59.8, { 5, 15, 16 }, false, 5 },
 	["Lysa Windmere"] = { 59.2, { 9 }, false, 2 },
 }
 for name, g in pairs(GEAR) do
@@ -88,12 +88,13 @@ for name, g in pairs(GEAR) do
 	for _, slot in ipairs(g[2]) do bare[slot] = true end
 	for i, slot in ipairs(ARMOR) do worn[slot] = SETS[class][i] end
 	for slot, id in pairs(EXTRA) do worn[slot] = id end
-	if g[3] then worn[2] = 16309 end
+	if g[5] == "worn" then worn[2] = 16309 end
+	c.env.GetInventoryItemID = function(_, slot) return worn[slot] end
 	c.env.GetInventoryItemLink = function(_, slot)
 		return worn[slot] and ("|cff0070dd|Hitem:" .. worn[slot] .. ":" .. (bare[slot] and "0" or "1900") .. ":::|h[x]|h|r")
 	end
 	c.env.GetDetailedItemLevelInfo = function() return g[1] end
-	c.env.GetItemCount = function(item) return item == 16309 and g[3] and 1 or 0 end
+	c.env.GetItemCount = function(item, bank) return item == 16309 and g[3] and (g[5] ~= "bank" or bank) and 1 or 0 end
 	-- The numbers of the character window, by class
 	local caster = class == "Mage" or class == "Warlock" or class == "Priest" or class == "Druid" or class == "Paladin"
 	local seed = #name
@@ -200,6 +201,7 @@ local function Shot(key, name, before)
 	print(name, Dump(V, OUT .. "/" .. name .. ".json", 960, 594))
 end
 
+V.env.GetGuildRosterMOTD = function() return "Onyxia on Wednesday. Fill in your wishlist before the lists lock, and bring the Drakefire Amulet." end
 Shot("home", "01-home")
 print("note", V.ns.Store.Note("Sella Brightmoor"))
 Shot("members", "02-members", function() print("  pick", Click(Row("name", "Sella Brightmoor"))) end)
