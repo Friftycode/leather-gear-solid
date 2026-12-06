@@ -398,11 +398,26 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 			-- A player's line shows the officers' note to officers; Store.Note gives nothing to anyone else
 			local who = self.data and not self.data.heading and type(self.data.name) == "string" and self.data.name
 			local note = not (id or spell) and who and ns.Store.Note(who)
-			if note then
+			-- A raider's line on the gear check lists the quests of the Onyxia chain, the done ones ticked
+			local steps = not (id or spell) and who and self.data.steps
+			if note or steps then
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				GameTooltip:SetText(who, ns.ClassColor(who))
-				GameTooltip:AddLine("Officers' note", C.muted[1], C.muted[2], C.muted[3])
-				GameTooltip:AddLine(note, 1, 1, 1, true)
+				if steps then
+					local done = 0
+					for _, step in ipairs(steps) do if step.done then done = done + 1 end end
+					GameTooltip:AddDoubleLine("Onyxia key", done .. "/" .. #steps, C.muted[1], C.muted[2], C.muted[3], C.muted[1], C.muted[2], C.muted[3])
+					for _, step in ipairs(steps) do
+						local icon = step.done and "|TInterface\\RaidFrame\\ReadyCheck-Ready:14|t " or "|TInterface\\RaidFrame\\ReadyCheck-NotReady:14|t "
+						local c = step.done and C.good or C.sec
+						GameTooltip:AddLine(icon .. step.name, c[1], c[2], c[3])
+					end
+				end
+				if note then
+					if steps then GameTooltip:AddLine(" ") end
+					GameTooltip:AddLine("Officers' note", C.muted[1], C.muted[2], C.muted[3])
+					GameTooltip:AddLine(note, 1, 1, 1, true)
+				end
 				GameTooltip:Show()
 				return
 			end

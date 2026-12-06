@@ -1865,6 +1865,12 @@ do
 		O.ns.UI.Open("gear") Run(1)
 		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
 		check("gear check: without the key the column shows the quests done", row ~= nil and row.ony == "5/14", row and row.ony)
+		check("gear check: hovering lists every quest of the chain, the done ones ticked", (function()
+			local steps = row and row.steps
+			if not steps or #steps ~= 14 then return false end
+			return steps[1].name == "Warlord's Command" and steps[1].done and steps[4].done and not steps[5].done
+				and steps[10].name == "The Test of Skulls, Somnus" and steps[10].done and steps[14].name == "Blood of the Black Dragon Champion" and not steps[14].done
+		end)())
 		done[6567] = true
 		Event(client, "QUEST_TURNED_IN", 6567) Run(40)
 		O.ns.UI.Open("gear") Run(1)
@@ -1874,7 +1880,7 @@ do
 		client.ns.Share.UpdateMe() Run(30)
 		O.ns.UI.Open("gear") Run(1)
 		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
-		check("gear check: and Yes with the key, whatever the quests say", row ~= nil and row.ony == "Yes" and O.ns.Share.Profile(who).oq == nil)
+		check("gear check: and Yes with the key, whatever the quests say", row ~= nil and row.ony == "Yes" and O.ns.Share.Profile(who).oq == nil and row.steps == nil)
 		client.env.GetItemCount = function() return 0 end
 		client.env.C_QuestLog = nil
 		client.ns.Share.UpdateMe() Run(30)

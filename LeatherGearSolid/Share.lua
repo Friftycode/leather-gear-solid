@@ -520,6 +520,21 @@ local ONYXIA_CHAIN = {
 	Horde = { 4903, 4941, 4974, 6566, 6567, 6568, 6569, 6570, 6582, 6583, 6584, 6585, 6601, 6602 },
 }
 Share.ONYXIA_CHAIN = ONYXIA_CHAIN
+-- The same quests by name, in the same order. The side is known from how long the chain is.
+local ONYXIA_NAMES = {
+	[16] = {
+		"Dragonkin Menace", "The True Masters (1/6)", "The True Masters (2/6)", "The True Masters (3/6)",
+		"The True Masters (4/6)", "The True Masters (5/6)", "The True Masters (6/6)", "Marshal Windsor",
+		"Abandoned Hope", "A Crumpled Up Note", "A Shred of Hope", "Jail Break!", "Stormwind Rendezvous",
+		"The Great Masquerade", "The Dragon's Eye", "Drakefire Amulet",
+	},
+	[14] = {
+		"Warlord's Command", "Eitrigg's Wisdom", "For The Horde!", "What the Wind Carries",
+		"The Champion of the Horde", "The Testament of Rexxar", "Oculus Illusions", "Emberstrife",
+		"The Test of Skulls, Scryer", "The Test of Skulls, Somnus", "The Test of Skulls, Chronalis",
+		"The Test of Skulls, Axtroz", "Ascension", "Blood of the Black Dragon Champion",
+	},
+}
 
 Define({
 	key = "P", field = "profiles", signal = "PROFILES", owner = function(r) return r.id end,
@@ -537,7 +552,9 @@ Define({
 		local total = math.floor(tonumber(r.ot) or 0)
 		local done = math.floor(tonumber(r.oq) or -1)
 		if total < 1 or total > 40 or done < 0 or done > total then done, total = nil, nil end
-		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil, oq = done, ot = total }
+		-- Which of the quests are done, one letter each: 1 done, 0 not yet
+		local mask = type(r.om) == "string" and total and #r.om == total and not r.om:find("[^01]") and r.om or nil
+		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil, oq = done, ot = total, om = mask }
 	end,
 })
 
@@ -599,19 +616,20 @@ local function OnyxiaQuests()
 	local chain = type(side) == "string" and ONYXIA_CHAIN[side]
 	local flagged = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) or IsQuestFlaggedCompleted
 	if not chain or type(flagged) ~= "function" then return nil end
-	local done = 0
-	for _, quest in ipairs(chain) do
+	local done, mask = 0, {}
+	for i, quest in ipairs(chain) do
 		local ok, is = pcall(flagged, quest)
 		if not ok then return nil end
 		if is then done = done + 1 end
+		mask[i] = is and "1" or "0"
 	end
-	return done, #chain
+	return done, #chain, table.concat(mask)
 end
 
-local function Signature(skills, main, ony, oq, ot)
+local function Signature(skills, main, ony, oq, ot, om)
 	local parts = {}
 	for i, entry in ipairs(skills) do parts[i] = entry[1] .. entry[2] end
-	return table.concat(parts, ",") .. "|" .. (main or "") .. "|" .. (ony and "1" or "0") .. "|" .. (oq or "") .. "/" .. (ot or "")
+	return table.concat(parts, ",") .. "|" .. (main or "") .. "|" .. (ony and "1" or "0") .. "|" .. (oq or "") .. "/" .. (ot or "") .. "|" .. (om or "")
 end
 
 -- Sent only when something in it changed
@@ -624,11 +642,11 @@ function Share.UpdateMe()
 	ns.After(2, function() Share.reading = false end)
 	Share.hadKey = ony == true
 	-- With the key in the bags the way to it no longer matters
-	local oq, ot
-	if not ony then oq, ot = OnyxiaQuests() end
+	local oq, ot, om
+	if not ony then oq, ot, om = OnyxiaQuests() end
 	local have = g.profiles and g.profiles[me]
-	if have and Signature(have.p or {}, have.main, have.ony, have.oq, have.ot) == Signature(skills, main, ony, oq, ot) then return end
-	Put("P", me, { p = skills, main = main, ony = ony, oq = oq, ot = ot })
+	if have and Signature(have.p or {}, have.main, have.ony, have.oq, have.ot, have.om) == Signature(skills, main, ony, oq, ot, om) then return end
+	Put("P", me, { p = skills, main = main, ony = ony, oq = oq, ot = ot, om = om })
 end
 
 function Share.Profile(name)
@@ -974,6 +992,16 @@ ns.On("QUEST_TURNED_IN", function()
 	if Share.started and not Share.hadKey then ns.Debounce("profile", 10, Share.UpdateMe) end
 end)
 -- The Onyxia key as a column or a line shows it: Yes, how far along the quests are, or No
+-- Every quest of the chain with whether it is done, for a tooltip. Nothing with the key in the bags, or when
+-- the member's addon has not told which ones are done.
+function Share.OnyxiaSteps(profile)
+	local names = profile and profile.ot and ONYXIA_NAMES[profile.ot]
+	if not names or profile.ony or not profile.om then return nil end
+	local out = {}
+	for i, name in ipairs(names) do out[i] = { name = name, done = profile.om:sub(i, i) == "1" } end
+	return out
+end
+
 function Share.OnyxiaText(profile, yes, no)
 	if not profile then return "" end
 	if profile.ony then return yes end
