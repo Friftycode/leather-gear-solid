@@ -120,7 +120,10 @@ do
 			-- A forty is two of the teams of twenty: tick the two
 			if #twenties >= 2 and root.CreateCheckbox then
 				if root.CreateDivider then root:CreateDivider() end
-				if root.CreateTitle then root:CreateTitle("40 man") end
+				root:CreateRadio("40 man", function()
+					local raid = Store.Team()
+					return raid ~= nil and raid.id == Store.FORTY
+				end, function() Store.FortyView() end)
 				for _, team in ipairs(twenties) do
 					root:CreateCheckbox(team.name, function()
 						for _, id in ipairs(Store.FortyPicks()) do
@@ -143,16 +146,7 @@ do
 		end
 		-- Where the client has no dropdown: the forty of the first two teams of twenty
 		fortyChip = UI.Button(page, "40 man", 70, 22, "chip")
-		fortyChip:SetScript("OnClick", function()
-			if not Store.Team(Store.FORTY) then
-				local picks = Store.FortyPicks()
-				for i = #picks, 1, -1 do picks[i] = nil end
-				for _, team in ipairs((Store.Teams())) do
-					if #team.rows == 20 and #picks < 2 then Store.FortyPick(team.id) end
-				end
-			end
-			Store.View(Store.FORTY)
-		end)
+		fortyChip:SetScript("OnClick", function() Store.FortyView() end)
 		for i = 1, 7 do
 			local chip = UI.Button(page, "", 66, 22, "chip")
 			chip:SetScript("OnClick", function(self)

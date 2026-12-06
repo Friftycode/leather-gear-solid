@@ -191,7 +191,13 @@ do
 			-- A forty is two of the teams of twenty together: tick the two
 			if #twenties >= 2 and root.CreateCheckbox then
 				if root.CreateDivider then root:CreateDivider() end
-				if root.CreateTitle then root:CreateTitle("40 man") end
+				root:CreateRadio("40 man", function()
+					local raid = Store.Team()
+					return raid ~= nil and raid.id == Store.FORTY
+				end, function()
+					picked, loaded = nil, nil
+					Store.FortyView()
+				end)
 				for _, team in ipairs(twenties) do
 					root:CreateCheckbox(team.name, function()
 						for _, id in ipairs(Store.FortyPicks()) do

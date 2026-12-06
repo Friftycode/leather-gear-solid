@@ -785,6 +785,21 @@ function Store.FortyPick(id)
 	ns.Fire("RAID")
 end
 
+-- The forty itself picked: the two ticked teams, or the first two teams of twenty where two are not ticked
+function Store.FortyView()
+	local g = ns.G()
+	if not g then return end
+	if not Forty(g) then
+		local picks = Store.FortyPicks()
+		for i = #picks, 1, -1 do picks[i] = nil end
+		for _, team in ipairs(g.teams.list) do
+			if #team.rows == 20 and #picks < 2 then picks[#picks + 1] = team.id end
+		end
+		if not Forty(g) then return ns.Fire("RAID") end
+	end
+	Store.View(FORTY)
+end
+
 -- The team the pages show and the officers change: the one picked, or the main one
 function Store.Team(id)
 	local g = ns.G()

@@ -1582,6 +1582,12 @@ do
 		chips[6].handlers.OnClick(chips[6]) Run(1)
 		check("forty: a ten of the forty is the first ten of the second team", #SM.ViewRows(SM.Team()) == 10 and SM.ViewRows(SM.Team())[1] == SM.Team(b).rows[1])
 		check("forty: it is the member's own view, nobody else's", SO.view ~= SO.FORTY and G.ns.Store.view ~= G.ns.Store.FORTY)
+		SM.View(a) SM.FortyView()
+		check("forty: picked by its own line it comes back with its two teams", SM.Team().id == SM.FORTY and SM.Team().halves[1].id == a)
+		local GS = G.ns.Store
+		GS.FortyView()
+		check("forty: picked with nothing ticked it is the first two teams of twenty", GS.Team().id == GS.FORTY and #GS.Team().rows == 40 and #GS.FortyPicks() == 2)
+		GS.View(a)
 		SO.FortyPick(a) SO.FortyPick(b)
 		local a4, b5 = SO.Team(a).rows[4].p, SO.Team(b).rows[5].p
 		check("forty: an officer drops a place of one team on a place of the other, and the two change teams", SO.Team().id == SO.FORTY and SO.RaidDrop(4, 25) == true
