@@ -6,6 +6,15 @@ It is built from the same parts as the game's own profession window, so it looks
 
 Only your own guild sees your guild's data. Everyone who wants to take part needs the addon.
 
+## Professions and recipes, shared by themselves
+
+Nobody opens a profession window, clicks a button or types a list. The addon reads which professions, skill and recipes your character knows and shares them with the guild. A recipe you learn shows for the guild shortly after.
+
+- **Recipes** - One line an item, with a count and who can make it, online first in their class colour. Search by recipe or member, switch between Known and Missing to see what the guild still lacks, or pick All to see every profession at once. Right-click a line to whisper a crafter who is online.
+- **Crafters** - Who in the guild has which profession and at what skill. Click a crafter to see all their recipes, a tab a profession. Right-click to whisper.
+- **Cooldowns** - Mooncloth, Arcanite and the other transmutes, and the camp crafts like the Loom show when each crafter is ready again.
+- **Member card** - A member's professions and skill show on their card on the Members page.
+
 ## Loot by wishlist
 
 - **Rank what you want** - Number 1 is the item you want most. Higher numbers matter less. Drag the items into order.
@@ -30,12 +39,6 @@ Only your own guild sees your guild's data. Everyone who wants to take part need
 - **Groups** - Say what you are forming and which roles are missing. Guildmates join with one click.
 - **Polls** - The officers ask, every member has one vote.
 - **Info** - The message of the day and the guild information.
-
-## Professions
-
-- **Crafters** - Who in the guild has which profession. Click a crafter to see all their recipes, a tab a profession. Right-click to whisper.
-- **Recipes** - Every member who runs the addon shares their recipes by themselves. One line an item, with a count and who can make it, online first in their class colour. Search by recipe or member, switch between Known and Missing, or pick All to see every profession at once. Right-click a line to whisper a crafter who is online.
-- **Cooldowns** - Mooncloth, Arcanite and the other transmutes, and the camp crafts like the Loom show when each crafter is ready again.
 
 ## For officers
 
