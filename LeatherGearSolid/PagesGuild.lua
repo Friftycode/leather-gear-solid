@@ -223,16 +223,26 @@ do
 		tiles.key.sub:SetText("Drakefire Amulet")
 		ns.homeTiles = tiles
 
-		local label = UI.Label(page, "Message of the day")
-		label:SetPoint("TOPLEFT", PAD + 4, -8 - tileH - 10)
-		motd = UI.Text(page, "body")
-		motd:SetPoint("TOPLEFT", PAD + 4, -8 - tileH - 24)
-		motd:SetWidth(full)
-		motd:SetHeight(26)
+		-- The message of the day stands out as a notice of its own: a lit box with the game's yellow mark
+		local banner = CreateFrame("Frame", nil, page)
+		banner:SetSize(full, 46)
+		banner:SetPoint("TOPLEFT", PAD + 4, -8 - tileH - 8)
+		UI.Box(banner, C.raised, { C.accent[1], C.accent[2], C.accent[3], 0.55 })
+		local mark = banner:CreateTexture(nil, "ARTWORK")
+		mark:SetSize(16, 16)
+		mark:SetPoint("LEFT", 10, 0)
+		mark:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+		local label = UI.Text(banner, "small", C.accent)
+		label:SetPoint("TOPLEFT", 34, -6)
+		label:SetText("Message of the day")
+		motd = UI.Text(banner, "body")
+		motd:SetPoint("TOPLEFT", 34, -19)
+		motd:SetWidth(full - 44)
+		motd:SetHeight(24)
 		motd:SetJustifyV("TOP")
 		if motd.SetNonSpaceWrap then motd:SetNonSpaceWrap(true) end
 
-		local top = -8 - tileH - 24 - 26 - 12
+		local top = -8 - tileH - 8 - 46 - 12
 		local gap = 28
 		local rightW = 300
 		local leftW = full - gap - rightW
