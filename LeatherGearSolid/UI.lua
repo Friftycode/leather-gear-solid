@@ -687,6 +687,51 @@ end
 
 -- Asked before something that cannot be undone: the question, what it means, and a button that does it
 local confirm
+-- A link to take along: an addon cannot open a web page, so the link stands marked in a box to copy from
+local copyBox
+function UI.Copy(title, link)
+	if not copyBox then
+		copyBox = CreateFrame("Frame", "LeatherGearSolidCopy", UIParent)
+		copyBox:SetSize(420, 104)
+		copyBox:SetFrameStrata("DIALOG")
+		copyBox:SetToplevel(true)
+		copyBox:EnableMouse(true)
+		UI.Box(copyBox, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
+		tinsert(UISpecialFrames, "LeatherGearSolidCopy")
+		copyBox.title = UI.Text(copyBox, "title")
+		copyBox.title:SetPoint("TOPLEFT", 16, -12)
+		copyBox.edit = UI.Edit(copyBox, 388, 22, "")
+		copyBox.edit:SetPoint("TOPLEFT", 16, -38)
+		copyBox.edit:SetMaxLetters(300)
+		-- What is typed over the link is put back, so the whole link is always what gets copied
+		copyBox.edit:SetScript("OnTextChanged", function(self, user)
+			if user and copyBox.link then
+				self:SetText(copyBox.link)
+				self:HighlightText()
+			end
+		end)
+		copyBox.edit:SetScript("OnEscapePressed", function() copyBox:Hide() end)
+		copyBox.edit:SetScript("OnEnterPressed", function() copyBox:Hide() end)
+		copyBox.note = UI.Note(copyBox, "Press Ctrl+C to copy, then paste it in your browser.", C.sec)
+		copyBox.note:SetPoint("BOTTOMLEFT", 16, 16)
+		copyBox.close = UI.Button(copyBox, "Close", 80, 22)
+		copyBox.close:SetPoint("BOTTOMRIGHT", -14, 12)
+		copyBox.close:SetScript("OnClick", function() copyBox:Hide() end)
+		local main = _G.LeatherGearSolidFrame
+		if main then main:HookScript("OnHide", function() copyBox:Hide() end) end
+		UI.copyBox = copyBox
+	end
+	copyBox.link = link
+	copyBox.title:SetText(title)
+	copyBox:ClearAllPoints()
+	copyBox:SetPoint("CENTER", _G.LeatherGearSolidFrame or UIParent, "CENTER", 0, 40)
+	copyBox:Show()
+	copyBox:Raise()
+	copyBox.edit:SetText(link)
+	copyBox.edit:SetFocus()
+	copyBox.edit:HighlightText()
+end
+
 function UI.Confirm(question, detail, yes, onYes)
 	if not confirm then
 		confirm = CreateFrame("Frame", "LeatherGearSolidConfirm", UIParent)

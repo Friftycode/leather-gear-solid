@@ -1843,6 +1843,18 @@ do
 		O.ns.UI.Open("gear") Run(1)
 		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
 		check("gear check: and No once it is gone", row ~= nil and row.ony == "No")
+		-- The armory: a link by region, first name and surname, shown to copy
+		check("armory: the link is by region and name", O.ns.ArmoryLink("Brom Ashdown") == "https://worldofwarcraft.blizzard.com/en-gb/forever/eu/armory/character/brom-ashdown", O.ns.ArmoryLink("Brom Ashdown"))
+		O.env.GetCurrentRegion = function() return 1 end
+		check("armory: the Americas have their own, and a letter outside a to z is written as the web wants it", O.ns.ArmoryLink("Le\195\184ra Parsath") == "https://worldofwarcraft.blizzard.com/en-us/forever/us/armory/character/le%C3%B8ra-parsath", O.ns.ArmoryLink("Le\195\184ra Parsath"))
+		O.env.GetCurrentRegion = nil
+		O.ns.UI.Open("gear") Run(1)
+		for _, f in ipairs(O.frames) do
+			local label = rawget(f, "text")
+			if type(label) == "table" and rawget(label, "text") == "Armory" and rawget(f, "shown") then f:Click("LeftButton") end
+		end
+		check("armory: the button shows the picked member's link, marked to copy", O.ns.UI.copyBox ~= nil and O.ns.UI.copyBox:IsShown() and tostring(O.ns.UI.copyBox.edit:GetText()):find("/forever/eu/armory/character/", 1, true) ~= nil)
+		O.ns.UI.copyBox:Hide()
 		-- Without the key the column shows how many quests of the chain are done
 		local chain = O.ns.Share.ONYXIA_CHAIN
 		check("onyxia quests: sixteen for the Alliance and fourteen for the Horde", #chain.Alliance == 16 and #chain.Horde == 14)

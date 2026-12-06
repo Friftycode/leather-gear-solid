@@ -331,6 +331,17 @@ function ns.ClassColor(name)
 	return 0.90, 0.93, 0.94
 end
 
+-- The character's page on the game's own armory. Forever has no realms: the page is found by region and by
+-- first name and surname.
+local ARMORY = { [1] = { "en-us", "us" }, [2] = { "ko-kr", "kr" }, [3] = { "en-gb", "eu" }, [4] = { "zh-tw", "tw" } }
+function ns.ArmoryLink(name)
+	if type(name) ~= "string" or name == "" then return nil end
+	local ok, region = pcall(GetCurrentRegion or function() return 3 end)
+	local place = ARMORY[ok and region or 3] or ARMORY[3]
+	local slug = name:lower():gsub("%s+", "-"):gsub("[^%w%-]", function(c) return ("%%%02X"):format(c:byte()) end)
+	return ("https://worldofwarcraft.blizzard.com/%s/forever/%s/armory/character/%s"):format(place[1], place[2], slug)
+end
+
 -- Everything shared is kept per guild name, so another guild's data never mixes with ours
 function ns.G()
 	if not ns.db or not IsInGuild() then return nil end
