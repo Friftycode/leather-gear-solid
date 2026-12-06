@@ -875,6 +875,77 @@ function UI.Stepper(parent, width, onStep)
 	return f
 end
 
+-- A day picked from a month: a button with the day on it, and under it the month, a line a week from
+-- Monday. The arrows turn the month. onPick gets the year, the month and the day.
+function UI.DayPicker(parent, width, onPick)
+	local b = UI.Button(parent, "", width, 22)
+	local box = CreateFrame("Frame", nil, parent)
+	local CELL, LEFT = 26, 8
+	box:SetSize(LEFT * 2 + CELL * 7, 196)
+	box:SetFrameStrata("DIALOG")
+	box:SetToplevel(true)
+	box:EnableMouse(true)
+	UI.Box(box, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
+	box:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -2)
+	box:Hide()
+	local shown = { year = 0, month = 0 }
+	local days = {}
+	local function Draw()
+		local first = date("*t", time({ year = shown.year, month = shown.month, day = 1, hour = 12 }))
+		local last = date("*t", time({ year = shown.year, month = shown.month + 1, day = 0, hour = 12 })).day
+		box.month.text:SetText(date("%B %Y", time({ year = shown.year, month = shown.month, day = 1, hour = 12 })))
+		local lead = (first.wday + 5) % 7
+		for i, cell in ipairs(days) do
+			local day = i - lead
+			local on = day >= 1 and day <= last
+			cell:SetShown(on)
+			if on then
+				cell.day = day
+				cell.text:SetText(tostring(day))
+				UI.Lit(cell, b.year == shown.year and b.month == shown.month and b.day == day)
+			end
+		end
+	end
+	box.month = UI.Stepper(box, LEFT * 2 + CELL * 7 - 8, function(step)
+		local t = date("*t", time({ year = shown.year, month = shown.month + step, day = 1, hour = 12 }))
+		shown.year, shown.month = t.year, t.month
+		Draw()
+	end)
+	box.month:SetPoint("TOP", 0, -6)
+	for i, name in ipairs({ "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" }) do
+		local head = UI.Text(box, "small", C.muted)
+		head:SetPoint("TOP", box, "TOPLEFT", LEFT + (i - 1) * CELL + CELL / 2, -34)
+		head:SetText(name)
+	end
+	for i = 1, 42 do
+		local cell = UI.Button(box, "", CELL - 2, 20, "chip")
+		cell:SetPoint("TOPLEFT", LEFT + ((i - 1) % 7) * CELL + 1, -50 - math.floor((i - 1) / 7) * 23)
+		cell:SetScript("OnClick", function(self)
+			box:Hide()
+			onPick(shown.year, shown.month, self.day)
+		end)
+		days[i] = cell
+	end
+	b:SetScript("OnClick", function()
+		box:SetShown(not box:IsShown())
+		if box:IsShown() then
+			shown.year, shown.month = b.year, b.month
+			box:Raise()
+			Draw()
+		end
+	end)
+	parent:HookScript("OnHide", function() box:Hide() end)
+	-- The day the button stands on
+	function b:SetDay(at)
+		local t = date("*t", at)
+		self.year, self.month, self.day = t.year, t.month, t.day
+		self.text:SetText(date("%a %d %b %Y", at))
+		if box:IsShown() then Draw() end
+	end
+	b.box, b.days = box, days
+	return b
+end
+
 -- The game's own close button, the gold cross in the corner of its windows
 function UI.Close(parent, onClick)
 	local ok, b = pcall(CreateFrame, "Button", nil, parent, "UIPanelCloseButton")

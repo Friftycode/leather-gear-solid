@@ -310,7 +310,9 @@ Define({
 	live = function(_, r) return (r.at or 0) > ns.Now() - 30 * DAY end,
 	clean = function(_, r, sender)
 		if not Said(r.by, sender) or type(r.at) ~= "number" then return nil end
-		return { by = r.by:sub(1, 48), at = r.at, name = Text(r.name, 40) or "Raid", note = Text(r.note, 200), came = CleanNames(r.came), x = r.x == true or nil }
+		-- to: when it ends, on the same night. ns: no sign-ups, the guild signs up somewhere else
+		local to = type(r.to) == "number" and r.to > r.at and r.to <= r.at + 12 * 3600 and r.to or nil
+		return { by = r.by:sub(1, 48), at = r.at, to = to, ns = r.ns == true or nil, name = Text(r.name, 40) or "Raid", note = Text(r.note, 200), came = CleanNames(r.came), x = r.x == true or nil }
 	end,
 })
 
@@ -345,12 +347,13 @@ function Share.Event(id)
 	return r and not r.x and r or nil
 end
 
-function Share.SaveEvent(id, at, name, note)
+function Share.SaveEvent(id, at, name, note, to, noSignups)
 	local g, me = ns.G(), ns.Me()
 	if not g or not ns.IsOfficer(me) or type(at) ~= "number" then return nil end
 	local old = id and g.events and g.events[id]
 	id = id or (ns.Now() .. "-" .. me)
-	local record = Put("E", id, { by = me, at = at, name = Text(name, 40) or "Raid", note = Text(note, 200), came = old and old.came or nil })
+	if type(to) ~= "number" or to <= at or to > at + 12 * 3600 then to = nil end
+	local record = Put("E", id, { by = me, at = at, to = to, ns = noSignups == true or nil, name = Text(name, 40) or "Raid", note = Text(note, 200), came = old and old.came or nil })
 	return record and id or nil
 end
 
@@ -372,12 +375,12 @@ function Share.RecordAttendance(id)
 		if #names < 40 then names[#names + 1] = name end
 	end
 	table.sort(names)
-	return Put("E", id, { by = me, at = r.at, name = r.name, note = r.note, came = names }) ~= nil
+	return Put("E", id, { by = me, at = r.at, to = r.to, ns = r.ns, name = r.name, note = r.note, came = names }) ~= nil
 end
 
 function Share.Sign(id, status)
 	local event = Share.Event(id)
-	if not event or not STATUS[status] then return false end
+	if not event or event.ns or not STATUS[status] then return false end
 	return Put("G", id .. "/" .. ns.Me(), { n = ns.Me(), e = id, s = status, at = event.at }) ~= nil
 end
 

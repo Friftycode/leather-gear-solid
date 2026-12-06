@@ -17,8 +17,8 @@ local function Allowed(check)
 	return type(check) == "function" and check() == true
 end
 
-function ns.When(at)
-	return date("%a %d %b, %H:%M", at)
+function ns.When(at, to)
+	return date("%a %d %b, %H:%M", at) .. (to and (" to " .. date("%H:%M", to)) or "")
 end
 
 -- The same time of day some days on. A day is not always 86400 seconds: the night the clocks change it is
@@ -49,7 +49,7 @@ do
 		local g, me, out = ns.G(), ns.Me(), {}
 		if not g then return { { text = "You are not in a guild." } } end
 		local event = Share.Events()[1]
-		if event and not Share.Answer(event.id, me) then
+		if event and not event.ns and not Share.Answer(event.id, me) then
 			out[#out + 1] = { text = "Answer for " .. event.name .. ", " .. ns.When(event.at), action = "Answer", page = "nights" }
 		end
 		for _, poll in ipairs(Share.Polls()) do
@@ -104,16 +104,18 @@ do
 		local event = Share.Events()[1]
 		raid.event = event or false
 		raid.name:SetText(event and event.name or "No raid night is planned yet.")
-		raid.when:SetText(event and ns.When(event.at) or "")
+		raid.when:SetText(event and ns.When(event.at, event.to) or "")
 		raid.note:SetText(event and event.note or "")
-		local counts = event and ns.Counts(event.id)
+		-- A raid night without sign-ups is only told: no answers, nobody counted
+		local signs = event ~= nil and not event.ns
+		local counts = signs and ns.Counts(event.id)
 		raid.counts:SetText(counts and ("%d coming, %d maybe, %d can't"):format(counts.yes, counts.maybe, counts.no) or "")
 		local mine = event and Share.Answer(event.id, me)
 		for _, b in ipairs(raid.buttons) do
-			b:SetShown(event ~= nil)
+			b:SetShown(signs)
 			UI.Lit(b, mine == b.status, b.color)
 		end
-		raid.more:SetShown(event ~= nil)
+		raid.more:SetShown(signs)
 
 		local list = Share.Notices()
 		for i, box in ipairs(notices.boxes) do

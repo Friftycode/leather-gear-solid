@@ -224,6 +224,18 @@ ShB.Sign(id, "maybe") Run(15)
 check("a changed answer wins", ShA.Answer(id, "Brom Ashdown") == "maybe")
 ShA.SaveEvent(id, at + 3600, "Barrow Deeps", "Moved one hour") Run(15)
 check("changed raid night syncs and keeps answers", ShB.Events()[1].at == at + 3600 and ShB.Answer(id, "Brom Ashdown") == "maybe")
+do
+	-- a raid night with an end and without sign-ups: it is told, and nobody answers
+	local quiet = ShA.SaveEvent(nil, at + 86400, "Hyjal Summit", "Sign up on Discord", at + 86400 + 3 * 3600, true) Run(15)
+	local got = ShB.Event(quiet)
+	check("raid night: its end and no sign-ups reach members", got ~= nil and got.to == at + 86400 + 3 * 3600 and got.ns == true)
+	check("raid night: nobody answers one without sign-ups", ShB.Sign(quiet, "yes") == false and ShB.Answer(quiet, "Brom Ashdown") == nil)
+	check("raid night: when says from and to", A.ns.When(got.at, got.to) == os.date("%a %d %b, %H:%M", got.at) .. " to " .. os.date("%H:%M", got.to) and A.ns.When(got.at) == os.date("%a %d %b, %H:%M", got.at))
+	check("raid night: an end before the start or days later is no end", ShA.SaveEvent(quiet, at + 86400, "Hyjal Summit", "", at, true) ~= nil and ShA.Event(quiet).to == nil
+		and ShA.SaveEvent(quiet, at + 86400, "Hyjal Summit", "", at + 5 * 86400, true) ~= nil and ShA.Event(quiet).to == nil)
+	ShA.RemoveEvent(quiet) Run(15)
+	check("raid night: removed again", ShB.Event(quiet) == nil)
+end
 check("attendance needs a raid group", ShA.RecordAttendance(id) == false)
 A.env.GetNumGroupMembers = function() return 2 end
 A.env.IsInRaid = function() return true end
@@ -1782,7 +1794,41 @@ do
 	check("signals: a failing listener is reported and the next one still hears", heard == 1 and (ERRORS or 0) == (had or 0) + 1)
 	ERRORS = had
 
-	-- a note being written stays with the member it was begun on
+	do
+		-- the raid night form: a day from the month, an end, and sign-ups or not
+		O.ns.UI.Open("plan") Run(1)
+		local function Find(label)
+			for _, f in ipairs(O.frames) do
+				local text = rawget(f, "text")
+				if type(text) == "table" then text = rawget(text, "text") end
+				if text == label and f.handlers.OnClick and f:IsVisible() then return f end
+			end
+		end
+		local newNight = Find("New raid night")
+		newNight.handlers.OnClick(newNight) Run(1)
+		local picker
+		for _, f in ipairs(O.frames) do if rawget(f, "SetDay") and rawget(f, "box") then picker = f end end
+		local year, month = picker.year, picker.month
+		picker.handlers.OnClick(picker) Run(1)
+		local shown = 0
+		for _, cell in ipairs(picker.days) do if cell:IsShown() then shown = shown + 1 end end
+		local last = os.date("*t", os.time({ year = year, month = month + 1, day = 0, hour = 12 })).day
+		check("plan: the day opens its month, a button a day", picker.box:IsShown() and shown == last, shown .. " of " .. last)
+		local pick
+		for _, cell in ipairs(picker.days) do if cell:IsShown() and cell.day == 17 then pick = cell end end
+		pick.handlers.OnClick(pick) Run(1)
+		check("plan: a day picked closes the month and is the day", not picker.box:IsShown() and picker.day == 17 and picker.month == month and picker.year == year)
+		local off = Find("No sign-ups")
+		off.handlers.OnClick(off) Run(1)
+		local add = Find("Add raid night")
+		add.handlers.OnClick(add) Run(15)
+		local made
+		for _, e in ipairs(O.ns.Share.Events()) do if e.ns then made = e end end
+		for _, e in ipairs(O.ns.Share.Events(true)) do if e.ns then made = e end end
+		check("plan: the raid night is saved on that day, three hours long, without sign-ups", made ~= nil and os.date("*t", made.at).day == 17 and made.to == made.at + 3 * 3600, made and os.date("%c", made.at))
+		if made then O.ns.Share.RemoveEvent(made.id) Run(15) end
+	end
+
 	O.ns.UI.Open("members") Run(1)
 	local card = O.ns.memberCard
 	card:Fill(O.ns.Me())

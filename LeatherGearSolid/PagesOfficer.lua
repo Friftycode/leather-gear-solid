@@ -618,12 +618,26 @@ do
 		t.hour, t.min, t.sec = 20, 0, 0
 		local g = ns.G()
 		local team = g and Store.Team()
-		return { at = time(t) + 86400, name = team and team.raid or "Barrow Deeps", note = "" }
+		-- Sign-ups as the last raid night planned had them
+		local last
+		for _, past in ipairs({ true, false }) do
+			for _, e in ipairs(Share.Events(past)) do
+				if not last or e.at > last.at then last = e end
+			end
+		end
+		local at = time(t) + 86400
+		return { at = at, to = at + 3 * 3600, ns = last ~= nil and last.ns == true, name = team and team.raid or "Barrow Deeps", note = "" }
+	end
+
+	-- The night moves, by a day or by its start, and its end moves with it
+	local function Move(at)
+		draft.to = draft.to + (at - draft.at)
+		draft.at = at
 	end
 
 	local function Load(event)
 		picked = event and event.id or nil
-		draft = event and { at = event.at, name = event.name, note = event.note or "" } or NewDraft()
+		draft = event and { at = event.at, to = event.to or event.at + 3 * 3600, ns = event.ns == true, name = event.name, note = event.note or "" } or NewDraft()
 		form.name:SetText(draft.name)
 		form.note:SetText(draft.note)
 	end
@@ -633,7 +647,7 @@ do
 		for _, past in ipairs({ false, true }) do
 			for _, e in ipairs(Share.Events(past)) do
 				local c = ns.Counts(e.id)
-				rows[#rows + 1] = { id = e.id, when = ns.When(e.at), whenSub = e.name .. (past and "  (past)" or ""), answers = c.yes .. " / " .. c.maybe .. " / " .. c.no, past = past }
+				rows[#rows + 1] = { id = e.id, when = ns.When(e.at, e.to), whenSub = e.name .. (past and "  (past)" or ""), answers = e.ns and "No sign-ups" or (c.yes .. " / " .. c.maybe .. " / " .. c.no), past = past }
 			end
 		end
 		list:SetData(rows)
@@ -641,8 +655,11 @@ do
 		local event = picked and Share.Event(picked)
 		if picked and not event then Load(nil) end
 		form.title:SetText(event and "Change raid night" or "New raid night")
-		form.day.text:SetText(date("%a %d %b %Y", draft.at))
+		form.day:SetDay(draft.at)
 		form.time.text:SetText(date("%H:%M", draft.at))
+		form.to.text:SetText(date("%H:%M", draft.to))
+		UI.Lit(form.signs, not draft.ns)
+		UI.Lit(form.noSigns, draft.ns)
 		form.save.text:SetText(event and "Save changes" or "Add raid night")
 		form.delete:SetShown(event ~= nil)
 		attendance:SetShown(event ~= nil)
@@ -680,7 +697,7 @@ do
 		edge:SetPoint("BOTTOMLEFT", listW, 0)
 
 		local formW = W - listW - PAD * 2
-		local formH = 204
+		local formH = 250
 		form = UI.Card(page, nil, formW, formH)
 		form:SetPoint("TOPLEFT", listW + PAD, -8)
 		form.title = UI.Text(form, "title", C.accent)
@@ -691,26 +708,49 @@ do
 		form.name:SetMaxLetters(40)
 		form.name:HookScript("OnTextChanged", function(self) if draft then draft.name = self:GetText() end end)
 		Field(form, "Day", 14, -80)
-		form.day = UI.Stepper(form, 220, function(step)
-			draft.at = ns.AddDays(draft.at, step)
+		form.day = UI.DayPicker(form, 150, function(year, month, day)
+			local t = date("*t", draft.at)
+			t.year, t.month, t.day, t.isdst = year, month, day, nil
+			Move(time(t))
 			UI.Refresh()
 		end)
-		form.day:SetPoint("TOPLEFT", 14, -94)
-		Field(form, "Start (your local time)", 250, -80)
-		form.time = UI.Stepper(form, 150, function(step)
-			draft.at = draft.at + step * 1800
+		form.day:SetPoint("TOPLEFT", 16, -95)
+		Field(form, "Start (your local time)", 182, -80)
+		form.time = UI.Stepper(form, 130, function(step)
+			Move(draft.at + step * 1800)
 			UI.Refresh()
 		end)
-		form.time:SetPoint("TOPLEFT", 250, -94)
+		form.time:SetPoint("TOPLEFT", 180, -94)
+		Field(form, "End", 326, -80)
+		form.to = UI.Stepper(form, 130, function(step)
+			-- It ends after it starts, and the same night
+			draft.to = math.max(draft.at + 1800, math.min(draft.at + 12 * 3600, draft.to + step * 1800))
+			UI.Refresh()
+		end)
+		form.to:SetPoint("TOPLEFT", 324, -94)
 		Field(form, "Note for the guild", 14, -126)
 		form.note = UI.Edit(form, formW - 34, 22, "Invites 15 minutes before, bring consumables ...")
 		form.note:SetPoint("TOPLEFT", 18, -140)
 		form.note:SetMaxLetters(200)
 		form.note:HookScript("OnTextChanged", function(self) if draft then draft.note = self:GetText() end end)
+		-- Sign-ups in the addon, or only the raid night told: the guild may sign up somewhere else
+		Field(form, "Sign-ups", 14, -172)
+		form.signs = UI.Button(form, "In the addon", 110, 22, "chip")
+		form.signs:SetPoint("TOPLEFT", 16, -187)
+		form.signs:SetScript("OnClick", function()
+			draft.ns = false
+			UI.Refresh()
+		end)
+		form.noSigns = UI.Button(form, "No sign-ups", 110, 22, "chip")
+		form.noSigns:SetPoint("TOPLEFT", 132, -187)
+		form.noSigns:SetScript("OnClick", function()
+			draft.ns = true
+			UI.Refresh()
+		end)
 		form.save = UI.Button(form, "", 150, 24, "primary")
 		form.save:SetPoint("BOTTOMLEFT", 14, 10)
 		form.save:SetScript("OnClick", function()
-			local id = Share.SaveEvent(picked, draft.at, draft.name, draft.note)
+			local id = Share.SaveEvent(picked, draft.at, draft.name, draft.note, draft.to, draft.ns)
 			if id then picked = id end
 		end)
 		form.delete = UI.Button(form, "Remove raid night", 150, 24, "ghost")

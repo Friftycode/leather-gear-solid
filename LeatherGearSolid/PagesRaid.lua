@@ -211,7 +211,7 @@ do
 		local found
 		for _, e in ipairs(list) do
 			local mine = Share.Answer(e.id, me)
-			rows[#rows + 1] = { id = e.id, when = ns.When(e.at), whenSub = e.name, mine = mine and LABEL[mine] or (past and "" or "No answer"), status = mine or "none" }
+			rows[#rows + 1] = { id = e.id, when = ns.When(e.at), whenSub = e.name, mine = mine and LABEL[mine] or ((past or e.ns) and "" or "No answer"), status = mine or "none" }
 			if e.id == picked then found = e end
 		end
 		if not found then
@@ -223,12 +223,12 @@ do
 		plan:SetShown(ns.IsOfficer(me))
 
 		card.name:SetText(found and found.name or (past and "No past raid nights" or "No raid night is planned"))
-		card.when:SetText(found and ns.When(found.at) or "")
+		card.when:SetText(found and ns.When(found.at, found.to) or "")
 		card.note:SetText(found and (found.note or "") or "Officers plan raid nights in Officers, Raid nights.")
 		card.by:SetText(found and ("Planned by " .. found.by) or "")
 		local mine = found and Share.Answer(found.id, me)
 		for _, b in ipairs(card.buttons) do
-			b:SetShown(found ~= nil and not past)
+			b:SetShown(found ~= nil and not past and not found.ns)
 			UI.Lit(b, mine == b.status, b.color)
 		end
 
@@ -242,7 +242,7 @@ do
 				seen[name] = true
 				local m = ns.roster[name]
 				who[#who + 1] = {
-					name = name, player = name, status = status, answer = LABEL[status] or "No answer", role = slot[name] or "",
+					name = name, player = name, status = status, answer = LABEL[status] or (found.ns and "" or "No answer"), role = slot[name] or "",
 					online = m and m.online or false, there = found.came and (came[name] and "Was there" or "Missed") or "",
 				}
 			end
@@ -257,7 +257,7 @@ do
 			return a.name < b.name
 		end)
 		people:SetData(who)
-		local counts = found and ns.Counts(found.id)
+		local counts = found and not found.ns and ns.Counts(found.id)
 		card.counts:SetText(counts and ("%d coming, %d maybe, %d can't"):format(counts.yes, counts.maybe, counts.no) or "")
 	end
 
