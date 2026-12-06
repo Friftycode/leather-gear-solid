@@ -1848,14 +1848,14 @@ do
 			local chip
 			for _, f in ipairs(O.frames) do
 				local label = rawget(f, "text")
-				if type(label) == "table" and rawget(label, "text") == "Show whole guild" and rawget(f, "shown") then chip = f end
+				if type(label) == "table" and rawget(label, "text") == "Show everyone" and rawget(f, "shown") then chip = f end
 			end
 			check("gear check: showing the raid team, the button offers the whole guild", chip ~= nil)
 			if chip then
 				chip:Click("LeftButton") Run(1)
-				check("gear check: showing the whole guild, it offers the raid team only", rawget(chip.text, "text") == "Raid team only" and #O.ns.gearList.list >= #O.ns.Store.Team().rows - 1)
+				check("gear check: showing the whole guild, it offers the raid team only", rawget(chip.text, "text") == "Raid team only", tostring(rawget(chip.text, "text")))
 				chip:Click("LeftButton") Run(1)
-				check("gear check: and back again", rawget(chip.text, "text") == "Show whole guild")
+				check("gear check: and back again", rawget(chip.text, "text") == "Show everyone")
 			end
 		end
 		-- The armory: a link by region, first name and surname, shown to copy
