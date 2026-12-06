@@ -42,7 +42,23 @@ end
 -- and what changed in the guild.
 
 do
-	local motd, todo, raid, notices, news
+	local motd, todo, notices, news
+	local tiles = {}
+
+	local function Tone(text, color)
+		text:SetTextColor(color[1], color[2], color[3])
+	end
+
+	-- How long until a raid night, counted in days of the calendar
+	local function Until(at)
+		local now = ns.Now()
+		if at <= now then return "now" end
+		local t = date("*t", now)
+		local midnight = time({ year = t.year, month = t.month, day = t.day, hour = 0 })
+		local days = math.floor((at - midnight) / 86400)
+		if days <= 0 then return "today" end
+		return days == 1 and "tomorrow" or ("in " .. days .. " days")
+	end
 
 	-- What this player still has to do, each with the page that settles it; the page shows the first four
 	local function ForYou()
@@ -101,31 +117,59 @@ do
 			end
 		end
 
-		local event = Share.Events()[1]
-		raid.event = event or false
-		raid.name:SetText(event and event.name or "No raid night is planned yet.")
-		raid.when:SetText(event and ns.When(event.at, event.to) or "")
-		raid.note:SetText(event and event.note or "")
-		-- A raid night without sign-ups is only told: no answers, nobody counted
-		local signs = event ~= nil and not event.ns
-		local counts = signs and ns.Counts(event.id)
-		raid.counts:SetText(counts and ("%d coming, %d maybe, %d can't"):format(counts.yes, counts.maybe, counts.no) or "")
-		local mine = event and Share.Answer(event.id, me)
-		for _, b in ipairs(raid.buttons) do
-			b:SetShown(signs)
-			UI.Lit(b, mine == b.status, b.color)
-		end
-		raid.more:SetShown(signs)
+		-- Under the lines there are, so the guild news moves up when little is asked of the player
+		todo:SetHeight(24 + math.max(1, math.min(#items, #todo.lines)) * 24)
 
+		-- The four fields along the top: the next raid, the player's place, the Onyxia key, the wishlist
+		local event = Share.Events()[1]
+		tiles.raid.value:SetText(event and date("%a %d %b", event.at) or "None planned")
+		Tone(tiles.raid.value, event and C.accent or C.muted)
+		tiles.raid.sub:SetText(event and (date("%H:%M", event.at) .. (event.to and (" to " .. date("%H:%M", event.to)) or "") .. ", " .. Until(event.at)) or "")
+		tiles.raid.tip = event and { event.name, event.note } or false
+		local team, row
+		if g then
+			local list, main = Store.Teams()
+			for _, t in ipairs(list) do
+				for _, r in ipairs(t.rows) do
+					if r.p == me and (not row or t.id == main) then team, row = t, r end
+				end
+			end
+		end
+		tiles.place.value:SetText(row and (team.name .. ", " .. row.r) or "Not placed")
+		Tone(tiles.place.value, row and C.text or C.muted)
+		local m = ns.roster[me]
+		tiles.place.sub:SetText(row and ((Store.RowSpec(row) and (Store.RowSpec(row) .. " ") or "") .. (row.pc or m and m.class or "")) or "")
+		local key = Share.OnyxiaText(Share.Profile(me), "Yes", "No")
+		tiles.key.value:SetText(key ~= "" and key or "No")
+		Tone(tiles.key.value, (key == "Yes" or key == "Worn") and C.good or (key == "In bag" or key == "In bank") and C.amber or C.bad)
+		local wished = g and Store.Count(me) or 0
+		tiles.wish.value:SetText(wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty")
+		Tone(tiles.wish.value, wished > 0 and C.text or C.amber)
+		local lockAt = Store.LockAt()
+		tiles.wish.sub:SetText(Store.Locked() and "Locked" or lockAt and ("Locks " .. date("%d %b, %H:%M", lockAt)) or "")
+
+		-- Each notice as high as its text: the headline, who wrote it and when, then the text
 		local list = Share.Notices()
+		local y, floor = -26, -notices.height
 		for i, box in ipairs(notices.boxes) do
 			local n = list[i]
-			box:SetShown(n ~= nil)
 			if n then
 				box.title:SetText(n.title)
 				box.meta:SetText(n.by .. ", " .. UI.Ago(n.at))
 				box.text:SetText(n.text)
+				local height = 34 + math.max(14, math.ceil(box.text:GetStringHeight() or 14))
+				-- One that would run over the bottom is cut there, and the ones after it wait
+				local room = y - floor
+				if i > 1 and room < 60 then n = nil else
+					box.text:SetHeight(math.max(14, math.min(height, room) - 34))
+					box:SetHeight(math.min(height, room))
+					box:ClearAllPoints()
+					box:SetPoint("TOPLEFT", 0, y)
+					box.rule:SetShown(i > 1)
+					y = y - math.min(height, room) - 14
+				end
 			end
+			box:SetShown(n ~= nil)
 		end
 		notices.empty:SetShown(#list == 0)
 
@@ -137,31 +181,102 @@ do
 	end
 
 	local function Build(page)
+		local full = W - PAD * 2 - 8
+		-- The player's own standing first: four fields along the top, each the way to its page
+		local tileW, tileH = math.floor((full - 18) / 4), 56
+		local function Tile(i, key, title, target)
+			local tile = CreateFrame("Button", nil, page)
+			tile:SetSize(tileW, tileH)
+			tile:SetPoint("TOPLEFT", PAD + 4 + (i - 1) * (tileW + 6), -8)
+			UI.Box(tile, C.card, C.line)
+			tile.label = UI.Text(tile, "small", C.muted)
+			tile.label:SetPoint("TOPLEFT", 9, -7)
+			tile.label:SetText(title)
+			tile.value = UI.Text(tile, "title")
+			tile.value:SetPoint("TOPLEFT", 9, -20)
+			tile.value:SetWidth(tileW - 18)
+			tile.value:SetWordWrap(false)
+			tile.sub = UI.Text(tile, "small", C.sec)
+			tile.sub:SetPoint("TOPLEFT", 9, -38)
+			tile.sub:SetWidth(tileW - 18)
+			tile.sub:SetWordWrap(false)
+			tile.tip = false
+			tile:SetScript("OnClick", function() UI.Open(target) end)
+			tile:SetScript("OnEnter", function(self)
+				for _, edge in ipairs(self.edges) do edge:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.8) end
+				if not self.tip then return end
+				GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+				GameTooltip:SetText(self.tip[1], 1, 1, 1)
+				if self.tip[2] and self.tip[2] ~= "" then GameTooltip:AddLine(self.tip[2], 0.8, 0.76, 0.69, true) end
+				GameTooltip:Show()
+			end)
+			tile:SetScript("OnLeave", function(self)
+				for _, edge in ipairs(self.edges) do edge:SetColorTexture(C.line[1], C.line[2], C.line[3], 1) end
+				GameTooltip_Hide()
+			end)
+			tiles[key] = tile
+		end
+		Tile(1, "raid", "Next raid night", "nights")
+		Tile(2, "place", "Your place", "roster")
+		Tile(3, "key", "Onyxia key", "gear")
+		Tile(4, "wish", "Wishlist", "wish")
+		tiles.key.sub:SetText("Drakefire Amulet")
+		ns.homeTiles = tiles
+
 		local label = UI.Label(page, "Message of the day")
-		label:SetPoint("TOPLEFT", PAD + 4, -8)
+		label:SetPoint("TOPLEFT", PAD + 4, -8 - tileH - 10)
 		motd = UI.Text(page, "body")
-		motd:SetPoint("TOPLEFT", PAD + 4, -22)
-		motd:SetWidth(W - PAD * 2 - 8)
+		motd:SetPoint("TOPLEFT", PAD + 4, -8 - tileH - 24)
+		motd:SetWidth(full)
 		motd:SetHeight(26)
 		motd:SetJustifyV("TOP")
 		if motd.SetNonSpaceWrap then motd:SetNonSpaceWrap(true) end
 
-		local top = -58
+		local top = -8 - tileH - 24 - 26 - 12
 		local gap = 28
-		local leftW = math.floor((W - PAD * 2 - 8 - gap) / 2)
+		local rightW = 300
+		local leftW = full - gap - rightW
 		local rightX = PAD + 4 + leftW + gap
-		local rightW = W - rightX - PAD - 4
 
-		todo = UI.Section(page, "For you", leftW, 120)
-		todo:SetPoint("TOPLEFT", PAD + 4, top)
+		-- The officers' notices have the wide column, with room to read them
+		local noticesH = H + top - 8
+		notices = UI.Section(page, "Notices", leftW, noticesH)
+		notices:SetPoint("TOPLEFT", PAD + 4, top)
+		notices.height = noticesH
+		notices.empty = UI.Note(notices, "Nothing from the officers right now.")
+		notices.empty:SetPoint("TOPLEFT", 0, -26)
+		notices.boxes = {}
+		for i = 1, 5 do
+			local box = CreateFrame("Frame", nil, notices)
+			box:SetSize(leftW, 60)
+			box.title = UI.Text(box, "bold", C.text)
+			box.title:SetPoint("TOPLEFT")
+			box.title:SetWidth(leftW)
+			box.title:SetWordWrap(false)
+			box.meta = UI.Text(box, "small", C.muted)
+			box.meta:SetPoint("TOPLEFT", 0, -16)
+			box.text = UI.Text(box, "body", C.sec)
+			box.text:SetPoint("TOPLEFT", 0, -32)
+			box.text:SetWidth(leftW)
+			box.text:SetJustifyV("TOP")
+			if box.text.SetNonSpaceWrap then box.text:SetNonSpaceWrap(true) end
+			box.rule = UI.Line(box, { C.line[1], C.line[2], C.line[3], 0.4 })
+			box.rule:SetHeight(1)
+			box.rule:SetPoint("TOPLEFT", 0, 7)
+			box.rule:SetPoint("TOPRIGHT", 0, 7)
+			notices.boxes[i] = box
+		end
+
+		todo = UI.Section(page, "For you", rightW, 120)
+		todo:SetPoint("TOPLEFT", rightX, top)
 		todo.lines = {}
 		for i = 1, 4 do
 			local line = CreateFrame("Frame", nil, todo)
-			line:SetSize(leftW, 22)
+			line:SetSize(rightW, 22)
 			line:SetPoint("TOPLEFT", 0, -24 - (i - 1) * 24)
 			line.text = UI.Text(line, "body")
 			line.text:SetPoint("LEFT")
-			line.text:SetWidth(leftW - 90)
+			line.text:SetWidth(rightW - 90)
 			line.text:SetWordWrap(false)
 			line.button = UI.Button(line, "", 80, 22)
 			line.button:SetPoint("RIGHT")
@@ -170,36 +285,11 @@ do
 			todo.lines[i] = line
 		end
 
-		raid = UI.Section(page, "Next raid night", leftW, 122)
-		raid:SetPoint("TOPLEFT", todo, "BOTTOMLEFT", 0, -14)
-		raid.event = false
-		raid.name = UI.Text(raid, "title")
-		raid.name:SetPoint("TOPLEFT", 0, -24)
-		raid.when = UI.Text(raid, "body", C.sec)
-		raid.when:SetPoint("TOPLEFT", 0, -44)
-		raid.counts = UI.Text(raid, "small", C.muted)
-		raid.counts:SetPoint("TOPRIGHT", 0, -45)
-		raid.note = UI.Note(raid, "")
-		raid.note:SetPoint("TOPLEFT", 0, -62)
-		raid.note:SetWidth(leftW)
-		raid.note:SetHeight(24)
-		raid.buttons = {}
-		for i, answer in ipairs(ANSWERS) do
-			local b = UI.Button(raid, answer[2], 80, 24, "chip")
-			b:SetPoint("TOPLEFT", (i - 1) * 86, -94)
-			b.status, b.color = answer[1], answer[3]
-			b:SetScript("OnClick", function() if raid.event then Share.Sign(raid.event.id, answer[1]) end end)
-			raid.buttons[i] = b
-		end
-		raid.more = UI.Button(raid, "Who is coming", 110, 22)
-		raid.more:SetPoint("TOPRIGHT", 0, -95)
-		raid.more:SetScript("OnClick", function() UI.Open("nights") end)
-
-		-- Under the raid: the latest of what happened in the guild; the whole list is on the Info page
-		local newsH = H + top - 120 - 14 - 122 - 14 - 8
-		local wall = UI.Section(page, "Guild news", leftW, newsH)
-		wall:SetPoint("TOPLEFT", raid, "BOTTOMLEFT", 0, -14)
-		news = UI.Table(wall, leftW + 12, newsH - 22, {
+		-- Under it: the latest of what happened in the guild; the whole list is on the Info page
+		local newsH = H + top - 120 - 14 - 8
+		local wall = UI.Section(page, "Guild news", rightW, newsH)
+		wall:SetPoint("TOPLEFT", todo, "BOTTOMLEFT", 0, -14)
+		news = UI.Table(wall, rightW + 12, newsH - 22, {
 			{ key = "text" },
 			{ key = "when", w = 70, align = "RIGHT", font = "small", color = C.muted },
 		}, 20, {
@@ -210,40 +300,6 @@ do
 			end,
 		})
 		news:SetPoint("TOPLEFT", -12, -22)
-
-		-- The right column is the officers' notices, with room to read them
-		local noticesH = H + top - 8
-		local boxH = math.floor((noticesH - 24) / 3)
-		notices = UI.Section(page, "Notices", rightW, noticesH)
-		notices:SetPoint("TOPLEFT", rightX, top)
-		notices.empty = UI.Note(notices, "Nothing from the officers right now.")
-		notices.empty:SetPoint("TOPLEFT", 0, -26)
-		notices.boxes = {}
-		for i = 1, 3 do
-			local box = CreateFrame("Frame", nil, notices)
-			box:SetSize(rightW, boxH - 8)
-			box:SetPoint("TOPLEFT", 0, -26 - (i - 1) * boxH)
-			-- The headline has the line to itself; who wrote it and when stand under it
-			box.title = UI.Text(box, "bold")
-			box.title:SetPoint("TOPLEFT")
-			box.title:SetWidth(rightW)
-			box.title:SetWordWrap(false)
-			box.meta = UI.Text(box, "small", C.muted)
-			box.meta:SetPoint("TOPLEFT", 0, -16)
-			box.text = UI.Text(box, "body", C.sec)
-			box.text:SetPoint("TOPLEFT", 0, -32)
-			box.text:SetWidth(rightW)
-			box.text:SetHeight(boxH - 8 - 34)
-			box.text:SetJustifyV("TOP")
-			if box.text.SetNonSpaceWrap then box.text:SetNonSpaceWrap(true) end
-			if i > 1 then
-				local rule = UI.Line(box, { C.line[1], C.line[2], C.line[3], 0.4 })
-				rule:SetHeight(1)
-				rule:SetPoint("TOPLEFT", 0, 6)
-				rule:SetPoint("TOPRIGHT", 0, 6)
-			end
-			notices.boxes[i] = box
-		end
 	end
 
 	ns.Pages[#ns.Pages + 1] = {

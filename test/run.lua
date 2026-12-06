@@ -1866,6 +1866,22 @@ do
 		O.ns.Store.SetTeams(before, main) Run(30)
 	end
 
+	do
+		-- Home: the player's own standing along the top
+		O.ns.UI.Open("home") Run(1)
+		local tiles, me = O.ns.homeTiles, O.ns.Me()
+		local wished = O.ns.Store.Count(me)
+		check("home: the wishlist field says how many items, or Empty", rawget(tiles.wish.value, "text") == (wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty"), rawget(tiles.wish.value, "text"))
+		local key = O.ns.Share.OnyxiaText(O.ns.Share.Profile(me), "Yes", "No")
+		check("home: the Onyxia key field says what the gear check says", rawget(tiles.key.value, "text") == (key ~= "" and key or "No"), rawget(tiles.key.value, "text"))
+		local event = O.ns.Share.Events()[1]
+		check("home: the raid field has the next raid night's day, or none", rawget(tiles.raid.value, "text") == (event and os.date("%a %d %b", event.at) or "None planned"), rawget(tiles.raid.value, "text"))
+		local placed
+		for _, t in ipairs((O.ns.Store.Teams())) do for _, r in ipairs(t.rows) do if r.p == me then placed = true end end end
+		check("home: the place field names the team and the role, or Not placed", (rawget(tiles.place.value, "text") == "Not placed") == (not placed), rawget(tiles.place.value, "text"))
+		tiles.wish.handlers.OnClick(tiles.wish) Run(1)
+		check("home: a field is the way to its page", O.ns.db.ui.page == "wish", tostring(O.ns.db.ui.page))
+	end
 	O.ns.UI.Open("members") Run(1)
 	local card = O.ns.memberCard
 	card:Fill(O.ns.Me())
