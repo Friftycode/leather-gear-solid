@@ -1843,6 +1843,40 @@ do
 		O.ns.UI.Open("gear") Run(1)
 		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
 		check("gear check: and No once it is gone", row ~= nil and row.ony == "No")
+		-- Stats: read as the character window has them, sent with the gear, shown under it
+		do
+			local G = client.ns.Gear
+			check("stats: a client that tells none sends none, and the sheet still goes", O.ns.Gear.Of(who) == nil or O.ns.Gear.Of(who).st == nil)
+			local env = client.env
+			env.GetInventoryItemLink = function(_, slot) return slot == 1 and "|cffa335ee|Hitem:16929:0::::|h[x]|h|r" or nil end
+			env.GetDetailedItemLevelInfo = function() return 66 end
+			env.UnitHealthMax = function() return 3444 end
+			env.UnitPowerType = function() return 0 end
+			env.UnitPowerMax = function() return 4345 end
+			env.UnitStat = function(_, i) return 10 * i, 40 + i end
+			env.UnitArmor = function() return 500, 812 end
+			env.UnitAttackPower = function() return 30, 5, 0 end
+			env.GetCritChance = function() return 4.26 end
+			env.GetSpellBonusDamage = function(school) return school == 6 and 312 or 250 end
+			env.GetSpellCritChance = function(school) return school == 3 and 9.94 or 3 end
+			env.GetSpellBonusHealing = function() return 280 end
+			env.GetDodgeChance = function() return 5.5 end
+			env.UnitResistance = function(_, school) return 0, school == 2 and 96 or 12 end
+			G.UpdateMe() Run(30)
+			local sheet = O.ns.Gear.Of(who)
+			local st = sheet and sheet.st
+			check("stats: health, mana, the five attributes and armor reach the guild", st ~= nil and st[1] == 3444 and st[2] == 4345 and st[3] == 41 and st[7] == 45 and st[8] == 812, st and table.concat(st, ","))
+			check("stats: attack power, the best school's spell power and crit, healing, dodge and resistances", st ~= nil and st[9] == 35 and st[10] == 43 and st[11] == 312 and st[12] == 280 and st[13] == 99 and st[14] == 55 and st[15] == 96 and st[16] == 12, st and table.concat(st, ","))
+			check("stats: a chance is shown as a percent, a number as it is", O.ns.Gear.StatText(sheet, 10) == "4.3%" and O.ns.Gear.StatText(sheet, 1) == "3444" and O.ns.Gear.StatText(nil, 1) == "")
+			env.UnitHealthMax = function() return 3900 end
+			G.UpdateMe() Run(30)
+			check("stats: a buff alone does not send the sheet again", O.ns.Gear.Of(who).st[1] == 3444)
+			env.UnitPowerType = function() return 1 end
+			env.GetInventoryItemLink = function(_, slot) return slot == 1 and "|cffa335ee|Hitem:16930:0::::|h[x]|h|r" or nil end
+			G.UpdateMe() Run(30)
+			check("stats: a warrior has no mana to show, and new gear brings the new numbers", O.ns.Gear.Of(who).st[2] == 0 and O.ns.Gear.Of(who).st[1] == 3900)
+			O.ns.UI.Open("gear") Run(1)
+		end
 		-- The toggle over the list says what a click shows, and changes with it
 		do
 			local chip

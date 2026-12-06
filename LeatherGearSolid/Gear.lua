@@ -31,9 +31,77 @@ Share.Define({
 				miss[i] = slot
 			end
 		end
-		return { items = items, miss = miss, il = math.max(0, math.min(9999, math.floor(tonumber(r.il) or 0))) }
+		-- The character's numbers, in the order of Gear.STATS; a sheet from before they were sent has none
+		local stats
+		if type(r.st) == "table" and #r.st == #Gear.STATS then
+			stats = {}
+			for i = 1, #Gear.STATS do stats[i] = math.max(0, math.min(999999, math.floor(tonumber(r.st[i]) or 0))) end
+		end
+		return { items = items, miss = miss, il = math.max(0, math.min(9999, math.floor(tonumber(r.il) or 0))), st = stats }
 	end,
 })
+
+-- What the character window tells of a character, as it stood when the gear was last shared: buffs worn
+-- then are in it. Chances are kept in tenths of a percent.
+Gear.STATS = {
+	{ "Health" }, { "Mana" }, { "Strength" }, { "Agility" }, { "Stamina" }, { "Intellect" }, { "Spirit" }, { "Armor" },
+	{ "Attack power" }, { "Crit chance", true }, { "Spell power" }, { "Healing" }, { "Spell crit", true }, { "Dodge", true },
+	{ "Fire resistance" }, { "Shadow resistance" },
+}
+
+local function Number(read, ...)
+	if type(read) ~= "function" then return nil end
+	local out = { pcall(read, ...) }
+	if not out[1] then return nil end
+	table.remove(out, 1)
+	for i, v in ipairs(out) do
+		if type(v) ~= "number" or ns.IsSecret(v) then out[i] = false end
+	end
+	return out
+end
+
+-- nil where this client does not tell them
+local function Stats()
+	local function One(read, pick, ...)
+		local out = Number(read, ...)
+		return out and out[pick] or nil
+	end
+	local stats = {}
+	stats[1] = One(UnitHealthMax, 1, "player")
+	-- Mana only: a warrior's rage and a rogue's energy say nothing of gear
+	stats[2] = One(UnitPowerType, 1, "player") == 0 and One(UnitPowerMax, 1, "player", 0) or 0
+	for i = 1, 5 do stats[2 + i] = One(UnitStat, 2, "player", i) end
+	stats[8] = One(UnitArmor, 2, "player")
+	local ap = Number(UnitAttackPower, "player")
+	stats[9] = ap and ap[1] and (ap[1] + (ap[2] or 0) + (ap[3] or 0)) or nil
+	local crit = One(GetCritChance, 1)
+	stats[10] = crit and crit * 10
+	-- The best of the schools, holy to arcane
+	local power, spellCrit = 0, 0
+	for school = 2, 7 do
+		power = math.max(power, One(GetSpellBonusDamage, 1, school) or 0)
+		spellCrit = math.max(spellCrit, One(GetSpellCritChance, 1, school) or 0)
+	end
+	stats[11], stats[13] = power, spellCrit * 10
+	stats[12] = One(GetSpellBonusHealing, 1) or 0
+	local dodge = One(GetDodgeChance, 1)
+	stats[14] = dodge and dodge * 10 or 0
+	stats[15] = One(UnitResistance, 2, "player", 2) or 0
+	stats[16] = One(UnitResistance, 2, "player", 5) or 0
+	for i = 1, #Gear.STATS do
+		if type(stats[i]) ~= "number" then return nil end
+		stats[i] = math.max(0, math.floor(stats[i] + 0.5))
+	end
+	return stats
+end
+
+-- A stat as the card shows it
+function Gear.StatText(sheet, i)
+	local value = sheet and sheet.st and sheet.st[i]
+	if not value then return "" end
+	if Gear.STATS[i][2] then return ("%.1f%%"):format(value / 10) end
+	return tostring(value)
+end
 
 local function ItemLevel(link)
 	local detailed = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
@@ -68,11 +136,13 @@ local function Sheet()
 			if ENCHANTED[slot] and (enchant == "" or enchant == "0") then miss[#miss + 1] = slot end
 		end
 	end
-	return { items = items, miss = miss, il = count > 0 and math.floor(sum / count * 10 + 0.5) or 0 }
+	return { items = items, miss = miss, il = count > 0 and math.floor(sum / count * 10 + 0.5) or 0, st = Stats() }
 end
 
+-- The gear alone: a buff that comes and goes changes the numbers, and is no reason to send the sheet again.
+-- A sheet that has numbers for the first time goes out once.
 local function Signature(sheet)
-	return table.concat(sheet.items, ",") .. "|" .. table.concat(sheet.miss, ",") .. "|" .. sheet.il
+	return table.concat(sheet.items, ",") .. "|" .. table.concat(sheet.miss, ",") .. "|" .. sheet.il .. "|" .. (sheet.st and "s" or "")
 end
 
 local tries = 0

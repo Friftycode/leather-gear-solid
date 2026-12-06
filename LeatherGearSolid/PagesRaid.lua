@@ -411,6 +411,13 @@ do
 		local missing, empty = {}, {}
 		for _, slot in ipairs(sheet and sheet.miss or {}) do missing[slot] = true end
 		for _, slot in ipairs(sheet and Gear.Empty(sheet) or {}) do empty[slot] = true end
+		local stats = sheet and sheet.st
+		card.statsHead:SetShown(stats ~= nil)
+		card.statsRule:SetShown(stats ~= nil)
+		for i, line in ipairs(card.stats) do
+			line:SetShown(stats ~= nil)
+			if stats then line.value:SetText(Gear.StatText(sheet, i)) end
+		end
 		for i, line in ipairs(card.lines) do
 			local slot = Gear.SLOTS[i]
 			line:SetShown(sheet ~= nil)
@@ -508,6 +515,29 @@ do
 			end)
 			line:SetScript("OnLeave", GameTooltip_Hide)
 			card.lines[i] = line
+		end
+		-- Under the gear: the character's numbers, as the character window has them
+		local top = -54 - perCol * 27 - 8
+		card.statsHead = UI.Label(card, "Stats")
+		card.statsHead:SetPoint("TOPLEFT", 14, top)
+		card.statsRule = UI.Line(card)
+		card.statsRule:SetHeight(1)
+		card.statsRule:SetPoint("TOPLEFT", 14, top - 15)
+		card.statsRule:SetPoint("TOPRIGHT", -14, top - 15)
+		card.stats = {}
+		local perStat = math.ceil(#Gear.STATS / 2)
+		for i, stat in ipairs(Gear.STATS) do
+			local col, row = math.floor((i - 1) / perStat), (i - 1) % perStat
+			local line = CreateFrame("Frame", nil, card)
+			line:SetSize(colW, 15)
+			line:SetPoint("TOPLEFT", 14 + col * (colW + 12), top - 20 - row * 15)
+			if row % 2 == 0 then UI.Fill(line, { 1, 1, 1, 0.03 }) end
+			line.label = UI.Label(line, stat[1])
+			line.label:SetPoint("LEFT", 4, 0)
+			line.value = UI.Text(line, "small")
+			line.value:SetPoint("RIGHT", -4, 0)
+			line.value:SetJustifyH("RIGHT")
+			card.stats[i] = line
 		end
 	end
 

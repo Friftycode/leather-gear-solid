@@ -94,6 +94,21 @@ for name, g in pairs(GEAR) do
 	end
 	c.env.GetDetailedItemLevelInfo = function() return g[1] end
 	c.env.GetItemCount = function(item) return item == 16309 and g[3] and 1 or 0 end
+	-- The numbers of the character window, by class
+	local caster = class == "Mage" or class == "Warlock" or class == "Priest" or class == "Druid" or class == "Paladin"
+	local seed = #name
+	c.env.UnitHealthMax = function() return caster and 3400 + seed * 31 or 5200 + seed * 47 end
+	c.env.UnitPowerType = function() return (class == "Warrior" and 1) or (class == "Rogue" and 3) or 0 end
+	c.env.UnitPowerMax = function() return 4100 + seed * 38 end
+	c.env.UnitStat = function(_, i) local base = caster and { 45, 50, 134, 179, 140 } or { 212, 96, 248, 34, 52 } return base[i], base[i] + seed % 7 end
+	c.env.UnitArmor = function() return 0, caster and 812 + seed * 9 or 5460 + seed * 21 end
+	c.env.UnitAttackPower = function() return caster and 35 or 640 + seed * 6, 0, 0 end
+	c.env.GetCritChance = function() return caster and 4.3 or 14.6 + seed % 5 end
+	c.env.GetSpellBonusDamage = function() return caster and 268 + seed * 4 or 0 end
+	c.env.GetSpellBonusHealing = function() return caster and 301 + seed * 5 or 0 end
+	c.env.GetSpellCritChance = function() return caster and 6.9 + seed % 4 or 0 end
+	c.env.GetDodgeChance = function() return caster and 3.4 or 11.2 + seed % 6 end
+	c.env.UnitResistance = function(_, school) return 0, school == 2 and 60 + seed * 3 or 10 end
 	local chain, done = c.ns.Share.ONYXIA_CHAIN.Alliance, {}
 	for i = 1, g[4] or 0 do done[chain[i]] = true end
 	c.env.C_QuestLog = { IsQuestFlaggedCompleted = function(q) return done[q] == true end }
