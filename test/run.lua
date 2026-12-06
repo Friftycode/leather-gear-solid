@@ -311,6 +311,13 @@ check("stacks of one item are added up", #tabs[1].items == 2 and tabs[1].items[1
 check("a tab the rank cannot see is never asked for", #queried == 2 and queried[1] == 1 and queried[2] == 3)
 check("bank gold is shared", gold and gold.c == 1234567)
 A.ns.UI.Open("bank") Run(1)
+do
+	local at, names = {}, {}
+	for i, tab in ipairs(A.ns.UI.frame and A.ns.UI.frame.tabs or {}) do at[tab.name] = i end
+	local page
+	for _, p in ipairs(A.ns.Pages) do if p.key == "bank" then page = p end end
+	check("the bank has a tab of its own, between Professions and Officers", page.group == "Bank" and (not next(at) or (at.Bank == at.Professions + 1 and at.Officers == at.Bank + 1)))
+end
 check("bank gold shows each coin with its icon, without a label", A.ns.bankPage.gold:GetText():find("^123|TInterface\\MoneyFrame\\UI%-GoldIcon") ~= nil
 	and A.ns.bankPage.gold:GetText():find("45|T", 1, true) ~= nil and A.ns.bankPage.gold:GetText():find("67|T", 1, true) ~= nil, A.ns.bankPage.gold:GetText())
 check("bank gold says when it was seen; who saw it waits in the tooltip", A.ns.bankPage.seen:GetText():find("^Seen ") ~= nil and A.ns.bankPage.seen:GetText():find(" by ", 1, true) == nil and A.ns.bankPage.seen.by == "Brom Ashdown")
@@ -506,10 +513,10 @@ end
 A.ns.UI.Open("members") Run(1)
 local listed, marked = Listed()
 check("the left list holds the pages of the picked tab", listed == 5 and marked == "members")
-check("there is a name tab for every group and one for the settings", #rawget(window, "tabs") == 5)
+check("there is a name tab for every group and one for the settings", #rawget(window, "tabs") == 6)
 rawget(window, "strip"):SetTab(2) Run(1)
 check("a name tab opens its own pages, the loot pages among the raid ones", Group() == "Raids" and Listed() == 7)
-rawget(window, "strip"):SetTab(5) Run(1)
+rawget(window, "strip"):SetTab(6) Run(1)
 check("the last name tab is the settings", A.ns.db.ui.page == "settings" and Listed() == 0)
 A.ns.UI.Open("members") Run(1)
 local function Heads()
