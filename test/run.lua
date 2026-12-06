@@ -2002,6 +2002,12 @@ do
 		O.ns.UI.Open("gear") Run(1)
 		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
 		check("gear check: the key in the bags and not round the neck says In bag", row ~= nil and row.ony == "In bag" and O.ns.Share.Profile(who).ow == 0, row and row.ony)
+		client.env.GetItemCount = function(item, bank) return item == 16309 and bank and 1 or 0 end
+		Event(client, "BAG_UPDATE_DELAYED") Run(30)
+		O.ns.UI.Open("gear") Run(1)
+		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
+		check("gear check: moved to the bank, it says In bank by itself", row ~= nil and row.ony == "In bank" and O.ns.Share.Profile(who).ow == 2, row and row.ony)
+		client.env.GetItemCount = function(item) return item == 16309 and 1 or 0 end
 		client.env.GetInventoryItemID = function(_, slot) return slot == 2 and 16309 or nil end
 		Event(client, "PLAYER_EQUIPMENT_CHANGED", 2) Run(30)
 		O.ns.UI.Open("gear") Run(1)

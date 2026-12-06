@@ -428,7 +428,7 @@ do
 			{ key = "player", title = "Player" },
 			{ key = "role", title = "Role", w = 48 },
 			{ key = "il", title = "iLvl", w = 38, align = "RIGHT", color = C.accent },
-			{ key = "ony", title = "Ony key", w = 52, align = "RIGHT" },
+			{ key = "ony", title = "Ony key", w = 56, align = "RIGHT" },
 			{ key = "miss", title = "No ench.", w = 54, align = "RIGHT", color = C.amber },
 		}, 22, {
 			empty = "Nobody to show. The raid team is set under Officers, Raid team.",
@@ -444,7 +444,7 @@ do
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
 				local rc = ns.ROLE_COLOR[d.role] or C.muted
 				row.cells.role:SetTextColor(rc[1], rc[2], rc[3])
-				local oc = (d.ony == "Yes" or d.ony == "Worn") and C.good or d.ony == "In bag" and C.amber or C.bad
+				local oc = (d.ony == "Yes" or d.ony == "Worn") and C.good or (d.ony == "In bag" or d.ony == "In bank") and C.amber or C.bad
 				row.cells.ony:SetTextColor(oc[1], oc[2], oc[3])
 				row:SetAlpha(d.shared and 1 or 0.6)
 			end,

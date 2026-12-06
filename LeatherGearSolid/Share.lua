@@ -558,8 +558,8 @@ Define({
 		if total < 1 or total > 40 or done < 0 or done > total then done, total = nil, nil end
 		-- Which of the quests are done, one letter each: 1 done, 0 not yet
 		local mask = type(r.om) == "string" and total and #r.om == total and not r.om:find("[^01]") and r.om or nil
-		-- ow: with the key, 1 when it is worn and 0 when it is only in the bags
-		local worn = r.ony == true and (r.ow == 1 or r.ow == 0) and r.ow or nil
+		-- ow: where the key is. 1 worn, 0 in a bag, 2 in the bank
+		local worn = r.ony == true and (r.ow == 1 or r.ow == 0 or r.ow == 2) and r.ow or nil
 		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil, ow = worn, oq = done, ot = total, om = mask }
 	end,
 })
@@ -615,12 +615,16 @@ local function HasOnyxiaKey()
 	return ok and type(have) == "number" and have > 0
 end
 
--- The raid is entered with the amulet round the neck, not in the bags
+-- The raid is entered with the amulet round the neck. Where it is: 1 worn, 0 in a bag, 2 in the bank
 local function WearsOnyxiaKey()
 	if type(GetInventoryItemID) ~= "function" then return nil end
 	local ok, id = pcall(GetInventoryItemID, "player", 2)
 	if not ok then return nil end
-	return id == DRAKEFIRE_AMULET and 1 or 0
+	if id == DRAKEFIRE_AMULET then return 1 end
+	local count = (C_Item and C_Item.GetItemCount) or GetItemCount
+	local counted, carried = pcall(count, DRAKEFIRE_AMULET, false)
+	if not counted or type(carried) ~= "number" then return nil end
+	return carried > 0 and 0 or 2
 end
 
 -- How many quests of the chain to the amulet are done, and how many there are. Nothing where the game
@@ -662,6 +666,7 @@ function Share.UpdateMe()
 	-- With the key in the bags the way to it no longer matters
 	local oq, ot, om, ow
 	if ony then ow = WearsOnyxiaKey() else oq, ot, om = OnyxiaQuests() end
+	Share.keyAt = ow
 	local have = g.profiles and g.profiles[me]
 	if have and Signature(have.p or {}, have.main, have.ony, have.oq, have.ot, have.om, have.ow) == Signature(skills, main, ony, oq, ot, om, ow) then return end
 	Put("P", me, { p = skills, main = main, ony = ony, ow = ow, oq = oq, ot = ot, om = om })
@@ -1022,7 +1027,7 @@ end
 
 function Share.OnyxiaText(profile, yes, no)
 	if not profile then return "" end
-	if profile.ony then return profile.ow == 1 and "Worn" or profile.ow == 0 and "In bag" or yes end
+	if profile.ony then return profile.ow == 1 and "Worn" or profile.ow == 0 and "In bag" or profile.ow == 2 and "In bank" or yes end
 	if profile.oq and profile.ot then return profile.oq .. "/" .. profile.ot end
 	return no
 end
@@ -1031,5 +1036,8 @@ ns.On("PLAYER_EQUIPMENT_CHANGED", function(slot)
 	if Share.started and Share.hadKey and (slot == nil or slot == 2) then ns.Debounce("profile", 5, Share.UpdateMe) end
 end)
 ns.On("BAG_UPDATE_DELAYED", function()
-	if Share.started and HasOnyxiaKey() ~= (Share.hadKey == true) then ns.Debounce("profile", 5, Share.UpdateMe) end
+	if not Share.started then return end
+	local has = HasOnyxiaKey()
+	-- Got or lost, or moved between a bag and the bank
+	if has ~= (Share.hadKey == true) or (has and WearsOnyxiaKey() ~= Share.keyAt) then ns.Debounce("profile", 5, Share.UpdateMe) end
 end)
