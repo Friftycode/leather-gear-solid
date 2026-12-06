@@ -504,7 +504,7 @@ local function MemberCard(parent, width, height)
 	UI.Tip(card.manage, "Rank, notes and removal", "Opens the game's own guild window. WoW: Forever lets only that window change these.")
 	card.note = UI.Edit(card, width - 28, 22, "Officers' note")
 	card.note:SetPoint("BOTTOMLEFT", 14, 38)
-	card.note:SetMaxLetters(200)
+	card.note:SetMaxLetters(Store.NOTE_MAX)
 	card.note.who = false
 	card.note:HookScript("OnEditFocusGained", function(self) self.who = card.member or false end)
 	card.note:HookScript("OnEditFocusLost", function(self)
@@ -948,9 +948,8 @@ do
 		box.name:SetPoint("TOPLEFT", 14, -12)
 		box.sub = UI.Note(box, "")
 		box.sub:SetPoint("TOPLEFT", box.name, "BOTTOMLEFT", 0, -3)
-		local close = UI.Button(box, "X", 24, 22, "chip")
-		close:SetPoint("TOPRIGHT", -10, -10)
-		close:SetScript("OnClick", function() box:Hide() end)
+		local close = UI.Close(box, function() box:Hide() end)
+		close:SetPoint("TOPRIGHT", -4, -4)
 		box.close = close
 		box.tabs = {}
 		for i = 1, #ns.Recipes.order do

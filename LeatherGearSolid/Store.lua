@@ -1697,7 +1697,8 @@ end)
 -- Officers' notes ------------------------------------------------------------------
 -- A note on any player that only officers and the guild master read: it goes only on the officers' channel,
 -- which the game delivers only to those who read officer chat, and is kept only by their addons.
-local NOTE_MAX, NOTE_BATCH = 200, 6
+local NOTE_MAX, NOTE_BATCH = 600, 6
+Store.NOTE_MAX = NOTE_MAX
 
 local function Notes(g)
 	g.notes = g.notes or {}

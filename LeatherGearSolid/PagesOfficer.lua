@@ -122,12 +122,12 @@ do
 			if row.p then card.player:SetTextColor(ns.ClassColor(row.p)) else card.player:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
 			-- A note still being written is saved on the player it was begun on before the card shows another
 			if card.note.who and card.note.who ~= row.p and card.note:HasFocus() then card.note:ClearFocus() end
-			card.note:SetShown(row.p ~= nil)
+			card.noteBox:SetShown(row.p ~= nil)
 			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
 			card.pickLabel:SetText(row.p and ("Swap " .. row.p .. " for a guild member") or "Put a guild member here")
 			card.remove:SetOn(row.p ~= nil)
 			card.lead:SetOn(row.p ~= nil)
-			UI.Lit(card.lead, row.ld == true)
+			card.lead.text:SetText(row.ld == true and "Not raid lead" or "Make raid lead")
 			-- The other teams in their own order, read left to right up to the Remove button
 			local others = {}
 			for _, team in ipairs(teams) do
@@ -517,20 +517,21 @@ do
 		Field(body, "Player", 0, -100)
 		card.player = UI.Text(body, "bold")
 		card.player:SetPoint("TOPLEFT", 0, -118)
-		card.player:SetWidth(240)
+		card.player:SetWidth(226)
 		card.player:SetWordWrap(false)
 		card.remove = UI.Button(body, "Remove player", 104, 22)
-		card.remove:SetPoint("TOPLEFT", 250, -113)
+		card.remove:SetPoint("TOPLEFT", 236, -113)
 		card.remove:SetScript("OnClick", function() Store.RaidPlayer(picked, nil) end)
 		UI.Tip(card.remove, "Remove the player from this place", "The place stays, open for someone else.")
-		card.lead = UI.Button(body, "Raid lead", 80, 22, "chip")
+		-- The game's own button, as Remove player beside it: it says what a click does
+		card.lead = UI.Button(body, "Make raid lead", 108, 22)
 		card.lead:SetPoint("LEFT", card.remove, "RIGHT", 6, 0)
 		card.lead:SetScript("OnClick", function() Store.RaidLead(picked) end)
 
 		-- What only officers and the guild master read about the player
-		card.note = UI.Edit(body, RIGHT_W - 8, 22, "Officers' note")
-		card.note:SetPoint("TOPLEFT", 4, -146)
-		card.note:SetMaxLetters(200)
+		-- Three rows in view; a longer note scrolls
+		card.note, card.noteBox = UI.NoteArea(body, RIGHT_W - 4, 3, "Officers' note", Store.NOTE_MAX)
+		card.noteBox:SetPoint("TOPLEFT", 0, -144)
 		card.note.who = false
 		card.note:HookScript("OnEditFocusGained", function(self)
 			local row = Row()
@@ -546,11 +547,11 @@ do
 		ns.placeCard, card.teamEdit = card, teamEdit
 
 		-- The guild's members: a click puts one in this place
-		card.pickLabel = Field(body, "Put a guild member here", 0, -182)
+		card.pickLabel = Field(body, "Put a guild member here", 0, -212)
 		card.pickLabel:SetWidth(RIGHT_W)
 		card.pickLabel:SetWordWrap(false)
 		search = UI.Edit(body, 200, 22, "Search a name", "search")
-		search:SetPoint("TOPLEFT", 4, -198)
+		search:SetPoint("TOPLEFT", 4, -228)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		toggles.chips = {}
 		local choices = { { "fits", "Right class", 74 }, { "cap", "Level " .. ns.LEVEL_CAP, 58 }, { "free", "Not placed", 70 } }
@@ -561,7 +562,7 @@ do
 			local cx = 214
 			for _, def in ipairs(choices) do
 				local chip = UI.Button(body, def[2], def[3], 22, "chip")
-				chip:SetPoint("TOPLEFT", cx, -198)
+				chip:SetPoint("TOPLEFT", cx, -228)
 				chip:SetScript("OnClick", function()
 					toggles[def[1]] = not toggles[def[1]]
 					UI.Refresh()
@@ -570,7 +571,7 @@ do
 				cx = cx + def[3] + 5
 			end
 		end
-		members = UI.Table(body, RIGHT_W + 8, H - 226 - 2 - TOP, {
+		members = UI.Table(body, RIGHT_W + 8, H - 256 - 2 - TOP, {
 			{ key = "dot", w = 14 },
 			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player" },
@@ -587,7 +588,7 @@ do
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
 			end,
 		})
-		members:SetPoint("TOPLEFT", -8, -226)
+		members:SetPoint("TOPLEFT", -8, -256)
 	end
 
 	ns.Pages[#ns.Pages + 1] = {

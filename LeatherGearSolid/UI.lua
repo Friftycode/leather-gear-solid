@@ -122,11 +122,12 @@ function UI.Box(frame, bg, border)
 	return frame
 end
 
--- An action is the game's own red button, the one the profession window uses. style "chip" is a choice that stays lit while it is on (UI.Lit):
--- the game has no button for that, so it is drawn here, dark with a gold edge when lit.
+-- Every button is the game's own red one, the one the profession window and the game menu use. style "chip"
+-- is a choice that stays lit while it is on (UI.Lit): the same button, held in its highlight with white text,
+-- as the game shows a button that is pressed in. Only a client without that button gets one drawn here.
 function UI.Button(parent, text, width, height, style)
 	local b
-	if style ~= "chip" then
+	do
 		-- The profession window's own red button first, then the older panel button
 		for _, template in ipairs({ "SharedButtonSmallTemplate", "UIPanelButtonTemplate" }) do
 			local ok, native = pcall(CreateFrame, "Button", nil, parent, template)
@@ -140,6 +141,7 @@ function UI.Button(parent, text, width, height, style)
 				b:SetSize(width, math.min(height or 22, 24))
 				b:SetText(text)
 				b.text = b:GetFontString()
+				b.native = true
 				function b:SetOn(enabled) self:SetEnabled(enabled) end
 				break
 			end
@@ -165,6 +167,15 @@ end
 
 -- A chip that is on: gold edge and white text. Off: quiet.
 function UI.Lit(button, on, color)
+	if button.native then
+		-- The game's button, pressed in: its highlight stays and its text turns white
+		if on then pcall(button.LockHighlight, button) else pcall(button.UnlockHighlight, button) end
+		local small = (button:GetHeight() or 22) < 22
+		local font = on and (small and "GameFontHighlightSmall" or "GameFontHighlight") or (small and "GameFontNormalSmall" or "GameFontNormal")
+		if type(button.SetNormalFontObject) == "function" then pcall(button.SetNormalFontObject, button, font) end
+		button.lit = on and true or false
+		return
+	end
 	color = on and (color or C.accent) or nil
 	UI.SetBorder(button, color or C.line)
 	local tc = color or C.sec
@@ -709,6 +720,20 @@ function UI.Confirm(question, detail, yes, onYes)
 	confirm:Raise()
 end
 
+-- A panel of any size set into the page: the game's own inset edge, drawn from its corner and edge pieces so
+-- it keeps its shape small or large. A client without it gets a thin line round the panel.
+function UI.Panel(f, dark)
+	UI.Fill(f, { 0, 0, 0, dark or 0.3 })
+	local ok, slices = pcall(CreateFrame, "Frame", nil, f, "NineSlicePanelTemplate")
+	if ok and slices and NineSliceUtil and NineSliceUtil.ApplyLayoutByName and pcall(NineSliceUtil.ApplyLayoutByName, slices, "InsetFrameTemplate") then
+		if type(slices.SetAllPoints) == "function" then slices:SetAllPoints() end
+		return f
+	end
+	if ok and slices then slices:Hide() end
+	UI.Box(f, nil, { C.line[1], C.line[2], C.line[3], 0.7 })
+	return f
+end
+
 function UI.Note(parent, text, color)
 	local fs = UI.Text(parent, "small", color or C.muted)
 	fs:SetText(text or "")
@@ -720,7 +745,8 @@ end
 function UI.Card(parent, title, width, height)
 	local card = CreateFrame("Frame", nil, parent)
 	card:SetSize(width, height)
-	UI.Box(card, { 0, 0, 0, 0.3 }, { C.line[1], C.line[2], C.line[3], 0.7 })
+	-- Set in as the game sets a panel into its own windows
+	UI.Panel(card)
 	if title then
 		card.title = UI.Label(card, title)
 		card.title:SetPoint("TOPLEFT", 14, -12)
@@ -748,13 +774,35 @@ function UI.Stepper(parent, width, onStep)
 	f:SetSize(width, 24)
 	f.text = UI.Text(f, "body")
 	f.text:SetPoint("CENTER")
-	local prev = UI.Button(f, "<", 26, 22)
+	-- The game's own small gold arrows, as beside the number in the profession window
+	local function Arrow(way, step)
+		local b = CreateFrame("Button", nil, f)
+		b:SetSize(24, 24)
+		local art = "Interface\\Buttons\\UI-SpellbookIcon-" .. way .. "Page-"
+		b:SetNormalTexture(art .. "Up")
+		b:SetPushedTexture(art .. "Down")
+		b:SetDisabledTexture(art .. "Disabled")
+		b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+		b:SetScript("OnClick", function()
+			if PlaySound and SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON then PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) end
+			onStep(step)
+		end)
+		return b
+	end
+	local prev = Arrow("Prev", -1)
 	prev:SetPoint("LEFT")
-	prev:SetScript("OnClick", function() onStep(-1) end)
-	local nextButton = UI.Button(f, ">", 26, 22)
+	local nextButton = Arrow("Next", 1)
 	nextButton:SetPoint("RIGHT")
-	nextButton:SetScript("OnClick", function() onStep(1) end)
+	f.prev, f.next = prev, nextButton
 	return f
+end
+
+-- The game's own close button, the gold cross in the corner of its windows
+function UI.Close(parent, onClick)
+	local ok, b = pcall(CreateFrame, "Button", nil, parent, "UIPanelCloseButton")
+	if not ok or not b then b = UI.Button(parent, "X", 24, 22) end
+	b:SetScript("OnClick", onClick)
+	return b
 end
 
 -- A few lines of text to type
@@ -766,6 +814,79 @@ function UI.TextArea(parent, width, height, placeholder, limit)
 	e.hint:ClearAllPoints()
 	e.hint:SetPoint("TOPLEFT", 8, -9)
 	return e
+end
+
+-- A box a few rows high for a longer text: it wraps, and what does not fit scrolls, with the mouse wheel,
+-- by a thin bar on the right, and by itself to wherever the cursor is. Enter leaves the box.
+-- Returns the edit box, and the frame round it that is placed and shown.
+function UI.NoteArea(parent, width, rows, placeholder, limit)
+	local LINE = 14
+	local seen = rows * LINE
+	local box = CreateFrame("Frame", nil, parent)
+	box:SetSize(width, seen + 12)
+	UI.Panel(box, 0.45)
+	local view = CreateFrame("ScrollFrame", nil, box)
+	view:SetPoint("TOPLEFT", 8, -6)
+	view:SetPoint("BOTTOMRIGHT", -14, 6)
+	local e = CreateFrame("EditBox", nil, view)
+	e:SetMultiLine(true)
+	e:SetAutoFocus(false)
+	e:SetFontObject("GameFontHighlight")
+	e:SetSize(width - 22, seen)
+	e:SetMaxLetters(limit or 400)
+	view:SetScrollChild(e)
+	e.hint = box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	e.hint:SetPoint("TOPLEFT", 8, -8)
+	e.hint:SetText(placeholder or "")
+	local bar = CreateFrame("Frame", nil, box)
+	bar:SetWidth(4)
+	bar:SetPoint("TOPRIGHT", -4, -6)
+	bar:SetPoint("BOTTOMRIGHT", -4, 6)
+	local thumb = bar:CreateTexture(nil, "OVERLAY")
+	thumb:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.6)
+	thumb:SetWidth(4)
+	bar:Hide()
+
+	local function Over()
+		local h = e:GetHeight()
+		return math.max(0, (type(h) == "number" and h or seen) - seen)
+	end
+	local function Scroll(to)
+		local over = Over()
+		to = math.max(0, math.min(over, to or 0))
+		view:SetVerticalScroll(to)
+		bar:SetShown(over > 0)
+		if over > 0 then
+			local len = math.max(10, math.floor(seen * seen / (seen + over)))
+			thumb:SetHeight(len)
+			thumb:ClearAllPoints()
+			thumb:SetPoint("TOP", bar, "TOP", 0, -math.floor((seen - len) * to / over + 0.5))
+		end
+		e.at = to
+	end
+	e.at = 0
+	e:SetScript("OnCursorChanged", function(self, _, y, _, height)
+		if not self:HasFocus() then return end
+		local top, h = -(tonumber(y) or 0), tonumber(height) or LINE
+		if top < self.at then Scroll(top) elseif top + h > self.at + seen then Scroll(top + h - seen) else Scroll(self.at) end
+	end)
+	local function Wheel(_, delta) Scroll(e.at - delta * LINE) end
+	for _, part in ipairs({ box, view, e }) do
+		part:EnableMouseWheel(true)
+		part:SetScript("OnMouseWheel", Wheel)
+	end
+	box:EnableMouse(true)
+	box:SetScript("OnMouseDown", function() e:SetFocus() end)
+	e:SetScript("OnTextChanged", function(self, user)
+		self.hint:SetShown(self:GetText() == "")
+		-- A text put in from outside is read from its start
+		if not user then Scroll(0) else Scroll(self.at) end
+	end)
+	e:SetScript("OnEscapePressed", e.ClearFocus)
+	e:SetScript("OnEnterPressed", e.ClearFocus)
+	e:HookScript("OnEditFocusGained", function(self) UI.activeEdit = self end)
+	e.Scroll, e.box, e.bar = Scroll, box, bar
+	return e, box
 end
 
 function UI.ClassRGB(class)
@@ -1046,9 +1167,8 @@ local function Shell()
 	local title = UI.Text(f, "bold", C.accent)
 	title:SetPoint("TOP", 0, -5)
 	title:SetText("Leather Gear Solid")
-	local close = UI.Button(f, "X", 22, 20)
+	local close = UI.Close(f, function() f:Hide() end)
 	close:SetPoint("TOPRIGHT", -3, -2)
-	close:SetScript("OnClick", function() f:Hide() end)
 	return f, 12
 end
 

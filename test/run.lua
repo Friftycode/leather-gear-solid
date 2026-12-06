@@ -1588,10 +1588,18 @@ do
 			local who = card.player:GetText()
 			if who ~= "Nobody yet" then
 				card.note:SetText("Brings flasks") card.note.handlers.OnEditFocusLost(card.note) Run(1)
-				check("place card: the officers' note of the player is written there", O.ns.Store.Note(who) == "Brings flasks" and card.note:IsShown(), who)
+				check("place card: the officers' note of the player is written there", O.ns.Store.Note(who) == "Brings flasks" and card.noteBox:IsShown(), who)
 				check("place card: the member list says it swaps", card.pickLabel:GetText():find("^Swap ") ~= nil)
+				-- the note is a box of three rows that takes a long text and scrolls
+				local long = ("word "):rep(100):sub(1, 480)
+				card.note:SetFocus() card.note:SetText(long) card.note:ClearFocus() Run(1)
+				check("place card: a long officers' note is kept whole", O.ns.Store.Note(who) == long:match("^(.-)%s*$") and #O.ns.Store.Note(who) > 400, #(O.ns.Store.Note(who) or ""))
+				check("place card: the note box scrolls with the wheel and by its bar", card.note.handlers.OnMouseWheel ~= nil and card.noteBox.handlers.OnMouseWheel ~= nil and card.note.Scroll ~= nil
+					and pcall(card.note.handlers.OnMouseWheel, card.note, -1))
+				check("place card: the raid lead button says what a click does", card.lead.text:GetText() == "Make raid lead" or card.lead.text:GetText() == "Not raid lead")
+				card.note:SetFocus() card.note:SetText("Brings flasks") card.note:ClearFocus() Run(1)
 			else
-				check("place card: an open place has no note and says it puts a member here", not card.note:IsShown() and card.pickLabel:GetText() == "Put a guild member here")
+				check("place card: an open place has no note and says it puts a member here", not card.noteBox:IsShown() and card.pickLabel:GetText() == "Put a guild member here")
 			end
 		end
 		SM.FortyPick(a) Run(1)
