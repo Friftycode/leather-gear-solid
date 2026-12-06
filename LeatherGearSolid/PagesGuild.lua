@@ -412,7 +412,7 @@ local function FillCard(card, name)
 		local wished = Store.Count(name)
 		raid[#raid + 1] = { "Wishlist", wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty" }
 		raid[#raid + 1] = { "Loot received", tostring(Store.GotCount(name)) }
-		if profile then raid[#raid + 1] = { "Onyxia key", profile.ony and "Has it" or "Not yet" } end
+		if profile then raid[#raid + 1] = { "Onyxia key", Share.OnyxiaText(profile, "Has it", "Not yet") } end
 		Group("Raid and loot", raid)
 		local peer = g.peers[name]
 		Group("Addon", { { "Version", name == ns.Me() and ns.VERSION or peer and peer.v or "Not seen" } })

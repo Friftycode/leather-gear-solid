@@ -513,6 +513,13 @@ Share.PROFESSIONS = PROFESSIONS
 local isProfession = {}
 for _, name in ipairs(PROFESSIONS) do isProfession[name] = true end
 local DRAKEFIRE_AMULET = 16309
+-- The quests that end in the amulet, for each side. The four Tests of Skulls can be done in any order, so
+-- how far a member has come is how many of the chain are done, not which one is next.
+local ONYXIA_CHAIN = {
+	Alliance = { 4182, 4183, 4184, 4185, 4186, 4223, 4224, 4241, 4242, 4264, 4282, 4322, 6402, 6403, 6501, 6502 },
+	Horde = { 4903, 4941, 4974, 6566, 6567, 6568, 6569, 6570, 6582, 6583, 6584, 6585, 6601, 6602 },
+}
+Share.ONYXIA_CHAIN = ONYXIA_CHAIN
 
 Define({
 	key = "P", field = "profiles", signal = "PROFILES", owner = function(r) return r.id end,
@@ -527,7 +534,10 @@ Define({
 				skills[i] = { entry[1], math.max(0, math.min(999, math.floor(tonumber(entry[2]) or 0))) }
 			end
 		end
-		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil }
+		local total = math.floor(tonumber(r.ot) or 0)
+		local done = math.floor(tonumber(r.oq) or -1)
+		if total < 1 or total > 40 or done < 0 or done > total then done, total = nil, nil end
+		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil, oq = done, ot = total }
 	end,
 })
 
@@ -582,10 +592,26 @@ local function HasOnyxiaKey()
 	return ok and type(have) == "number" and have > 0
 end
 
-local function Signature(skills, main, ony)
+-- How many quests of the chain to the amulet are done, and how many there are. Nothing where the game
+-- does not tell which quests are done, or the side is unknown.
+local function OnyxiaQuests()
+	local side = UnitFactionGroup and UnitFactionGroup("player")
+	local chain = type(side) == "string" and ONYXIA_CHAIN[side]
+	local flagged = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) or IsQuestFlaggedCompleted
+	if not chain or type(flagged) ~= "function" then return nil end
+	local done = 0
+	for _, quest in ipairs(chain) do
+		local ok, is = pcall(flagged, quest)
+		if not ok then return nil end
+		if is then done = done + 1 end
+	end
+	return done, #chain
+end
+
+local function Signature(skills, main, ony, oq, ot)
 	local parts = {}
 	for i, entry in ipairs(skills) do parts[i] = entry[1] .. entry[2] end
-	return table.concat(parts, ",") .. "|" .. (main or "") .. "|" .. (ony and "1" or "0")
+	return table.concat(parts, ",") .. "|" .. (main or "") .. "|" .. (ony and "1" or "0") .. "|" .. (oq or "") .. "/" .. (ot or "")
 end
 
 -- Sent only when something in it changed
@@ -597,9 +623,12 @@ function Share.UpdateMe()
 	local skills, main, ony = OwnSkills(), Text(ns.db.ui.main, 48), HasOnyxiaKey() or nil
 	ns.After(2, function() Share.reading = false end)
 	Share.hadKey = ony == true
+	-- With the key in the bags the way to it no longer matters
+	local oq, ot
+	if not ony then oq, ot = OnyxiaQuests() end
 	local have = g.profiles and g.profiles[me]
-	if have and Signature(have.p or {}, have.main, have.ony) == Signature(skills, main, ony) then return end
-	Put("P", me, { p = skills, main = main, ony = ony })
+	if have and Signature(have.p or {}, have.main, have.ony, have.oq, have.ot) == Signature(skills, main, ony, oq, ot) then return end
+	Put("P", me, { p = skills, main = main, ony = ony, oq = oq, ot = ot })
 end
 
 function Share.Profile(name)
@@ -939,6 +968,17 @@ for _, event in ipairs({ "SKILL_LINES_CHANGED", "CHAT_MSG_SKILL" }) do
 	ns.On(event, function()
 		if Share.started and not Share.reading then ns.Debounce("profile", 20, Share.UpdateMe) end
 	end)
+end
+-- A quest handed in may be one of the chain to the Onyxia key
+ns.On("QUEST_TURNED_IN", function()
+	if Share.started and not Share.hadKey then ns.Debounce("profile", 10, Share.UpdateMe) end
+end)
+-- The Onyxia key as a column or a line shows it: Yes, how far along the quests are, or No
+function Share.OnyxiaText(profile, yes, no)
+	if not profile then return "" end
+	if profile.ony then return yes end
+	if profile.oq and profile.ot then return profile.oq .. "/" .. profile.ot end
+	return no
 end
 ns.On("BAG_UPDATE_DELAYED", function()
 	if Share.started and HasOnyxiaKey() ~= (Share.hadKey == true) then ns.Debounce("profile", 5, Share.UpdateMe) end

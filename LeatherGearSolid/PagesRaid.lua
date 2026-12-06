@@ -387,7 +387,7 @@ do
 			rows[#rows + 1] = {
 				name = name, player = name, role = role, online = m and m.online or false,
 				il = sheet and ("%.1f"):format(sheet.il / 10) or "", ilNumber = sheet and sheet.il or -1,
-				ony = profile and (profile.ony and "Yes" or "No") or "", miss = sheet and (#sheet.miss > 0 and #sheet.miss or "") or "",
+				ony = Share.OnyxiaText(profile, "Yes", "No"), miss = sheet and (#sheet.miss > 0 and #sheet.miss or "") or "",
 				shared = sheet ~= nil or profile ~= nil,
 			}
 		end

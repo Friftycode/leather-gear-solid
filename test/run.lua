@@ -1843,6 +1843,29 @@ do
 		O.ns.UI.Open("gear") Run(1)
 		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
 		check("gear check: and No once it is gone", row ~= nil and row.ony == "No")
+		-- Without the key the column shows how many quests of the chain are done
+		local chain = O.ns.Share.ONYXIA_CHAIN
+		check("onyxia quests: sixteen for the Alliance and fourteen for the Horde", #chain.Alliance == 16 and #chain.Horde == 14)
+		client.env.UnitFactionGroup = function() return "Horde" end
+		local done = { [4903] = true, [4941] = true, [4974] = true, [6566] = true, [6583] = true }
+		client.env.C_QuestLog = { IsQuestFlaggedCompleted = function(q) return done[q] == true end }
+		client.ns.Share.UpdateMe() Run(30)
+		O.ns.UI.Open("gear") Run(1)
+		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
+		check("gear check: without the key the column shows the quests done", row ~= nil and row.ony == "5/14", row and row.ony)
+		done[6567] = true
+		Event(client, "QUEST_TURNED_IN", 6567) Run(40)
+		O.ns.UI.Open("gear") Run(1)
+		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
+		check("gear check: a quest handed in moves it on", row ~= nil and row.ony == "6/14", row and row.ony)
+		client.env.GetItemCount = function(item) return item == 16309 and 1 or 0 end
+		client.ns.Share.UpdateMe() Run(30)
+		O.ns.UI.Open("gear") Run(1)
+		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
+		check("gear check: and Yes with the key, whatever the quests say", row ~= nil and row.ony == "Yes" and O.ns.Share.Profile(who).oq == nil)
+		client.env.GetItemCount = function() return 0 end
+		client.env.C_QuestLog = nil
+		client.ns.Share.UpdateMe() Run(30)
 	end
 end
 do
