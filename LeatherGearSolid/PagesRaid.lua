@@ -403,6 +403,9 @@ do
 		card.name:SetText(name or "Nobody picked")
 		card.who = name or false
 		card.armory:SetShown(name ~= nil)
+		-- Right after the name, however long the name is
+		card.armory:ClearAllPoints()
+		card.armory:SetPoint("LEFT", card.name, "LEFT", math.min(card.name:GetStringWidth() or 0, card.name:GetWidth()) + 10, 0)
 		if name then card.name:SetTextColor(ns.ClassColor(name)) end
 		card.what:SetText(not name and "" or not sheet and "Has not shared gear. It comes from their own addon."
 			or ("Item level %.1f, shared %s"):format(sheet.il / 10, UI.Ago(sheet.t)))
@@ -466,7 +469,6 @@ do
 		card.name:SetWidth(CARD_W - 28 - 84)
 		-- The member's page on the armory, as a link to copy
 		card.armory = UI.Button(card, "Armory", 76, 22)
-		card.armory:SetPoint("TOPRIGHT", -12, -9)
 		card.armory:SetScript("OnClick", function()
 			local link = card.who and ns.ArmoryLink(card.who)
 			if link then UI.Copy(card.who .. " on the armory", link) end
