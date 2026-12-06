@@ -1818,15 +1818,35 @@ do
 		for _, cell in ipairs(picker.days) do if cell:IsShown() and cell.day == 17 then pick = cell end end
 		pick.handlers.OnClick(pick) Run(1)
 		check("plan: a day picked closes the month and is the day", not picker.box:IsShown() and picker.day == 17 and picker.month == month and picker.year == year)
-		local off = Find("No sign-ups")
-		off.handlers.OnClick(off) Run(1)
 		local add = Find("Add raid night")
 		add.handlers.OnClick(add) Run(15)
 		local made
-		for _, e in ipairs(O.ns.Share.Events()) do if e.ns then made = e end end
-		for _, e in ipairs(O.ns.Share.Events(true)) do if e.ns then made = e end end
-		check("plan: the raid night is saved on that day, three hours long, without sign-ups", made ~= nil and os.date("*t", made.at).day == 17 and made.to == made.at + 3 * 3600, made and os.date("%c", made.at))
+		for _, past in ipairs({ false, true }) do
+			for _, e in ipairs(O.ns.Share.Events(past)) do if e.to and os.date("*t", e.at).day == 17 then made = e end end
+		end
+		check("plan: the raid night is saved on that day, three hours long", made ~= nil and made.to == made.at + 3 * 3600, made and os.date("%c", made.at))
 		if made then O.ns.Share.RemoveEvent(made.id) Run(15) end
+	end
+
+	do
+		-- the Recruiter's place wanted a priest and holds a druid: the guild's place says druid
+		local kept = O.env.ForeverRecruiterDB
+		O.env.ForeverRecruiterDB = { mainTeam = 1, teams = { { id = 1, name = "Team 1", raid = "Hyjal Summit", roster = {
+			{ role = "Healer", classes = { "Priest" }, specs = { Priest = "Discipline" }, player = "Pia Holt", playerClass = "Druid", playerLevel = 60, filled = true },
+			{ role = "Healer", classes = { "Priest" }, specs = { Priest = "Holy", Shaman = "Restoration" }, player = "Brom Ashdown", playerClass = "Shaman", playerLevel = 60, filled = true },
+			{ role = "DPS", classes = { "Mage", "Hunter" }, specs = { Mage = "Arcane" }, player = "Cira Vale", playerClass = "Mage", playerLevel = 60, filled = true },
+			{ role = "DPS", classes = { "Rogue" }, specs = { Rogue = "Combat" } },
+		} } } }
+		local before = {}
+		for i, team in ipairs((O.ns.Store.Teams())) do before[i] = team end
+		local main = select(2, O.ns.Store.Teams())
+		local ok = O.ns.Store.ImportRecruiter()
+		local rows = ok and O.ns.Store.Team(1).rows or {}
+		check("import: a player of another class than the place wanted makes the place theirs", ok and rows[1].c[1] == "Druid" and #rows[1].c == 1 and O.ns.Store.RowSpec(rows[1]) == nil
+			and rows[2].c[1] == "Shaman" and O.ns.Store.RowSpec(rows[2]) == "Restoration", ok and (tostring(rows[1].c[1]) .. " " .. tostring(O.ns.Store.RowSpec(rows[1])) .. " " .. tostring(rows[2].c[1]) .. " " .. tostring(O.ns.Store.RowSpec(rows[2]))))
+		check("import: a player of a class the place wanted, and an open place, stay as they were", ok and #rows[3].c == 2 and O.ns.Store.RowSpec(rows[3]) == "Arcane" and rows[4].c[1] == "Rogue" and O.ns.Store.RowSpec(rows[4]) == "Combat")
+		O.env.ForeverRecruiterDB = kept
+		O.ns.Store.SetTeams(before, main) Run(30)
 	end
 
 	O.ns.UI.Open("members") Run(1)

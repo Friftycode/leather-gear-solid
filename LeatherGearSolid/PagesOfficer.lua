@@ -658,8 +658,12 @@ do
 		form.day:SetDay(draft.at)
 		form.time.text:SetText(date("%H:%M", draft.at))
 		form.to.text:SetText(date("%H:%M", draft.to))
-		UI.Lit(form.signs, not draft.ns)
-		UI.Lit(form.noSigns, draft.ns)
+		if form.signup then
+			form.signup:Relabel()
+		else
+			UI.Lit(form.signs, not draft.ns)
+			UI.Lit(form.noSigns, draft.ns)
+		end
 		form.save.text:SetText(event and "Save changes" or "Add raid night")
 		form.delete:SetShown(event ~= nil)
 		attendance:SetShown(event ~= nil)
@@ -735,18 +739,26 @@ do
 		form.note:HookScript("OnTextChanged", function(self) if draft then draft.note = self:GetText() end end)
 		-- Sign-ups in the addon, or only the raid night told: the guild may sign up somewhere else
 		Field(form, "Sign-ups", 14, -172)
-		form.signs = UI.Button(form, "In the addon", 110, 22, "chip")
-		form.signs:SetPoint("TOPLEFT", 16, -187)
-		form.signs:SetScript("OnClick", function()
-			draft.ns = false
+		-- Picked for a raid night that is already planned, it is saved at once
+		local function Signs(off)
+			draft.ns = off
+			if picked then Share.SaveEvent(picked, draft.at, draft.name, draft.note, draft.to, draft.ns) end
 			UI.Refresh()
-		end)
-		form.noSigns = UI.Button(form, "No sign-ups", 110, 22, "chip")
-		form.noSigns:SetPoint("TOPLEFT", 132, -187)
-		form.noSigns:SetScript("OnClick", function()
-			draft.ns = true
-			UI.Refresh()
-		end)
+		end
+		form.signup = UI.Dropdown(form, 170, function(root)
+			root:CreateRadio("In the addon", function() return not draft.ns end, function() Signs(false) end)
+			root:CreateRadio("No sign-ups", function() return draft.ns == true end, function() Signs(true) end)
+		end, function() return draft and draft.ns and "No sign-ups" or "In the addon" end)
+		if form.signup then
+			form.signup:SetPoint("TOPLEFT", 16, -187)
+		else
+			form.signs = UI.Button(form, "In the addon", 110, 22, "chip")
+			form.signs:SetPoint("TOPLEFT", 16, -187)
+			form.signs:SetScript("OnClick", function() Signs(false) end)
+			form.noSigns = UI.Button(form, "No sign-ups", 110, 22, "chip")
+			form.noSigns:SetPoint("TOPLEFT", 132, -187)
+			form.noSigns:SetScript("OnClick", function() Signs(true) end)
+		end
 		form.save = UI.Button(form, "", 150, 24, "primary")
 		form.save:SetPoint("BOTTOMLEFT", 14, 10)
 		form.save:SetScript("OnClick", function()

@@ -1272,7 +1272,18 @@ local function RecruiterTeams()
 	local function Rows(roster)
 		local rows = {}
 		for i, row in ipairs(type(roster) == "table" and roster or {}) do
-			rows[i] = { r = row.role, c = row.classes, s = row.specs, p = row.player, pc = row.playerClass, pl = row.playerLevel, ld = row.lead == true or nil }
+			local classes, specs = row.classes, row.specs
+			-- A player in a place that wanted another class: the place is theirs now, so it says their
+			-- class and the spec written for it, not the class and spec it was looking for
+			local own = type(row.player) == "string" and type(row.playerClass) == "string"
+			for _, class in ipairs(own and type(classes) == "table" and classes or {}) do
+				if class == row.playerClass then own = false end
+			end
+			if own then
+				local spec = type(specs) == "table" and specs[row.playerClass] or nil
+				classes, specs = { row.playerClass }, { [row.playerClass] = spec }
+			end
+			rows[i] = { r = row.role, c = classes, s = specs, p = row.player, pc = row.playerClass, pl = row.playerLevel, ld = row.lead == true or nil }
 		end
 		return rows
 	end
