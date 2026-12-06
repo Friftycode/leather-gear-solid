@@ -397,7 +397,8 @@ do
 			return a.name < b.name
 		end)
 		list:SetData(rows)
-		UI.Lit(teamChip, teamOnly)
+		-- The button says what a click shows, as the bank's log button does
+		teamChip.text:SetText(teamOnly and "Show whole guild" or "Raid team only")
 
 		local name = picked or (rows[1] and rows[1].name)
 		local sheet = name and Gear.Of(name)
@@ -426,7 +427,7 @@ do
 	end
 
 	local function Build(page)
-		teamChip = UI.Button(page, "Raid team only", 110, 22, "chip")
+		teamChip = UI.Button(page, "Show whole guild", 124, 22, "chip")
 		teamChip:SetPoint("TOPLEFT", PAD, -9)
 		teamChip:SetScript("OnClick", function()
 			teamOnly = not teamOnly

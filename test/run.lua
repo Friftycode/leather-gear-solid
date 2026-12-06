@@ -1843,6 +1843,21 @@ do
 		O.ns.UI.Open("gear") Run(1)
 		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
 		check("gear check: and No once it is gone", row ~= nil and row.ony == "No")
+		-- The toggle over the list says what a click shows, and changes with it
+		do
+			local chip
+			for _, f in ipairs(O.frames) do
+				local label = rawget(f, "text")
+				if type(label) == "table" and rawget(label, "text") == "Show whole guild" and rawget(f, "shown") then chip = f end
+			end
+			check("gear check: showing the raid team, the button offers the whole guild", chip ~= nil)
+			if chip then
+				chip:Click("LeftButton") Run(1)
+				check("gear check: showing the whole guild, it offers the raid team only", rawget(chip.text, "text") == "Raid team only" and #O.ns.gearList.list >= #O.ns.Store.Team().rows - 1)
+				chip:Click("LeftButton") Run(1)
+				check("gear check: and back again", rawget(chip.text, "text") == "Show whole guild")
+			end
+		end
 		-- The armory: a link by region, first name and surname, shown to copy
 		check("armory: the link is by region and name", O.ns.ArmoryLink("Brom Ashdown") == "https://worldofwarcraft.blizzard.com/en-gb/forever/eu/armory/character/brom-ashdown", O.ns.ArmoryLink("Brom Ashdown"))
 		O.env.GetCurrentRegion = function() return 1 end
