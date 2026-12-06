@@ -372,6 +372,7 @@ local function FillCard(card, name)
 		card.what:SetText("Not in the guild list")
 		card.icon:Hide()
 		for _, line in ipairs(card.lines) do line:Hide() end
+		card.addon:SetText("")
 		return
 	end
 	card.what:SetText(("Level %d %s"):format(m.level, m.class or ""))
@@ -414,15 +415,19 @@ local function FillCard(card, name)
 		raid[#raid + 1] = { "Loot received", tostring(Store.GotCount(name)) }
 		if profile then raid[#raid + 1] = { "Onyxia key", Share.OnyxiaText(profile, "Has it", "Not yet") } end
 		Group("Raid and loot", raid)
-		local peer = g.peers[name]
-		Group("Addon", { { "Version", name == ns.Me() and ns.VERSION or peer and peer.v or "Not seen" } })
 	end
+	-- Whether the member has the addon, and which version it last said it runs
+	local peer = g and g.peers[name]
+	local version = name == ns.Me() and ns.VERSION or peer and peer.v
+	card.addon:SetText(version and ("Addon " .. version) or profile and "Addon" or "No addon")
 	-- Officers write a note only they see, above the buttons
 	local officer = ns.IsOfficer(ns.Me())
 	card.note:SetShown(officer)
 	if officer and not card.note:HasFocus() then card.note:SetText(Store.Note(name) or "") end
 	-- What does not fit above the buttons is left out, so the least telling lines come last
-	local y, floor = -58, -(card.height - (officer and 70 or 40))
+	card.addon:ClearAllPoints()
+	card.addon:SetPoint("BOTTOMLEFT", 14, officer and 66 or 38)
+	local y, floor = -58, -(card.height - (officer and 86 or 56))
 	for i, line in ipairs(card.lines) do
 		local data = lines[i]
 		local height, gap = 14, 4
@@ -496,6 +501,7 @@ local function MemberCard(parent, width, height)
 	card.invite:SetPoint("BOTTOMLEFT", 14 + half + 6, 10)
 	card.invite:SetScript("OnClick", function() UI.Invite(card.member or ns.Me()) end)
 	UI.Tip(card.invite, "Invite to your group")
+	card.addon = UI.Text(card, "small", C.muted)
 	card.manage = UI.Button(card, "Manage", math.floor((width - 40) / 3), 22)
 	card.manage:SetPoint("BOTTOMRIGHT", -14, 10)
 	card.manage:SetScript("OnClick", function()

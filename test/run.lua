@@ -1787,6 +1787,23 @@ do
 	local card = O.ns.memberCard
 	card:Fill(O.ns.Me())
 	local own = not card.invite:IsShown() and not card.whisper:IsShown()
+	check("member card: your own card names the addon version you run", card.addon:GetText() == "Addon " .. O.ns.VERSION, card.addon:GetText())
+	do
+		local g, seen = O.ns.G(), nil
+		for name in pairs(O.ns.roster) do
+			if name ~= O.ns.Me() and g.peers[name] then seen = seen or name end
+		end
+		if seen then
+			card:Fill(seen)
+			check("member card: a member's version is the one their addon said", card.addon:GetText() == "Addon " .. g.peers[seen].v, card.addon:GetText())
+			local peer, profile = g.peers[seen], g.profiles[seen]
+			g.peers[seen], g.profiles[seen] = nil, nil
+			card:Fill(seen)
+			check("member card: a member the addon never heard from has none", card.addon:GetText() == "No addon", card.addon:GetText())
+			g.peers[seen], g.profiles[seen] = peer, profile
+		end
+		check("member card: the addon line was tried", seen ~= nil)
+	end
 	card:Fill("Pia Holt")
 	check("member card: no Whisper or Invite on your own card, both on another member's", own and card.invite:IsShown() and card.whisper:IsShown())
 	do
