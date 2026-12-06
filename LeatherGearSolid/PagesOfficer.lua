@@ -124,7 +124,7 @@ do
 			if card.note.who and card.note.who ~= row.p and card.note:HasFocus() then card.note:ClearFocus() end
 			card.noteBox:SetShown(row.p ~= nil)
 			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
-			card.pickLabel:SetText(row.p and ("Swap " .. row.p .. " for a guild member") or "Put a guild member here")
+			card.pickLabel:SetText(row.p and "Swap in a guild member" or "Put a guild member here")
 			card.remove:SetOn(row.p ~= nil)
 			card.lead:SetOn(row.p ~= nil)
 			card.lead.text:SetText(row.ld == true and "Not raid lead" or "Make raid lead")
@@ -402,8 +402,19 @@ do
 		rule:SetPoint("TOPRIGHT", 0, -36)
 
 		-- What the place is for: its role, the classes wanted and a spec, side by side
-		Field(body, "Role", 0, -46)
-		card.role = UI.Dropdown(body, 120, function(root)
+		-- Two columns under the title line. Left: what the place wants, a line each, the label beside its
+		-- choice. Right: who plays it, with the buttons and the officers' note. Under a rule: the members.
+		local LEFT_W, LABEL_W = 196, 54
+		local RIGHT_X = LEFT_W + 28
+		local wants = UI.Text(body, "bold", C.accent)
+		wants:SetPoint("TOPLEFT", 0, -46)
+		wants:SetText("This place wants")
+		local split = UI.Line(body)
+		split:SetWidth(1)
+		split:SetPoint("TOPLEFT", LEFT_W + 14, -44)
+		split:SetPoint("BOTTOMLEFT", body, "TOPLEFT", LEFT_W + 14, -172)
+		Field(body, "Role", 0, -72)
+		card.role = UI.Dropdown(body, LEFT_W - LABEL_W, function(root)
 			for _, role in ipairs(ROLES) do
 				root:CreateRadio(role, function()
 					local row = Row()
@@ -415,18 +426,18 @@ do
 			return row and row.r or ""
 		end)
 		if card.role then
-			card.role:SetPoint("TOPLEFT", 0, -60)
+			card.role:SetPoint("TOPLEFT", LABEL_W, -66)
 		else
 			for i, role in ipairs(ROLES) do
 				local b = UI.Button(body, role, 40, 22, "chip")
-				b:SetPoint("TOPLEFT", (i - 1) * 42, -62)
+				b:SetPoint("TOPLEFT", LABEL_W + (i - 1) * 42, -66)
 				b.role = role
 				b:SetScript("OnClick", function() Store.RaidRole(picked, role) end)
 				roleButtons[i] = b
 			end
 		end
-		Field(body, "Classes wanted", 132, -46)
-		card.classes = UI.Dropdown(body, 186, function(root)
+		Field(body, "Classes", 0, -102)
+		card.classes = UI.Dropdown(body, LEFT_W - LABEL_W, function(root)
 			for _, class in ipairs(CLASSES) do
 				root:CreateCheckbox(class, function()
 					local row = Row()
@@ -441,21 +452,23 @@ do
 			return row and (#row.c > 0 and table.concat(row.c, ", ") or "Any class") or ""
 		end)
 		if card.classes then
-			card.classes:SetPoint("TOPLEFT", 132, -60)
+			card.classes:SetPoint("TOPLEFT", LABEL_W, -96)
 		else
 			-- Where the client has no dropdown: one small chip a class, on two lines
 			for i, class in ipairs(CLASSES) do
-				local col, line = (i - 1) % 5, math.floor((i - 1) / 5)
-				local b = UI.Button(body, class:sub(1, 4), 36, 18, "chip")
-				b:SetPoint("TOPLEFT", 132 + col * 38, -58 - line * 20)
+				local col, line = (i - 1) % 3, math.floor((i - 1) / 3)
+				local b = UI.Button(body, class:sub(1, 4), 44, 18, "chip")
+				b:SetPoint("TOPLEFT", LABEL_W + col * 46, -94 - line * 20)
 				b.class = class
 				b:SetScript("OnClick", function() Store.RaidClass(picked, class) end)
 				classChips[i] = b
 			end
 		end
-		Field(body, "Spec", 332, -46)
-		card.spec = UI.Edit(body, RIGHT_W - 336, 22, "Holy, Ret ...")
-		card.spec:SetPoint("TOPLEFT", 336, -62)
+		-- Without the game's dropdown the classes are three lines of chips, and the spec goes under them
+		local specY = card.classes and -126 or -158
+		Field(body, "Spec", 0, specY - 6)
+		card.spec = UI.Edit(body, LEFT_W - LABEL_W - 4, 22, "Holy, Ret ...")
+		card.spec:SetPoint("TOPLEFT", LABEL_W + 4, specY)
 		card.spec:SetMaxLetters(16)
 		-- What is typed belongs to the place it was begun on: with another place picked since, it is let go
 		local function Place()
@@ -476,7 +489,7 @@ do
 		end)
 		card.spec:HookScript("OnEditFocusLost", SaveSpec)
 		-- The spec is picked from the wanted classes' own; typing is only for something else
-		card.specPick = UI.Dropdown(body, RIGHT_W - 332, function(root)
+		card.specPick = UI.Dropdown(body, LEFT_W - LABEL_W, function(root)
 			local row = Row()
 			local now = row and Store.RowSpec(row)
 			root:CreateRadio("Any spec", function() return now == nil end, function()
@@ -504,7 +517,7 @@ do
 			return row and Store.RowSpec(row) or "Any spec"
 		end)
 		if card.specPick then
-			card.specPick:SetPoint("TOPLEFT", 332, -60)
+			card.specPick:SetPoint("TOPLEFT", LABEL_W, specY)
 			card.spec:HookScript("OnEditFocusLost", function()
 				card.typing = false
 				UI.Refresh()
@@ -512,13 +525,15 @@ do
 		end
 
 		-- Who plays it
-		Field(body, "Player", 0, -100)
+		local who = UI.Text(body, "bold", C.accent)
+		who:SetPoint("TOPLEFT", RIGHT_X, -46)
+		who:SetText("Player")
 		card.player = UI.Text(body, "bold")
-		card.player:SetPoint("TOPLEFT", 0, -118)
-		card.player:SetWidth(226)
+		card.player:SetPoint("TOPLEFT", RIGHT_X, -68)
+		card.player:SetWidth(RIGHT_W - RIGHT_X)
 		card.player:SetWordWrap(false)
 		card.remove = UI.Button(body, "Remove player", 104, 22)
-		card.remove:SetPoint("TOPLEFT", 236, -113)
+		card.remove:SetPoint("TOPLEFT", RIGHT_X, -88)
 		card.remove:SetScript("OnClick", function() Store.RaidPlayer(picked, nil) end)
 		UI.Tip(card.remove, "Remove the player from this place", "The place stays, open for someone else.")
 		-- The game's own button, as Remove player beside it: it says what a click does
@@ -528,8 +543,8 @@ do
 
 		-- What only officers and the guild master read about the player
 		-- Three rows in view; a longer note scrolls
-		card.note, card.noteBox = UI.NoteArea(body, RIGHT_W - 4, 3, "Officers' note", Store.NOTE_MAX)
-		card.noteBox:SetPoint("TOPLEFT", 0, -144)
+		card.note, card.noteBox = UI.NoteArea(body, RIGHT_W - RIGHT_X, 3, "Officers' note", Store.NOTE_MAX)
+		card.noteBox:SetPoint("TOPLEFT", RIGHT_X, -118)
 		card.note.who = false
 		card.note:HookScript("OnEditFocusGained", function(self)
 			local row = Row()
@@ -545,11 +560,17 @@ do
 		ns.placeCard, card.teamEdit = card, teamEdit
 
 		-- The guild's members: a click puts one in this place
-		card.pickLabel = Field(body, "Put a guild member here", 0, -212)
-		card.pickLabel:SetWidth(RIGHT_W)
+		local under = UI.Line(body)
+		under:SetHeight(1)
+		under:SetPoint("TOPLEFT", 0, -182)
+		under:SetPoint("TOPRIGHT", 0, -182)
+		card.pickLabel = UI.Text(body, "bold", C.accent)
+		card.pickLabel:SetPoint("TOPLEFT", 0, -196)
+		card.pickLabel:SetText("Put a guild member here")
+		card.pickLabel:SetWidth(178)
 		card.pickLabel:SetWordWrap(false)
-		search = UI.Edit(body, 200, 22, "Search a name", "search")
-		search:SetPoint("TOPLEFT", 4, -228)
+		search = UI.Edit(body, 160, 22, "Search a name", "search")
+		search:SetPoint("TOPLEFT", 186, -191)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		toggles.chips = {}
 		local choices = { { "fits", "Right class", 74 }, { "cap", "Level " .. ns.LEVEL_CAP, 58 }, { "free", "Not placed", 70 } }
@@ -557,10 +578,10 @@ do
 		if filter then
 			filter:SetPoint("LEFT", search, "RIGHT", 8, 0)
 		else
-			local cx = 214
+			local cx = 0
 			for _, def in ipairs(choices) do
 				local chip = UI.Button(body, def[2], def[3], 22, "chip")
-				chip:SetPoint("TOPLEFT", cx, -228)
+				chip:SetPoint("TOPLEFT", cx, -218)
 				chip:SetScript("OnClick", function()
 					toggles[def[1]] = not toggles[def[1]]
 					UI.Refresh()
@@ -569,7 +590,9 @@ do
 				cx = cx + def[3] + 5
 			end
 		end
-		members = UI.Table(body, RIGHT_W + 8, H - 256 - 2 - TOP, {
+		-- Chips, where the client has no Filter button, take a line of their own above the list
+		local listY = filter and 220 or 246
+		members = UI.Table(body, RIGHT_W + 8, H - listY - 2 - TOP, {
 			{ key = "dot", w = 14 },
 			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player" },
@@ -586,7 +609,7 @@ do
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
 			end,
 		})
-		members:SetPoint("TOPLEFT", -8, -256)
+		members:SetPoint("TOPLEFT", -8, -listY)
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
