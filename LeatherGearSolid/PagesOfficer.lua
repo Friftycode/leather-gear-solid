@@ -235,7 +235,6 @@ do
 		end
 		removeTeam = UI.Button(page, "Delete team", 90, 22, "ghost")
 		removeTeam:SetPoint("TOPRIGHT", -PAD, -4)
-		removeTeam.text:SetTextColor(C.bad[1], C.bad[2], C.bad[3])
 		removeTeam:SetScript("OnClick", function()
 			local team = Store.Team()
 			if not team then return end
@@ -374,7 +373,6 @@ do
 		local delete = UI.Button(body, "Delete place", 90, 22, "ghost")
 		-- Right under Delete team, edge to edge
 		delete:SetPoint("TOPRIGHT", removeTeam, "BOTTOMRIGHT", 0, -10)
-		delete.text:SetTextColor(C.bad[1], C.bad[2], C.bad[3])
 		delete:SetScript("OnClick", function()
 			local row, at = Row(), picked
 			if not row then return end
@@ -704,7 +702,6 @@ do
 		end)
 		form.delete = UI.Button(form, "Remove raid night", 150, 24, "ghost")
 		form.delete:SetPoint("BOTTOMRIGHT", -14, 10)
-		form.delete.text:SetTextColor(C.bad[1], C.bad[2], C.bad[3])
 		form.delete:SetScript("OnClick", function()
 			if picked then Share.RemoveEvent(picked) end
 			Load(nil)

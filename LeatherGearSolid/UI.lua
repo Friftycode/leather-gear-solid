@@ -142,6 +142,10 @@ function UI.Button(parent, text, width, height, style)
 				b:SetText(text)
 				b.text = b:GetFontString()
 				b.native = true
+				-- Its own gold and white fonts, to show it on without changing the size of its text
+				local okN, normal = pcall(b.GetNormalFontObject, b)
+				local okH, highlight = pcall(b.GetHighlightFontObject, b)
+				b.fonts = okN and okH and normal and highlight and { normal, highlight } or false
 				function b:SetOn(enabled) self:SetEnabled(enabled) end
 				break
 			end
@@ -168,11 +172,13 @@ end
 -- A chip that is on: gold edge and white text. Off: quiet.
 function UI.Lit(button, on, color)
 	if button.native then
-		-- The game's button, pressed in: its highlight stays and its text turns white
-		if on then pcall(button.LockHighlight, button) else pcall(button.UnlockHighlight, button) end
-		local small = (button:GetHeight() or 22) < 22
-		local font = on and (small and "GameFontHighlightSmall" or "GameFontHighlight") or (small and "GameFontNormalSmall" or "GameFontNormal")
-		if type(button.SetNormalFontObject) == "function" then pcall(button.SetNormalFontObject, button, font) end
+		-- The game's button, held pressed in with its text white: the game's own look for a button that is on.
+		-- Off, it is the plain red button with gold text. Hover and the grey of a button that cannot be
+		-- pressed are the game's own and are left alone. The white is the button's own highlight font, so
+		-- the size of the text never changes.
+		if type(button.SetButtonState) == "function" then pcall(button.SetButtonState, button, on and "PUSHED" or "NORMAL", on and true or false) end
+		if type(button.UpdateButton) == "function" then pcall(button.UpdateButton, button) end
+		if button.fonts then pcall(button.SetNormalFontObject, button, button.fonts[on and 2 or 1]) end
 		button.lit = on and true or false
 		return
 	end
