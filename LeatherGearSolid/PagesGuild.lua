@@ -223,15 +223,19 @@ do
 			local box = CreateFrame("Frame", nil, notices)
 			box:SetSize(rightW, boxH - 8)
 			box:SetPoint("TOPLEFT", 0, -26 - (i - 1) * boxH)
+			-- The headline has the line to itself; who wrote it and when stand under it
 			box.title = UI.Text(box, "bold")
 			box.title:SetPoint("TOPLEFT")
+			box.title:SetWidth(rightW)
+			box.title:SetWordWrap(false)
 			box.meta = UI.Text(box, "small", C.muted)
-			box.meta:SetPoint("TOPRIGHT")
+			box.meta:SetPoint("TOPLEFT", 0, -16)
 			box.text = UI.Text(box, "body", C.sec)
-			box.text:SetPoint("TOPLEFT", 0, -18)
+			box.text:SetPoint("TOPLEFT", 0, -32)
 			box.text:SetWidth(rightW)
-			box.text:SetHeight(boxH - 8 - 20)
+			box.text:SetHeight(boxH - 8 - 34)
 			box.text:SetJustifyV("TOP")
+			if box.text.SetNonSpaceWrap then box.text:SetNonSpaceWrap(true) end
 			if i > 1 then
 				local rule = UI.Line(box, { C.line[1], C.line[2], C.line[3], 0.4 })
 				rule:SetHeight(1)
