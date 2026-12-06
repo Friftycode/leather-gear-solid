@@ -308,7 +308,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 	opts = opts or {}
 	local t = CreateFrame("Frame", nil, parent)
 	t:SetSize(width, height)
-	t.list, t.offset, t.rows = {}, 0, {}
+	t.list, t.offset, t.rows, t.heads = {}, 0, {}, {}
 	-- The line being dragged and where it came from, while one is
 	local dragging
 	-- Room on the right for the scroll bar, so it never sits over a line's buttons
@@ -324,6 +324,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		col.x = x
 		if col.title and col.title ~= "" and not opts.noHeader then
 			local head = UI.Label(t, col.title)
+			t.heads[col.key] = head
 			head:SetPoint("TOPLEFT", x, -7)
 			head:SetWidth(col.width)
 			head:SetJustifyH(col.align or "LEFT")

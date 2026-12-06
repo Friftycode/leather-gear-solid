@@ -1882,6 +1882,18 @@ do
 		tiles.wish.handlers.OnClick(tiles.wish) Run(1)
 		check("home: a field is the way to its page", O.ns.db.ui.page == "wish", tostring(O.ns.db.ui.page))
 	end
+	do
+		-- a raid night made one without sign-ups: the answers given before are not shown
+		local at = O.ns.Now() + 3600
+		local id = O.ns.Share.SaveEvent(nil, at, "Quiet Night", "") Run(15)
+		M.ns.Share.Sign(id, "yes") Run(15)
+		O.ns.Share.SaveEvent(id, at, "Quiet Night", "", at + 7200, true) Run(15)
+		O.ns.UI.Open("nights") Run(1)
+		local people, answered = O.ns.nightsPeople, 0
+		for _, d in ipairs(people.list) do if d.answer ~= "" then answered = answered + 1 end end
+		check("raid nights: without sign-ups nobody's answer shows and the Answer heading is gone", O.ns.Share.Events()[1].id == id and answered == 0 and not people.heads.answer:IsShown(), answered)
+		O.ns.Share.RemoveEvent(id) Run(120)
+	end
 	O.ns.UI.Open("members") Run(1)
 	local card = O.ns.memberCard
 	card:Fill(O.ns.Me())

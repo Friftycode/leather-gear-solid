@@ -210,7 +210,8 @@ do
 		local list, rows = Share.Events(past), {}
 		local found
 		for _, e in ipairs(list) do
-			local mine = Share.Answer(e.id, me)
+			-- A raid night without sign-ups has no answers, whatever was answered before it was made so
+			local mine = not e.ns and Share.Answer(e.id, me) or nil
 			rows[#rows + 1] = { id = e.id, when = ns.When(e.at), whenSub = e.name, mine = mine and LABEL[mine] or ((past or e.ns) and "" or "No answer"), status = mine or "none" }
 			if e.id == picked then found = e end
 		end
@@ -241,12 +242,13 @@ do
 				if seen[name] then return end
 				seen[name] = true
 				local m = ns.roster[name]
+				if found.ns then status = "none" end
 				who[#who + 1] = {
-					name = name, player = name, status = status, answer = LABEL[status] or (found.ns and "" or "No answer"), role = slot[name] or "",
+					name = name, player = name, status = status, answer = found.ns and "" or LABEL[status] or "No answer", role = slot[name] or "",
 					online = m and m.online or false, there = found.came and (came[name] and "Was there" or "Missed") or "",
 				}
 			end
-			for _, r in pairs(g.signups or {}) do
+			for _, r in pairs(not found.ns and g.signups or {}) do
 				if r.e == found.id then Add(r.n, r.s) end
 			end
 			for name in pairs(slot) do Add(name, "none") end
@@ -257,6 +259,7 @@ do
 			return a.name < b.name
 		end)
 		people:SetData(who)
+		if people.heads.answer then people.heads.answer:SetShown(not (found and found.ns)) end
 		local counts = found and not found.ns and ns.Counts(found.id)
 		card.counts:SetText(counts and ("%d coming, %d maybe, %d can't"):format(counts.yes, counts.maybe, counts.no) or "")
 	end
@@ -339,6 +342,7 @@ do
 		edge:SetWidth(1)
 		edge:SetPoint("TOPLEFT", LIST_W, 0)
 		edge:SetPoint("BOTTOMLEFT", LIST_W, 0)
+		ns.nightsPeople = people
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
