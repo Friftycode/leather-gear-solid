@@ -29,7 +29,7 @@ Nobody opens a profession window, clicks a button or types a list. The addon rea
 
 - **Raid team** - Every place with its role, class, spec and player, and how well each role is covered. One team per raid size: ten, twenty and forty players, and more than one of a size. Each ten is under its own heading, and the raid leads have their own column. Tick two teams of twenty to see them as one forty.
 - **Raid nights** - Answer Coming, Maybe or Can't, and see who else is coming. Officers record attendance.
-- **Gear check** - Item level, missing enchants and whether the Onyxia key is in place for each raider.
+- **Gear check** - Item level and missing enchants for each raider, and the Onyxia key: Yes, or how far along the quest chain they are, like 5/14.
 
 ## Guild
 
