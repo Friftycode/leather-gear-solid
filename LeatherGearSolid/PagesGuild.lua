@@ -21,6 +21,14 @@ function ns.When(at)
 	return date("%a %d %b, %H:%M", at)
 end
 
+-- The same time of day some days on. A day is not always 86400 seconds: the night the clocks change it is
+-- an hour more or less, and counting in seconds would move a 20:00 raid to 19:00 or 21:00.
+function ns.AddDays(at, days)
+	local t = date("*t", at)
+	t.day, t.isdst = t.day + days, nil
+	return time(t) or (at + days * 86400)
+end
+
 function ns.Counts(id)
 	local g, counts = ns.G(), { yes = 0, maybe = 0, no = 0 }
 	for _, r in pairs(g and g.signups or {}) do
@@ -341,6 +349,9 @@ end
 
 local function FillCard(card, name)
 	local g = ns.G()
+	-- A note still being written belongs to the member it was begun on: it is saved there before the card
+	-- turns to someone else
+	if card.note.who and card.note.who ~= name and card.note:HasFocus() then card.note:ClearFocus() end
 	card.member = name
 	local m, lines = ns.roster[name], {}
 	card.name:SetText(name)
@@ -489,8 +500,12 @@ local function MemberCard(parent, width, height)
 	card.note = UI.Edit(card, width - 28, 22, "Officers' note")
 	card.note:SetPoint("BOTTOMLEFT", 14, 38)
 	card.note:SetMaxLetters(200)
+	card.note.who = false
+	card.note:HookScript("OnEditFocusGained", function(self) self.who = card.member or false end)
 	card.note:HookScript("OnEditFocusLost", function(self)
-		if card.member then Store.SetNote(card.member, self:GetText()) end
+		local who = self.who or card.member
+		self.who = false
+		if who then Store.SetNote(who, self:GetText()) end
 	end)
 	UI.Tip(card.note, "Officers' note", "Only officers and the guild master see it.")
 	card.Fill = FillCard
@@ -594,6 +609,7 @@ do
 
 		card = MemberCard(page, CARD_W, H - 16)
 		card:SetPoint("TOPRIGHT", -PAD, -8)
+		ns.memberCard = card
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
@@ -719,8 +735,10 @@ do
 		if not at then return "" end
 		local left = at - ns.Now()
 		if left <= 0 then return " |cff4ae04aready|r" end
-		local d, h, m = math.floor(left / 86400), math.floor(left % 86400 / 3600), math.ceil(left % 3600 / 60)
-		return " " .. MUTED .. (d > 0 and ("%dd %dh"):format(d, h) or h > 0 and ("%dh %dm"):format(h, m % 60) or ("%dm"):format(m)) .. "|r"
+		-- Rounded up to whole minutes first and split after, so 1 h 59 m 30 s reads 2h 0m and never 1h 0m
+		local minutes = math.ceil(left / 60)
+		local d, h, m = math.floor(minutes / 1440), math.floor(minutes % 1440 / 60), minutes % 60
+		return " " .. MUTED .. (d > 0 and ("%dd %dh"):format(d, h) or h > 0 and ("%dh %dm"):format(h, m) or ("%dm"):format(m)) .. "|r"
 	end
 	ns.RecipeCooldown = Cooldown
 

@@ -36,7 +36,7 @@ local function Stub(parent)
 		GetStringWidth = function() return 80 end, GetWidth = function(self) return rawget(self, "w") or 140 end,
 		GetFont = function() return "font", 12, "" end, HasFocus = function(self) return self.focus end,
 		SetFocus = function(self) self.focus = true if self.handlers.OnEditFocusGained then self.handlers.OnEditFocusGained(self) end end,
-		ClearFocus = function(self) self.focus = false end, GetCenter = function() return 0, 0 end,
+		ClearFocus = function(self) local had = self.focus self.focus = false if had and self.handlers.OnEditFocusLost then self.handlers.OnEditFocusLost(self) end end, GetCenter = function() return 0, 0 end,
 		GetEffectiveScale = function() return 1 end, RegisterEvent = function(self, e) if e == "NOPE_EVENT" then error("x") end end,
 		Click = function(self, ...) if self.handlers.OnClick then self.handlers.OnClick(self, ...) end end,
 	}
@@ -90,7 +90,7 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	env.hooksecurefunc = function() end
 	env.GetTime = function() return clock end
 	env.GetServerTime = function() return BASE + math.floor(clock) end
-	env.time, env.date = env.GetServerTime, os.date
+	env.time, env.date = function(t) if type(t) == "table" then return os.time(t) end return env.GetServerTime() end, os.date
 	env.UnitName = function(u) if u == "player" then return first, surname end end
 	env.IsInGuild = function() return guild ~= nil end
 	env.GetGuildInfo = function() return guild, "Rank" .. rankIndex, rankIndex end

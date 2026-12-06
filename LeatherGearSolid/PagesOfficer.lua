@@ -120,6 +120,8 @@ do
 			end
 			card.player:SetText(row.p or "Nobody yet")
 			if row.p then card.player:SetTextColor(ns.ClassColor(row.p)) else card.player:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
+			-- A note still being written is saved on the player it was begun on before the card shows another
+			if card.note.who and card.note.who ~= row.p and card.note:HasFocus() then card.note:ClearFocus() end
 			card.note:SetShown(row.p ~= nil)
 			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
 			card.pickLabel:SetText(row.p and ("Swap " .. row.p .. " for a guild member") or "Put a guild member here")
@@ -159,7 +161,7 @@ do
 		local find, list = search:GetText():lower(), {}
 		for name, m in pairs(ns.roster) do
 			local fits = not row or #row.c == 0
-			for _, class in ipairs(row and row.c or {}) do fits = fits or class == m.class end
+			for _, class in ipairs(row and row.c or {}) do fits = fits or class == m.class or class:upper() == m.classFile end
 			if (not toggles.fits or fits) and (not toggles.cap or m.level >= ns.LEVEL_CAP) and (not toggles.free or not placed[name])
 				and (find == "" or name:lower():find(find, 1, true)) then
 				list[#list + 1] = {
@@ -255,8 +257,19 @@ do
 		teamEdit:SetPoint("RIGHT", removeTeam, "LEFT", -8, 0)
 		mainChip:SetPoint("RIGHT", teamEdit, "LEFT", -10, 0)
 		teamEdit:SetMaxLetters(16)
-		local function SaveTeam()
+		-- A name typed for one team is never given to the team picked after it
+		teamEdit.id = false
+		teamEdit:HookScript("OnEditFocusGained", function(self)
 			local team = Store.Team()
+			self.id = team and team.id or false
+		end)
+		local function SaveTeam()
+			local team, id = Store.Team(), teamEdit.id
+			teamEdit.id = false
+			if id and team and team.id ~= id then
+				teamEdit:SetText(team.name)
+				return
+			end
 			if team and teamEdit:GetText() ~= team.name then
 				if not Store.TeamName(team.id, teamEdit:GetText()) then teamEdit:SetText(team.name) end
 			end
@@ -445,8 +458,17 @@ do
 		card.spec = UI.Edit(body, RIGHT_W - 336, 22, "Holy, Ret ...")
 		card.spec:SetPoint("TOPLEFT", 336, -62)
 		card.spec:SetMaxLetters(16)
+		-- What is typed belongs to the place it was begun on: with another place picked since, it is let go
+		local function Place()
+			local team = Store.Team()
+			return (team and team.id or 0) .. ":" .. (picked or 0)
+		end
+		card.spec.at = false
+		card.spec:HookScript("OnEditFocusGained", function(self) self.at = Place() end)
 		local function SaveSpec()
-			local row = Row()
+			local row, at = Row(), card.spec.at
+			card.spec.at = false
+			if at and at ~= Place() then return end
 			if row and card.spec:GetText() ~= (Store.RowSpec(row) or "") then Store.RaidSpec(picked, card.spec:GetText()) end
 		end
 		card.spec:SetScript("OnEnterPressed", function(self)
@@ -508,12 +530,19 @@ do
 		card.note = UI.Edit(body, RIGHT_W - 8, 22, "Officers' note")
 		card.note:SetPoint("TOPLEFT", 4, -146)
 		card.note:SetMaxLetters(200)
+		card.note.who = false
+		card.note:HookScript("OnEditFocusGained", function(self)
+			local row = Row()
+			self.who = row and row.p or false
+		end)
 		card.note:HookScript("OnEditFocusLost", function(self)
 			local row = Row()
-			if row and row.p then Store.SetNote(row.p, self:GetText()) end
+			local who = self.who or (row and row.p)
+			self.who = false
+			if who then Store.SetNote(who, self:GetText()) end
 		end)
 		UI.Tip(card.note, "Officers' note", "Only officers and the guild master see it.")
-		ns.placeCard = card
+		ns.placeCard, card.teamEdit = card, teamEdit
 
 		-- The guild's members: a click puts one in this place
 		card.pickLabel = Field(body, "Put a guild member here", 0, -182)
@@ -650,7 +679,7 @@ do
 		form.name:HookScript("OnTextChanged", function(self) if draft then draft.name = self:GetText() end end)
 		Field(form, "Day", 14, -80)
 		form.day = UI.Stepper(form, 220, function(step)
-			draft.at = draft.at + step * 86400
+			draft.at = ns.AddDays(draft.at, step)
 			UI.Refresh()
 		end)
 		form.day:SetPoint("TOPLEFT", 14, -94)
@@ -921,7 +950,7 @@ do
 		end)
 		rows.at.note:SetWidth(200)
 		rows.at.day = UI.Stepper(page, 170, function(step)
-			when = math.max(when + step * 86400, NextHalfHour() - 1800)
+			when = math.max(ns.AddDays(when, step), NextHalfHour() - 1800)
 			UI.Refresh()
 		end)
 		rows.at.day:SetPoint("TOPLEFT", 16 + W - 32 - 126 - 12 - 120 - 8 - 170, -12 - ROW_H - 2)
@@ -1015,7 +1044,7 @@ do
 			ns.db.ui.bankShare = ns.db.ui.bankShare == false
 			UI.Refresh()
 		end)
-		rows.bank.note:SetText("What your rank can see is recorded, so the guild can look under Professions, Bank.")
+		rows.bank.note:SetText("What your rank can see is recorded, so the guild can look under Bank.")
 
 		local name = UI.Text(page, "bold")
 		name:SetPoint("TOPLEFT", right, Y(3))

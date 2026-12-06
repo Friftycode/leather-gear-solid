@@ -21,8 +21,17 @@ function ns.On(event, fn)
 	table.insert(events[event], fn)
 end
 
+-- One listener that fails must not keep the others from hearing the event: the error goes to the game's
+-- error handler and the rest still run. The game's xpcall passes arguments on; plain Lua 5.1 does not.
+local passes = select(2, xpcall(function(a) return a end, function() end, true)) == true
+local function Call(fn, ...)
+	if passes then return xpcall(fn, geterrorhandler(), ...) end
+	local ok, err = pcall(fn, ...)
+	if not ok then geterrorhandler()(err) end
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
-	for _, fn in ipairs(events[event]) do fn(...) end
+	for _, fn in ipairs(events[event]) do Call(fn, ...) end
 end)
 
 function ns.Listen(signal, fn)
@@ -33,7 +42,7 @@ end
 function ns.Fire(signal, ...)
 	local list = signals[signal]
 	if not list then return end
-	for _, fn in ipairs(list) do fn(...) end
+	for _, fn in ipairs(list) do Call(fn, ...) end
 end
 
 ns.IsSecret = issecretvalue or function() return false end

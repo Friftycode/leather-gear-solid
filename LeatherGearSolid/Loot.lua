@@ -61,7 +61,7 @@ ns.On("START_LOOT_ROLL", function(rollID)
 	if ok then Seen(link) end
 end)
 ns.On("CHAT_MSG_LOOT", function(text)
-	if ns.IsSecret(text) then return end
+	if ns.IsSecret(text) or type(text) ~= "string" then return end
 	-- With the color in front of it, which is where the quality is written
 	Seen(text:match("|c[^|]*|Hitem:.-|h.-|h") or text:match("|Hitem:.-|h.-|h"))
 end)

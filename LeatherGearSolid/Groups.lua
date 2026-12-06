@@ -129,7 +129,8 @@ C_Timer.NewTicker(30, function()
 			Groups.Close()
 		elseif now - (mine.sent or 0) >= REPEAT then
 			mine.sent = now
-			list[ns.Me()].t = now
+			local own = list[ns.Me()]
+			if own then own.t = now end
 			Announce()
 		end
 	end

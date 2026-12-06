@@ -52,6 +52,12 @@ local function Sheet()
 	for slot = 1, 18 do items[slot] = 0 end
 	for _, slot in ipairs(SLOTS) do
 		local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
+		-- Right after login the game can know the slot holds an item before it has the item's link: that is
+		-- a sheet still loading, not an empty slot
+		if not link and GetInventoryItemID then
+			local ok, worn = pcall(GetInventoryItemID, "player", slot)
+			if ok and worn and not ns.IsSecret(worn) then return nil end
+		end
 		if link and not ns.IsSecret(link) then
 			local id, enchant = link:match("item:(%d+):(%d*)")
 			if not id then return nil end
@@ -112,5 +118,10 @@ ns.On("PLAYER_ENTERING_WORLD", function()
 	ns.After(30, Gear.UpdateMe)
 end)
 ns.On("PLAYER_EQUIPMENT_CHANGED", function()
-	if Gear.started then ns.Debounce("gear", 15, Gear.UpdateMe) end
+	if not Gear.started then return end
+	ns.Debounce("gear", 15, function()
+		-- A new change gets its own tries, whatever an earlier look ran out of
+		tries = 0
+		Gear.UpdateMe()
+	end)
 end)

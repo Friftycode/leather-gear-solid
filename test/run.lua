@@ -342,6 +342,16 @@ check("empty slots are counted, off hand and ranged left out", sheet and #A.ns.G
 before = sent
 B.ns.Gear.UpdateMe() Run(5)
 check("unchanged gear is not sent again", sent == before)
+-- right after login the game can name the item in a slot before it has its link
+B.env.GetInventoryItemID = function(_, slot) return slot == 2 and 19377 or nil end
+worn[1] = "item:16930:0:"
+before = sent
+B.ns.Gear.UpdateMe() Run(3)
+check("gear: a slot whose item has no link yet is a sheet still loading, not an empty slot", sent == before and A.ns.Gear.Of("Brom Ashdown").items[1] == 16929)
+worn[2] = "item:19377:0:"
+B.ns.Gear.UpdateMe() Run(15)
+check("gear: once the link is there the sheet goes out whole", A.ns.Gear.Of("Brom Ashdown").items[2] == 19377 and A.ns.Gear.Of("Brom Ashdown").items[1] == 16930)
+B.env.GetInventoryItemID = nil
 
 -- group finder
 local GrA, GrB, GrD = A.ns.Groups, B.ns.Groups, D.ns.Groups
@@ -1669,6 +1679,66 @@ do
 	Late.ns.Store.Hello() Run(60)
 	check("sync: a made-up award stamped ahead does not keep an officer from handing over a real one",
 		Late.ns.Store.Unconfirmed()["ahead"] ~= nil and Late.ns.G().awards["real-1"] ~= nil)
+end
+do
+	-- one listener that fails does not keep the others from hearing
+	local heard, had = 0, ERRORS
+	O.ns.Listen("TEST_SIGNAL", function() error("a listener that fails") end)
+	O.ns.Listen("TEST_SIGNAL", function() heard = heard + 1 end)
+	O.ns.Fire("TEST_SIGNAL")
+	check("signals: a failing listener is reported and the next one still hears", heard == 1 and (ERRORS or 0) == (had or 0) + 1)
+	ERRORS = had
+
+	-- a note being written stays with the member it was begun on
+	O.ns.UI.Open("members") Run(1)
+	local card = O.ns.memberCard
+	card:Fill("Pia Holt")
+	card.note:SetFocus()
+	card.note:SetText("Reliable healer")
+	card:Fill("Nils Berg")
+	check("member card: a note begun on one member is saved there when the card turns to another",
+		O.ns.Store.Note("Pia Holt") == "Reliable healer" and O.ns.Store.Note("Nils Berg") ~= "Reliable healer" and not card.note:HasFocus())
+	card.note:SetFocus()
+	card.note:SetText("Late on Wednesdays")
+	card.note:ClearFocus()
+	check("member card: and the next note goes to the member now shown", O.ns.Store.Note("Nils Berg") == "Late on Wednesdays" and O.ns.Store.Note("Pia Holt") == "Reliable healer")
+	O.ns.Store.SetNote("Pia Holt", "") O.ns.Store.SetNote("Nils Berg", "") Run(1)
+
+	-- a team name being typed is never given to the team picked after it
+	local SO = O.ns.Store
+	local teams = SO.Teams()
+	if #teams >= 2 then
+		SO.View(teams[1].id)
+		O.ns.UI.Open("team") Run(1)
+		local edit, first, second = O.ns.placeCard.teamEdit, teams[1].name, teams[2].name
+		edit:SetFocus()
+		edit:SetText("Typed name")
+		SO.View(teams[2].id) Run(1)
+		edit:ClearFocus() Run(1)
+		teams = SO.Teams()
+		check("team setup: a name typed for one team is not given to the team picked after it", teams[2].name == second and teams[1].name == first, teams[1].name .. " / " .. teams[2].name)
+		edit:SetFocus()
+		edit:SetText("Renamed")
+		edit:ClearFocus() Run(1)
+		check("team setup: typed and left on the same team, the name is saved", SO.Teams()[2].name == "Renamed")
+		SO.TeamName(teams[2].id, second) Run(1)
+	end
+
+	-- cooldown text: whole minutes first, then split
+	local old = O.ns.Share.ReadyAt
+	O.ns.Share.ReadyAt = function() return O.ns.Now() + 7170 end
+	check("cooldown: 1 h 59 m 30 s reads 2h 0m", O.ns.RecipeCooldown("x", 1):find("2h 0m", 1, true) ~= nil, O.ns.RecipeCooldown("x", 1))
+	O.ns.Share.ReadyAt = function() return O.ns.Now() + 3590 end
+	check("cooldown: just under an hour reads 1h 0m", O.ns.RecipeCooldown("x", 1):find("1h 0m", 1, true) ~= nil, O.ns.RecipeCooldown("x", 1))
+	O.ns.Share.ReadyAt = function() return O.ns.Now() + 86400 * 2 + 3600 * 3 + 20 end
+	check("cooldown: days and hours", O.ns.RecipeCooldown("x", 1):find("2d 3h", 1, true) ~= nil, O.ns.RecipeCooldown("x", 1))
+	O.ns.Share.ReadyAt = old
+
+	-- the same time of day some days on
+	local at = os.time({ year = 2027, month = 3, day = 26, hour = 20, min = 0, sec = 0 })
+	local same = true
+	for days = -3, 9 do same = same and os.date("%H:%M", O.ns.AddDays(at, days)) == "20:00" end
+	check("days: a raid at 20:00 stays at 20:00 whatever day it is moved to", same and os.date("%d", O.ns.AddDays(at, 7)) == "02")
 end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
