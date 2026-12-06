@@ -128,8 +128,11 @@ end
 function UI.Button(parent, text, width, height, style)
 	local b
 	do
-		-- The profession window's own red button first, then the older panel button
-		for _, template in ipairs({ "SharedButtonSmallTemplate", "UIPanelButtonTemplate" }) do
+		-- The game's panel button first: the red one with the gold trim that Create and Create All are in the
+		-- profession window and every button is in the game menu. Under the mouse the whole of it lights up
+		-- and its text turns white. The small shared button is only for a client without it: its ends stay
+		-- dark under the mouse.
+		for _, template in ipairs({ "UIPanelButtonTemplate", "SharedButtonSmallTemplate" }) do
 			local ok, native = pcall(CreateFrame, "Button", nil, parent, template)
 			-- The three-part button only draws once it has found its art
 			if ok and native and template == "SharedButtonSmallTemplate" and type(native.leftAtlasInfo) ~= "table" then
