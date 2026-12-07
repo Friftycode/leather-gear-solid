@@ -525,7 +525,7 @@ local function Pick(c, name)
 	c.ns.UI.Open("members") Run(1)
 	for _, f in ipairs(c.frames) do
 		local data, cells = rawget(f, "data"), rawget(f, "cells")
-		if data and data.name == name and cells and cells.skills then f.handlers.OnClick(f, "LeftButton") end
+		if data and data.name == name and cells and cells.addon then f.handlers.OnClick(f, "LeftButton") end
 	end
 	Run(1)
 end
@@ -2876,6 +2876,55 @@ do
 	check("enchant: what is sent as an enchant and is none is dropped, the rest of the sheet kept", junk ~= nil and junk.items[2] == 6 and junk.il == 580
 		and junk.ench ~= nil and junk.ench[1] == 8492 and junk.ench[2] == nil and junk.ench[3] == nil and junk.ench[5] == nil and junk.ench[6] == nil
 		and junk.ench[7] == nil and junk.ench[8] == nil)
+	-- The neck, the legs and what is held in the off hand are slots a raider enchants as well. An empty off hand
+	-- lacks nothing.
+	links = {
+		[2] = "|cnIQ3:|Hitem:279833::::::::60:1490::11:::::::|h[Courier's Clasp]|h|r", [5] = "|cnIQ4:|Hitem:14153::::::::60:1490:::::::::|h[Robe of the Void]|h|r",
+		[7] = "|cnIQ3:|Hitem:20538::::::::60:1490:::::::::|h[Runed Stygian Leggings]|h|r", [8] = "|cnIQ3:|Hitem:20537::::::::60:1490:::::::::|h[Runed Stygian Boots]|h|r",
+		[9] = "|cnIQ2:|Hitem:14330::::::::60:1490:::::::::|h[Eternal Bindings]|h|r", [10] = "|cnIQ3:|Hitem:18407::::::::60:1490:::::::::|h[Felcloth Gloves]|h|r",
+		[15] = "|cnIQ3:|Hitem:272411::::::::60:1490::14:::::::|h[Arcanoweave Cloak]|h|r", [16] = "|cnIQ4:|Hitem:22383::::::::60:1490:::::::::|h[Sageblade]|h|r",
+		[18] = "|cnIQ3:|Hitem:18301::::::::60:1490:::::::::|h[Lethtendris's Wand]|h|r",
+	}
+	Bo.ns.Gear.UpdateMe() Run(15)
+	local bare = As.ns.Gear.Of("Bo Hagen")
+	check("no enchant: neck and legs count, an empty off hand and the wand do not", bare ~= nil and bare.ench == nil
+		and As.ns.Gear.SlotNames(bare.miss) == "Neck, Chest, Legs, Feet, Wrist, Hands, Back, Main hand", bare and As.ns.Gear.SlotNames(bare.miss))
+	links[17] = "|cnIQ3:|Hitem:13029::::::::60:1490:::::::::|h[Umbral Crystal]|h|r"
+	Bo.ns.Gear.UpdateMe() Run(15)
+	bare = As.ns.Gear.Of("Bo Hagen")
+	check("no enchant: something held in the off hand counts, and all nine are told", bare ~= nil and #bare.miss == 9
+		and As.ns.Gear.SlotNames(bare.miss) == "Neck, Chest, Legs, Feet, Wrist, Hands, Back, Main hand, Off hand", bare and As.ns.Gear.SlotNames(bare.miss))
+	links[2] = "|cnIQ3:|Hitem:279833:8600:::::::60:1490::11:::::::|h[Courier's Clasp]|h|r"
+	links[17] = "|cnIQ3:|Hitem:13029:8601:::::::60:1490:::::::::|h[Umbral Crystal]|h|r"
+	Bo.ns.Gear.UpdateMe() Run(15)
+	bare = As.ns.Gear.Of("Bo Hagen")
+	check("no enchant: enchanted, they are no longer named", bare ~= nil and #bare.miss == 7 and bare.ench[2] == 8600 and bare.ench[17] == 8601)
+
+	-- The Members page says of each member whether they have the addon
+	local function Addon(c, name)
+		c.ns.UI.Open("members") Run(1)
+		for _, d in ipairs(c.ns.memberList.list) do
+			if d.name == name then return d.addon end
+		end
+	end
+	check("members: one whose addon has been heard has it, and so has the one looking", Addon(As, "Bo Hagen") == "Yes" and Addon(As, "Ask Lund") == "Yes")
+	local heard = As.ns.G().peers["Cy Moen"]
+	As.ns.G().peers["Cy Moen"] = nil
+	check("members: one known only by what their addon once told still has it", As.ns.Share.Profile("Cy Moen") ~= nil and Addon(As, "Cy Moen") == "Yes")
+	As.ns.G().peers["Cy Moen"] = heard
+	sixth[#sixth + 1] = { "Dag Ro", 3, "Rogue" }
+	Event(As, "GUILD_ROSTER_UPDATE") Run(2)
+	check("members: one never heard from has not", Addon(As, "Dag Ro") == "No")
+	do
+		local today = As.env.GetServerTime()
+		local function V(daysAgo, n) local d = os.date("*t", today - daysAgo * 86400) return ("%d.%d.%d.%d"):format(d.year, d.month, d.day, n) end
+		local mine, theirs = As.ns.VERSION, heard.v
+		As.ns.VERSION, heard.v = V(0, 5), V(4, 2)
+		check("members: an addon four days behind is old", Addon(As, "Cy Moen") == "Old", tostring(Addon(As, "Cy Moen")))
+		heard.v = V(1, 2)
+		check("members: one day behind is not", Addon(As, "Cy Moen") == "Yes")
+		As.ns.VERSION, heard.v = mine, theirs
+	end
 	check("enchant: no lua errors", not ERRORS)
 
 	-- Two teams, and a raider in the second: with no team picked, the addon shows each raider the team their

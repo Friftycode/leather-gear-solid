@@ -20,14 +20,14 @@ Nobody sees another member's wishlist until the lists are locked, officers neith
 **Guild**
 - Home: what you still have to do, the next raid night, notices from the officers and guild news.
 - Info: the message of the day, the guild information and everything that happened in the guild.
-- Members: zone, rank and professions, with a card for the member you click.
+- Members: zone, rank and whether each member has the addon, with a card for the member you click: professions, raid place, wishlist and addon version.
 - Groups: say what you are forming and which roles are missing; guildmates answer with one click.
 - Polls: the officers ask, every member has one vote.
 
 **Raids**, under the headings Raid and Loot
 - Raid team: who has which place, and how well each role is covered, with one team per raid size (ten, twenty, forty), each ten under its own heading and the raid leads in their own column; two teams of twenty can be looked at as one forty. It opens on the team your own place is in.
 - Raid nights: answer Coming, Maybe or Can't, and see who else is coming.
-- Gear check: item level, empty slots and missing enchants for each raider, and what each item is enchanted with: an enchant, an armor kit or the like.
+- Gear check: item level, empty slots and missing enchants for each raider (neck, chest, legs, feet, wrist, hands, back, main hand and what is held in the off hand), and what each item is enchanted with: an enchant, an armor kit or the like.
 - My wishlist: add items, then drag them into order or move them with Up and Down.
 - Guild wishlists, Raid drops and the loot history.
 

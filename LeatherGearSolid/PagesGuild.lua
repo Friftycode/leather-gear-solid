@@ -415,6 +415,17 @@ end
 
 local CARD_LABEL_W = 78
 
+-- Whether a member has the addon, and which version it last said it runs: the version, whether the addon is
+-- known of at all, the days it is behind the newest heard of, and when it was last heard
+local function Addon(g, name, newest)
+	local peer = g and g.peers[name]
+	local version = name == ns.Me() and ns.VERSION or peer and peer.v
+	local behind = version and ns.VersionDay(version) and ns.VersionDay(newest) and ns.VersionDay(newest) - ns.VersionDay(version) or 0
+	return version, version ~= nil or Share.Profile(name) ~= nil, behind, peer and peer.t
+end
+-- Three days or more behind is old
+local OLD = 3
+
 -- The member's place in the main team, or else in another team
 local function TeamSlot(g, name)
 	local list, main = Store.Teams()
@@ -516,17 +527,14 @@ local function FillCard(card, name)
 		if profile then raid[#raid + 1] = { "Onyxia key", Share.OnyxiaText(profile, "Has it", "Not yet") } end
 		Group("Raid and loot", raid)
 	end
-	-- Whether the member has the addon, and which version it last said it runs
-	local peer = g and g.peers[name]
-	local version = name == ns.Me() and ns.VERSION or peer and peer.v
-	-- One three days or more behind the newest heard of is old, and stands in red
+	-- An old version stands in red
 	local newest = ns.NewestVersion()
-	local behind = version and ns.VersionDay(version) and ns.VersionDay(newest) and ns.VersionDay(newest) - ns.VersionDay(version) or 0
-	local old = behind >= 3
-	card.addon.text:SetText(version and ("Addon " .. version .. (old and "  (old)" or "")) or profile and "Addon" or "No addon")
+	local version, known, behind, heard = Addon(g, name, newest)
+	local old = behind >= OLD
+	card.addon.text:SetText(version and ("Addon " .. version .. (old and "  (old)" or "")) or known and "Addon" or "No addon")
 	local color = old and C.bad or C.muted
 	card.addon.text:SetTextColor(color[1], color[2], color[3])
-	card.addon.tip = { version = version, newest = newest, behind = behind, old = old, heard = peer and peer.t, known = version ~= nil or profile ~= nil }
+	card.addon.tip = { version = version, newest = newest, behind = behind, old = old, heard = heard, known = known }
 	-- Officers write a note only they see, above the buttons
 	local officer = ns.IsOfficer(ns.Me())
 	card.note:SetShown(officer)
@@ -657,8 +665,8 @@ local function MemberCard(parent, width, height)
 end
 
 -- Members --------------------------------------------------------------------
--- The list the game's guild window has, with the columns players look for there and each member's
--- professions, and a card for the member you click with everything the addon knows about them.
+-- The list the game's guild window has, with the columns players look for there and whether each member
+-- has the addon, and a card for the member you click with everything the addon knows about them.
 
 do
 	local list, card, search, foot
@@ -667,16 +675,18 @@ do
 
 	local function Refresh()
 		local g, rows, on = ns.G(), {}, 0
-		local find = search:GetText():lower()
+		local find, newest = search:GetText():lower(), ns.NewestVersion()
 		for name, m in pairs(ns.roster) do
 			if m.online then on = on + 1 end
+			-- Not a column any more, and still searched: the professions are on the card and on their own tab
 			local skills = Share.ProfessionText(name, true)
 			if (not toggles.online or m.online) and (not toggles.cap or m.level >= ns.LEVEL_CAP)
 				and (find == "" or name:lower():find(find, 1, true) or m.zone:lower():find(find, 1, true)
 					or m.rank:lower():find(find, 1, true) or skills:lower():find(find, 1, true)) then
+				local _, known, behind = Addon(g, name, newest)
 				rows[#rows + 1] = {
 					name = name, player = name, level = m.level, zone = m.online and m.zone or (m.away and (UI.Away(m.away) .. " ago") or ""), rank = m.rank,
-					skills = skills, online = m.online, rankIndex = m.rankIndex,
+					addon = known and (behind >= OLD and "Old" or "Yes") or "No", online = m.online, rankIndex = m.rankIndex,
 				}
 			end
 		end
@@ -726,9 +736,9 @@ do
 			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player", title = "Name" },
 			{ key = "level", title = "Lvl", w = 22, align = "RIGHT", color = C.sec },
-			{ key = "zone", title = "Zone", w = 88, color = C.sec },
-			{ key = "rank", title = "Rank", w = 74, color = C.sec },
-			{ key = "skills", title = "Professions", w = 138, font = "small" },
+			{ key = "zone", title = "Zone", w = 124, color = C.sec },
+			{ key = "rank", title = "Rank", w = 84, color = C.sec },
+			{ key = "addon", title = "Addon", w = 40, align = "RIGHT" },
 		}, 20, {
 			empty = "Nobody matches. The guild list may still be loading.",
 			build = function(row)
@@ -747,9 +757,12 @@ do
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
 				local c = d.online and C.sec or C.muted
 				row.cells.zone:SetTextColor(c[1], c[2], c[3])
+				local ac = d.addon == "Yes" and C.good or d.addon == "Old" and C.amber or C.bad
+				row.cells.addon:SetTextColor(ac[1], ac[2], ac[3])
 			end,
 		})
 		list:SetPoint("TOPLEFT", 0, -38)
+		ns.memberList = list
 
 		card = MemberCard(page, CARD_W, H - 16)
 		card:SetPoint("TOPRIGHT", -PAD, -8)

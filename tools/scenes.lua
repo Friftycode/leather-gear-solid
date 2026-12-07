@@ -80,6 +80,7 @@ local ENCHANTS = {
 	[8] = { { 911, "Minor Speed" }, { 911, "Minor Speed" } }, [9] = { { 1883, "+7 Intellect" }, { 1885, "+9 Strength" } },
 	[10] = { { 2616, "Shadow Spell Power +20" }, { 2564, "+15 Agility" } }, [15] = { { 1888, "+5 All Resistances" }, { 1888, "+5 All Resistances" } },
 	[16] = { { 2504, "Spell Power +30" }, { 1900, "Crusader" } },
+	[2] = { { 2701, "Spell Power +8" }, { 2702, "+6 Strength" } }, [17] = { { 2703, "+9 Intellect" }, { 1890, "+7 Stamina" } },
 }
 local WORDS = {}
 for _, pair in pairs(ENCHANTS) do

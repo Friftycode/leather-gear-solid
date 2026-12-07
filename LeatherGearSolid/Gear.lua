@@ -14,8 +14,9 @@ Gear.NAMES = {
 	[1] = "Head", [2] = "Neck", [3] = "Shoulder", [5] = "Chest", [6] = "Waist", [7] = "Legs", [8] = "Feet", [9] = "Wrist", [10] = "Hands",
 	[11] = "Ring", [12] = "Ring", [13] = "Trinket", [14] = "Trinket", [15] = "Back", [16] = "Main hand", [17] = "Off hand", [18] = "Ranged",
 }
--- The slots nearly every raider enchants; an off hand and a ranged slot may rightly be empty
-local ENCHANTED = { [15] = true, [5] = true, [9] = true, [10] = true, [8] = true, [16] = true }
+-- The slots a raider enchants. An off hand counts once something is held in it; it and the ranged slot may
+-- rightly be empty.
+local ENCHANTED = { [2] = true, [5] = true, [7] = true, [8] = true, [9] = true, [10] = true, [15] = true, [16] = true, [17] = true }
 local OPTIONAL = { [17] = true, [18] = true }
 
 -- A random item ("of Shadow Wrath") is its base item with a bonus number in its link, and the base item's
@@ -79,7 +80,7 @@ Share.Define({
 			end
 		end
 		if type(r.miss) == "table" then
-			for i = 1, 8 do
+			for i = 1, 12 do
 				local slot = tonumber(r.miss[i])
 				if not slot or not Gear.NAMES[slot] then break end
 				miss[i] = slot
