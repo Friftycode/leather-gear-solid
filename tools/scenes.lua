@@ -74,6 +74,22 @@ local SETS = {
 }
 local ARMOR = { 1, 3, 5, 6, 7, 8, 9, 10 }
 local EXTRA = { [2] = 18205, [11] = 18813, [12] = 13098, [13] = 13965, [14] = 11815, [15] = 17078, [16] = 17068, [17] = 12602, [18] = 12651 }
+-- What a slot is enchanted with, in the game's words: a caster's first, then everyone else's
+local ENCHANTS = {
+	[5] = { { 8492, "Spell Power +6 and Armor +40" }, { 1892, "+100 Health" } }, [7] = { { 8492, "Spell Power +6 and Armor +40" }, { 2503, "Armor +40" } },
+	[8] = { { 911, "Minor Speed" }, { 911, "Minor Speed" } }, [9] = { { 1883, "+7 Intellect" }, { 1885, "+9 Strength" } },
+	[10] = { { 2616, "Shadow Spell Power +20" }, { 2564, "+15 Agility" } }, [15] = { { 1888, "+5 All Resistances" }, { 1888, "+5 All Resistances" } },
+	[16] = { { 2504, "Spell Power +30" }, { 1900, "Crusader" } },
+}
+local WORDS = {}
+for _, pair in pairs(ENCHANTS) do
+	for _, enchant in ipairs(pair) do WORDS[enchant[1]] = enchant[2] end
+end
+V.env.Enum.TooltipDataLineType = { ItemEnchantmentPermanent = 15 }
+V.env.C_TooltipInfo = { GetHyperlink = function(link)
+	local words = WORDS[tonumber(link:match("^item:%d+:(%d+)"))]
+	return { lines = { words and { type = 15, leftText = words } or nil } }
+end }
 local GEAR = {
 	-- item level, slots without an enchant, has the key, quests done, where the key is
 	["Brakka Stonehand"] = { 63.4, {}, true, nil, "worn" }, ["Odric Fallowmere"] = { 62.9, { 15 }, true, nil, "bag" }, ["Maren Coldwater"] = { 62.6, {}, true, nil, "worn" },
@@ -90,8 +106,10 @@ for name, g in pairs(GEAR) do
 	for slot, id in pairs(EXTRA) do worn[slot] = id end
 	if g[5] == "worn" then worn[2] = 16309 end
 	c.env.GetInventoryItemID = function(_, slot) return worn[slot] end
+	local casts = class == "Mage" or class == "Warlock" or class == "Priest" or class == "Druid"
 	c.env.GetInventoryItemLink = function(_, slot)
-		return worn[slot] and ("|cff0070dd|Hitem:" .. worn[slot] .. ":" .. (bare[slot] and "0" or "1900") .. ":::|h[x]|h|r")
+		local enchant = not bare[slot] and ENCHANTS[slot] and ENCHANTS[slot][casts and 1 or 2][1] or ""
+		return worn[slot] and ("|cff0070dd|Hitem:" .. worn[slot] .. ":" .. enchant .. ":::|h[x]|h|r")
 	end
 	c.env.GetDetailedItemLevelInfo = function() return g[1] end
 	c.env.GetItemCount = function(item, bank) return item == 16309 and g[3] and (g[5] ~= "bank" or bank) and 1 or 0 end

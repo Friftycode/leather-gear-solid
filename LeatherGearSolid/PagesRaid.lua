@@ -356,7 +356,8 @@ end
 
 -- Gear check -----------------------------------------------------------------
 -- What each raider wears, as their own addon reports it: the average item level, empty slots and slots
--- without an enchant. The card on the right lists every slot of the player you click.
+-- without an enchant. The card on the right lists every slot of the player you click, each with what it is
+-- enchanted with.
 
 do
 	local list, card, foot, teamChip
@@ -417,7 +418,10 @@ do
 				local id = sheet.items[slot]
 				local link = id > 0 and Gear.Link(sheet, slot) or false
 				line.value:SetText(link and ns.ItemText(id, link) or (empty[slot] and "|cffff594dEmpty|r" or "|cff948a78Empty|r"))
-				line.flag:SetText(missing[slot] and "No enchant" or "")
+				local worn = Gear.Enchant(sheet, slot)
+				local fc = worn and C.good or C.amber
+				line.flag:SetText(worn or (missing[slot] and "No enchant") or "")
+				line.flag:SetTextColor(fc[1], fc[2], fc[3])
 				line.link = link
 			end
 		end
@@ -492,8 +496,12 @@ do
 			line:SetPoint("TOPLEFT", 14 + col * (colW + 12), -54 - line_ * 27)
 			line.label = UI.Label(line, Gear.NAMES[slot])
 			line.label:SetPoint("TOPLEFT", 0, -1)
+			-- The enchant beside the slot's name, in the room the name leaves
 			line.flag = UI.Text(line, "small", C.amber)
 			line.flag:SetPoint("TOPRIGHT", 0, -1)
+			line.flag:SetJustifyH("RIGHT")
+			line.flag:SetWordWrap(false)
+			line.flag:SetWidth(colW - math.ceil(line.label:GetStringWidth()) - 6)
 			line.value = UI.Text(line, "small")
 			line.value:SetPoint("TOPLEFT", 0, -13)
 			line.value:SetWidth(colW)

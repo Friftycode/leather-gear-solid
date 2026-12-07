@@ -2512,14 +2512,14 @@ do
 	local sheet = Ru.ns.Gear.Of("Eskil Moe")
 	check("random item: the sheet tells the bonus number of each, none for a plain item, and the enchants as before", sheet ~= nil and sheet.items[1] == 10097 and sheet.items[5] == 14153
 		and sheet.bonus ~= nil and sheet.bonus[1] == "12761" and sheet.bonus[9] == "12735" and sheet.bonus[5] == nil and #sheet.miss == 1 and sheet.miss[1] == 9)
-	check("random item: its link is the base item with its bonus number, a plain item's is its number alone", sheet ~= nil
-		and Ru.ns.Gear.Link(sheet, 1) == "item:10097::::::::::::1:12761" and Ru.ns.Gear.Link(sheet, 5) == "item:14153")
+	check("random item: its link is the base item with its bonus number, a plain item's is its number and its enchant", sheet ~= nil
+		and Ru.ns.Gear.Link(sheet, 1) == "item:10097::::::::::::1:12761" and Ru.ns.Gear.Link(sheet, 5) == "item:14153:1892")
 	local before = sent
 	Es.ns.Gear.UpdateMe() Run(5)
 	check("random item: unchanged, the sheet is not sent again", sent == before)
 
 	-- The officer's client has two of the three loaded: the game names a link with a bonus number by its own name
-	local names = { ["item:10097::::::::::::1:12761"] = "Councillor's Circlet of Shadow Wrath", ["item:14153"] = "Robe of the Void", [10097] = "Councillor's Circlet" }
+	local names = { ["item:10097::::::::::::1:12761"] = "Councillor's Circlet of Shadow Wrath", ["item:14153:1892"] = "Robe of the Void", [10097] = "Councillor's Circlet" }
 	Ru.itemInfo = function(what) if names[what] then return names[what], nil, 2 end end
 	Ru.ns.UI.Open("gear") Run(1)
 	for _, f in ipairs(Ru.frames) do
@@ -2530,7 +2530,7 @@ do
 	local head, chest, wrist
 	for _, f in ipairs(Ru.frames) do
 		local link = rawget(f, "link")
-		if link == "item:10097::::::::::::1:12761" then head = f elseif link == "item:14153" then chest = f elseif link == "item:14330::::::::::::1:12735" then wrist = f end
+		if link == "item:10097::::::::::::1:12761" then head = f elseif link == "item:14153:1892" then chest = f elseif link == "item:14330::::::::::::1:12735" then wrist = f end
 	end
 	local function Shown(line) return line ~= nil and tostring(rawget(line.value, "text")) or "" end
 	check("random item: the gear check names the item that is worn", Shown(head):find("Councillor's Circlet of Shadow Wrath", 1, true) ~= nil)
@@ -2541,7 +2541,7 @@ do
 	if head then head.handlers.OnEnter(head) end
 	check("random item: hovering it shows that item, not the plain one", tip == "item:10097::::::::::::1:12761")
 	if chest then chest.handlers.OnEnter(chest) end
-	check("random item: and a plain item as before", tip == "item:14153")
+	check("random item: and a plain item as before", tip == "item:14153:1892")
 	Ru.env.GameTooltip.SetHyperlink = nil
 
 	-- A guildmate on an older version keeps a sheet without its bonus numbers and passes that on. Whoever got it
@@ -2749,6 +2749,269 @@ do
 	check("note: nothing of it was ever said to the whole guild", not table.concat(toGuild):find("zq9", 1, true) and #toGuild > 20)
 
 	for _, c in ipairs({ Ha, In, Jo }) do
+		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
+	end
+end
+-- an enchant, an armor kit and the like are told with the sheet, so the gear check says what each item is
+-- enchanted with: a sixth guild
+do
+	local sixth = { { "Ask Lund", 1, "Warlock" }, { "Bo Hagen", 3, "Mage" }, { "Cy Moen", 3, "Priest" } }
+	local As = NewClient("Ask", "Lund", "Sixth Guild", 1, sixth)
+	local Bo = NewClient("Bo", "Hagen", "Sixth Guild", 3, sixth)
+	local Cy = NewClient("Cy", "Moen", "Sixth Guild", 3, sixth)
+	boot(As) boot(Bo) boot(Cy)
+	Run(40)
+	-- Links as Forever writes them: an armor kit in the enchant field, and the maker of a crafted item last
+	local links = {
+		[1] = "|cnIQ2:|Hitem:10097:2543:::::::60:1490::1:1:12761:1:28:5248:::::|h[Councillor's Circlet of Shadow Wrath]|h|r",
+		[5] = "|cnIQ4:|Hitem:14153:8492:::::::60:1490::::::::Player-6947-001B6271:|h[Robe of the Void]|h|r",
+		[7] = "|cnIQ3:|Hitem:20538:8485:::::::60:1490::::::::Player-6947-00681A56:|h[Runed Stygian Leggings]|h|r",
+		[15] = "|cnIQ3:|Hitem:272411::::::::60:1490::14:::::::|h[Arcanoweave Cloak]|h|r",
+		[16] = "|cnIQ4:|Hitem:22383:8217:::::::60:1490::::::::Player-6947-0065E118:|h[Sageblade]|h|r",
+	}
+	Bo.env.GetInventoryItemLink = function(_, slot) return links[slot] end
+	Bo.env.GetDetailedItemLevelInfo = function() return 60 end
+	Bo.ns.Gear.UpdateMe() Run(15)
+	local sheet = As.ns.Gear.Of("Bo Hagen")
+	check("enchant: the sheet tells what each item is enchanted with, an armor kit on the legs too", sheet ~= nil and sheet.ench ~= nil and sheet.ench[1] == 2543
+		and sheet.ench[5] == 8492 and sheet.ench[7] == 8485 and sheet.ench[16] == 8217 and sheet.ench[15] == nil)
+	check("enchant: an enchanted slot is not named as lacking one, the cloak without is", sheet ~= nil and #sheet.miss == 1 and sheet.miss[1] == 15)
+	check("enchant: the link of an item carries its enchant, and its bonus number where it has one", sheet ~= nil and As.ns.Gear.Link(sheet, 5) == "item:14153:8492"
+		and As.ns.Gear.Link(sheet, 1) == "item:10097:2543:::::::::::1:12761" and As.ns.Gear.Link(sheet, 15) == "item:272411")
+	-- Other guilds talk meanwhile, so the stamp tells whether this sheet was said again
+	Bo.ns.Gear.UpdateMe() Run(5)
+	check("enchant: unchanged, the sheet is not sent again", As.ns.Gear.Of("Bo Hagen").t == sheet.t and Bo.ns.G().gear["Bo Hagen"].t == sheet.t)
+
+	-- The officer's client reads the words from the game's tooltip of the item: with "Enchanted:" before them,
+	-- bare and coloured, or not at all for an item it has not loaded
+	As.env.Enum.TooltipDataLineType = { ItemEnchantmentPermanent = 15, ItemName = 22 }
+	As.env.ENCHANTED_TOOLTIP_LINE = "Enchanted: %s"
+	local words = { ["item:14153:8492"] = "Enchanted: Spell Power +6 and Armor +40", ["item:20538:8485"] = "|cff00ff00Spell Power +4 and Armor +24|r" }
+	local asked = 0
+	As.env.C_TooltipInfo = { GetHyperlink = function(link)
+		asked = asked + 1
+		return { lines = { { type = 22, leftText = "An item" }, words[link] and { type = 15, leftText = words[link] } or nil } }
+	end }
+	As.ns.UI.Open("gear") Run(1)
+	for _, f in ipairs(As.frames) do
+		local label = rawget(f, "text")
+		if type(label) == "table" and rawget(label, "text") == "Show everyone" and rawget(f, "shown") then f:Click("LeftButton") break end
+	end
+	Run(1)
+	local function Line(link)
+		for _, f in ipairs(As.frames) do
+			if rawget(f, "link") == link and rawget(f, "flag") then return f end
+		end
+	end
+	local function Flag(link)
+		local line = Line(link)
+		return line ~= nil and tostring(rawget(line.flag, "text")) or "no line"
+	end
+	check("enchant: the gear check says what an item is enchanted with, in the game's words", Flag("item:14153:8492") == "Spell Power +6 and Armor +40", Flag("item:14153:8492"))
+	check("enchant: an armor kit on a slot nobody is asked to enchant is shown as well", Flag("item:20538:8485") == "Spell Power +4 and Armor +24", Flag("item:20538:8485"))
+	check("enchant: one the game has no words for yet is said to be enchanted", Flag("item:22383:8217") == "Enchanted" and Flag("item:10097:2543:::::::::::1:12761") == "Enchanted")
+	check("enchant: a slot that should have one and has none says so", Flag("item:272411") == "No enchant")
+	local tip
+	As.env.GameTooltip.SetHyperlink = function(_, link) tip = link end
+	local chest = Line("item:14153:8492")
+	if chest then chest.handlers.OnEnter(chest) end
+	check("enchant: hovering the item shows it with its enchant", tip == "item:14153:8492")
+	As.env.GameTooltip.SetHyperlink = nil
+	-- The item loads, and the words are there the next time the page is drawn
+	words["item:22383:8217"], words["item:10097:2543"] = "Spell Power +30", "Enchanted: +8 Stamina"
+	Event(As, "GET_ITEM_INFO_RECEIVED") Run(3)
+	check("enchant: the words come once the game has the item", Flag("item:22383:8217") == "Spell Power +30" and Flag("item:10097:2543:::::::::::1:12761") == "+8 Stamina",
+		Flag("item:22383:8217"))
+	local n = asked
+	As.ns.UI.Refresh() Run(2)
+	check("enchant: words the game has given are not asked for again", asked == n)
+	check("enchant: a client that cannot read tooltips says enchanted, and no more", Cy.ns.Gear.Enchant(Cy.ns.Gear.Of("Bo Hagen"), 5) == "Enchanted"
+		and Cy.ns.Gear.Enchant(Cy.ns.Gear.Of("Bo Hagen"), 15) == nil)
+	-- A client whose tooltip does not say which line is the enchant: it is the line the item lacks without it
+	local plain = { { leftText = "Robe of the Void" }, { leftText = "Soulbound" }, { leftText = "71 Armor" }, { leftText = "Durability 80 / 80" } }
+	local worn = { { leftText = "Robe of the Void" }, { leftText = "Soulbound" }, { leftText = "111 Armor" }, { leftText = "Spell Power +6 and Armor +40" },
+		{ leftText = "Durability 80 / 80" } }
+	Cy.env.C_TooltipInfo = { GetHyperlink = function(link) return { lines = link == "item:14153:8492" and worn or link == "item:14153" and plain or {} } end }
+	check("enchant: where the game does not mark the line, it is the last one the item lacks without the enchant",
+		Cy.ns.Gear.Enchant(Cy.ns.Gear.Of("Bo Hagen"), 5) == "Spell Power +6 and Armor +40", Cy.ns.Gear.Enchant(Cy.ns.Gear.Of("Bo Hagen"), 5))
+	check("enchant: an item the game has not loaded tells nothing that way either", Cy.ns.Gear.Enchant(Cy.ns.Gear.Of("Bo Hagen"), 7) == "Enchanted")
+	Cy.env.C_TooltipInfo = nil
+
+	-- A guildmate on an older version keeps a sheet without its enchants and passes that on
+	local held = Cy.ns.G().gear["Bo Hagen"]
+	check("older version: before it, a guildmate holds the whole sheet", held ~= nil and held.ench ~= nil and held.ench[5] == 8492)
+	held.ench = nil
+	Run(70)
+	Bo.ns.Share.SayAgain() Run(10)
+	check("older version: a sheet that came without its enchants is made whole when its owner says it again",
+		Cy.ns.G().gear["Bo Hagen"].ench ~= nil and Cy.ns.G().gear["Bo Hagen"].ench[7] == 8485 and Cy.ns.G().gear["Bo Hagen"].t == held.t)
+	local whole = As.ns.G().gear["Bo Hagen"]
+	Cy.ns.Comm.Send({ k = "X", c = "K", r = { { id = "Bo Hagen", t = whole.t, items = whole.items, miss = whole.miss, il = whole.il, bonus = whole.bonus } } }) Run(10)
+	check("older version: and a sheet without them does not take the place of the whole one", As.ns.G().gear["Bo Hagen"] == whole and whole.ench[5] == 8492
+		and whole.bonus[1] == "12761")
+	-- The owner's own copy from before the update has none either: the sheet goes out once more
+	local mine = Bo.ns.G().gear["Bo Hagen"]
+	mine.ench = nil
+	Run(2)
+	Bo.ns.Gear.UpdateMe() Run(15)
+	check("older version: the owner's own sheet from before the update goes out once more, with them", Bo.ns.G().gear["Bo Hagen"].ench ~= nil
+		and As.ns.Gear.Of("Bo Hagen").t > whole.t and As.ns.Gear.Of("Bo Hagen").ench[16] == 8217)
+
+	-- An enchant put on an item that is worn changes no slot
+	links[15] = "|cnIQ3:|Hitem:272411:8500:::::::60:1490::14:::::::|h[Arcanoweave Cloak]|h|r"
+	Event(Bo, "ENCHANT_SPELL_COMPLETED", true) Run(25)
+	check("enchant: one put on an item that is worn is told, the item never taken off", As.ns.Gear.Of("Bo Hagen").ench[15] == 8500 and #As.ns.Gear.Of("Bo Hagen").miss == 0)
+	links[7] = "|cnIQ3:|Hitem:20538:8492:::::::60:1490::::::::Player-6947-00681A56:|h[Runed Stygian Leggings]|h|r"
+	Event(Bo, "UNIT_INVENTORY_CHANGED", "player") Run(25)
+	check("enchant: an armor kit put over another is told as well", As.ns.Gear.Of("Bo Hagen").ench[7] == 8492)
+	links[16] = "|cnIQ4:|Hitem:22383:8300:::::::60:1490::::::::Player-6947-0065E118:|h[Sageblade]|h|r"
+	local stamp = Bo.ns.G().gear["Bo Hagen"].t
+	Event(Bo, "UNIT_INVENTORY_CHANGED", "target") Run(25)
+	check("enchant: what someone else wears is no reason to look", Bo.ns.G().gear["Bo Hagen"].t == stamp and As.ns.Gear.Of("Bo Hagen").ench[16] == 8217)
+
+	-- What is sent as an enchant and is none is dropped, and the rest of the sheet kept
+	Cy.ns.Comm.Send({ k = "X", c = "K", r = { { id = "Cy Moen", t = Cy.env.GetServerTime(), il = 580, items = { [1] = 5, [2] = 6, [3] = 7, [5] = 8, [6] = 9, [7] = 10 },
+		ench = { [1] = "8492", [2] = "x", [3] = -4, [5] = 1.5, [6] = 2 ^ 31, [7] = 0, [8] = 77 } } } }) Run(10)
+	local junk = As.ns.Gear.Of("Cy Moen")
+	check("enchant: what is sent as an enchant and is none is dropped, the rest of the sheet kept", junk ~= nil and junk.items[2] == 6 and junk.il == 580
+		and junk.ench ~= nil and junk.ench[1] == 8492 and junk.ench[2] == nil and junk.ench[3] == nil and junk.ench[5] == nil and junk.ench[6] == nil
+		and junk.ench[7] == nil and junk.ench[8] == nil)
+	check("enchant: no lua errors", not ERRORS)
+
+	-- Two teams, and a raider in the second: with no team picked, the addon shows each raider the team their
+	-- own place is in, so nobody looks at the main team and takes it they have no place
+	local S = As.ns.Store
+	local first, second = S.TeamAdd(10), S.TeamAdd(10)
+	check("own team: an officer makes two teams, the first the main one", first == 1 and second == 2 and select(2, S.Teams()) == 1)
+	check("own team: a raider gets a place in the second team, another in the main one", S.RaidPlayer(3, "Bo Hagen") == true and S.Team().id == 2)
+	S.View(1)
+	check("own team: and the other in the main team", S.RaidPlayer(1, "Cy Moen") == true and S.Team().id == 1)
+	Run(30)
+	check("own team: the raider in the second team is shown that team, having picked none", Bo.ns.Store.view == nil and Bo.ns.Store.Team() ~= nil
+		and Bo.ns.Store.Team().id == 2 and Bo.ns.Store.ViewRows(Bo.ns.Store.Team())[3].p == "Bo Hagen")
+	check("own team: the raider in the main team is shown the main team", Cy.ns.Store.Team().id == 1 and Cy.ns.Store.ViewRows(Cy.ns.Store.Team())[1].p == "Cy Moen")
+	Bo.ns.Store.View(1)
+	check("own team: a team that is picked is the one shown", Bo.ns.Store.Team().id == 1)
+	Bo.ns.Store.view = nil
+	Bo.ns.G().teams.list[1].rows[5].p = "Bo Hagen"
+	check("own team: with a place in the main team as well, the main team is shown", Bo.ns.Store.Team().id == 1)
+	Bo.ns.G().teams.list[1].rows[5].p = nil
+	-- An officer with a place in the second team changes that team, as the page shows it
+	S.View(2)
+	check("own team: an officer takes a place in the second team", S.RaidPlayer(4, "Ask Lund") == true)
+	S.view = nil
+	check("own team: and with no team picked it is that team the officer sees and changes", S.Team().id == 2 and S.RaidRole(4, "Healer") == true
+		and S.Team(2).rows[4].r == "Healer" and S.Team(1).rows[4].r == "DPS")
+	Run(30)
+	S.View(2)
+	check("own team: the place cleared, the raider is shown the main team again", S.RaidClear(3) == true)
+	Run(30)
+	check("own team: as everyone without a place is", Bo.ns.Store.Team().id == 1 and Bo.ns.Store.view == nil)
+	check("own team: no lua errors", not ERRORS)
+
+	for _, c in ipairs({ As, Bo, Cy }) do
+		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
+	end
+end
+-- whoever leaves the guild leaves the raid team: an officer's addon opens the place. A seventh guild
+do
+	local seventh = { { "Eva Lind", 0, "Mage" }, { "Finn Aas", 1, "Priest" }, { "Gro Vik", 3, "Rogue" }, { "Hal Moe", 3, "Warrior" }, { "Ivo Lie", 3, "Hunter" },
+		{ "Jan Dal", 3, "Druid" }, { "Ada One", 3, "Mage" }, { "Bea Two", 3, "Mage" }, { "Cai Tre", 3, "Mage" }, { "Dag Fir", 3, "Mage" }, { "Eli Fem", 3, "Mage" },
+		{ "Fia Sex", 3, "Mage" } }
+	local Ev = NewClient("Eva", "Lind", "Seventh Guild", 0, seventh)
+	local Fi = NewClient("Finn", "Aas", "Seventh Guild", 1, seventh)
+	local Gr = NewClient("Gro", "Vik", "Seventh Guild", 3, seventh)
+	boot(Ev) boot(Fi) boot(Gr)
+	Run(40)
+	local S = Ev.ns.Store
+	local function Place(c, i) return c.ns.G().teams.list[1].rows[i] end
+	local function Stamp(c) return c.ns.G().teams.t end
+	local function Leaves(name)
+		for i, row in ipairs(seventh) do if row[1] == name then return table.remove(seventh, i) end end
+	end
+	-- The game tells of a change in the guild: the member list is read anew
+	local function Reads(...)
+		for _, c in ipairs({ ... }) do Event(c, "GUILD_ROSTER_UPDATE") end
+	end
+	check("leaver: an officer makes a team of two raiders, a raid lead among them, and a name from outside the guild", S.TeamAdd(10) == 1
+		and S.RaidPlayer(1, "Hal Moe") == true and S.RaidSpec(1, "Fury") == true and S.RaidLead(1) == true and S.RaidPlayer(2, "Ivo Lie") == true
+		and S.RaidPlayer(3, "Some Pug") == true and S.RaidPlayer(5, "Jan Dal") == true)
+	Run(30)
+	check("leaver: everyone holds the team", Place(Gr, 1).p == "Hal Moe" and Place(Fi, 3).p == "Some Pug" and Place(Fi, 1).ld == true)
+	local stamp = Stamp(Ev)
+	Leaves("Hal Moe")
+	Reads(Ev, Fi, Gr) Run(2)
+	check("leaver: the guild wall says who left", Ev.ns.G().news[1].k == "left" and Ev.ns.G().news[1].n == "Hal Moe" and Ev.ns.roster["Hal Moe"] == nil)
+	check("leaver: one reading of the member list opens no place", Place(Ev, 1).p == "Hal Moe" and Stamp(Ev) == stamp)
+	Reads(Ev) Run(2)
+	check("leaver: nor does a second one right after", Place(Ev, 1).p == "Hal Moe" and Stamp(Ev) == stamp)
+	Run(10)
+	Reads(Ev) Run(4)
+	local open = Place(Ev, 1)
+	check("leaver: read again a while later and still gone, the place is open", open.p == nil and open.ld == nil and open.pc == nil and open.pl == nil)
+	check("leaver: the place stays, and wants what it wanted", #Ev.ns.G().teams.list[1].rows == 10 and open.r == "DPS" and open.c[1] == "Warrior"
+		and S.RowSpec(open) == "Fury")
+	check("leaver: the teams get the stamp after the one they had, in the officer's name", Stamp(Ev) == stamp + 1 and Ev.ns.G().teams.by == "Eva Lind")
+	check("leaver: a name from outside the guild keeps its place, and so does everyone still in the guild", Place(Ev, 3).p == "Some Pug"
+		and Place(Ev, 2).p == "Ivo Lie" and Place(Ev, 5).p == "Jan Dal")
+	Run(20)
+	check("leaver: everyone has it", Place(Gr, 1).p == nil and Place(Fi, 1).p == nil and Stamp(Gr) == stamp + 1 and Stamp(Fi) == stamp + 1)
+
+	-- A member's addon opens no place; the officers' do, and two of them at once write the same
+	Leaves("Ivo Lie")
+	Reads(Gr) Run(12) Reads(Gr) Run(4)
+	check("leaver: a member's addon opens no place", Place(Gr, 2).p == "Ivo Lie" and Stamp(Gr) == stamp + 1)
+	Reads(Ev, Fi) Run(12) Reads(Ev, Fi) Run(20)
+	check("leaver: two officers' addons open it at once, and everyone holds one and the same team", Place(Ev, 2).p == nil and Place(Fi, 2).p == nil
+		and Place(Gr, 2).p == nil and Stamp(Ev) == stamp + 2 and Stamp(Fi) == stamp + 2 and Stamp(Gr) == stamp + 2
+		and Ev.ns.G().teams.by == Fi.ns.G().teams.by and Gr.ns.G().teams.by == Ev.ns.G().teams.by)
+
+	-- An officer whose copy of the teams is not the guild's newest: what it opens does not undo what another
+	-- officer has changed since, and the place is opened in the newest copy once that has come
+	for i, other in ipairs(clients) do if other == Fi then table.remove(clients, i) break end end
+	check("stale copy: with an officer away, another puts a raider in a place", S.RaidPlayer(4, "Gro Vik") == true)
+	Run(20)
+	local newest = Stamp(Ev)
+	check("stale copy: the officer who is away holds the older teams", Stamp(Fi) < newest and Place(Fi, 4).p == nil and Place(Ev, 4).p == "Gro Vik")
+	Leaves("Jan Dal")
+	Reads(Fi) Run(12) Reads(Fi) Run(6)
+	check("stale copy: its addon opens the place of someone who left, under the stamp after its own", Place(Fi, 5).p == nil and Stamp(Fi) == stamp + 3
+		and Stamp(Fi) < newest)
+	check("stale copy: which is older than the guild's newest, and nobody takes it", Stamp(Ev) == newest and Place(Ev, 5).p == "Jan Dal" and Place(Gr, 4).p == "Gro Vik")
+	clients[#clients + 1] = Fi
+	Fi.ns.Store.Hello() Run(40)
+	Reads(Fi) Run(30)
+	check("stale copy: back with the guild it takes the newest teams, and opens the place in them", Place(Fi, 4).p == "Gro Vik" and Place(Fi, 5).p == nil
+		and Stamp(Fi) == newest + 1)
+	check("stale copy: what the other officer changed stands, with everyone", Place(Ev, 4).p == "Gro Vik" and Place(Ev, 5).p == nil and Stamp(Ev) == newest + 1
+		and Place(Gr, 4).p == "Gro Vik" and Place(Gr, 5).p == nil)
+
+	-- Back in the guild, the place is not given back by itself
+	seventh[#seventh + 1] = { "Hal Moe", 3, "Warrior" }
+	Reads(Ev, Fi, Gr) Run(15) Reads(Ev, Fi, Gr) Run(15)
+	check("leaver: back in the guild, the place stays open for an officer to give", Ev.ns.roster["Hal Moe"] ~= nil and Place(Ev, 1).p == nil and Stamp(Ev) == newest + 1)
+
+	-- More than a few gone at once is rather a member list read wrong: no place is opened
+	local names = { "Ada One", "Bea Two", "Cai Tre", "Dag Fir", "Eli Fem", "Fia Sex" }
+	local placed = true
+	for i, name in ipairs(names) do placed = placed and S.RaidPlayer(i == 1 and 1 or 4 + i, name) == true end
+	Run(20)
+	local full = Stamp(Ev)
+	check("many gone: six raiders have places", placed and Place(Ev, 10).p == "Fia Sex" and Place(Gr, 1).p == "Ada One")
+	for _, name in ipairs(names) do Leaves(name) end
+	Reads(Ev, Fi) Run(12) Reads(Ev, Fi) Run(12) Reads(Ev, Fi) Run(12)
+	check("many gone: six gone at once open no place", Place(Ev, 10).p == "Fia Sex" and Place(Ev, 1).p == "Ada One" and Stamp(Ev) == full and Stamp(Fi) == full)
+	-- One who leaves after that is not held up by them
+	check("many gone: a raider back in the guild gets a place again", S.RaidPlayer(2, "Hal Moe") == true)
+	Run(20)
+	full = Stamp(Ev)
+	Leaves("Hal Moe")
+	Reads(Ev, Fi) Run(12) Reads(Ev, Fi) Run(20)
+	check("many gone: one who leaves later has the place opened, the six stay for the officers", Place(Ev, 2).p == nil and Place(Gr, 2).p == nil
+		and Place(Ev, 10).p == "Fia Sex" and Place(Ev, 1).p == "Ada One" and Stamp(Ev) == full + 1)
+	check("leaver: no lua errors", not ERRORS)
+
+	for _, c in ipairs({ Ev, Fi, Gr }) do
 		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
 	end
 end

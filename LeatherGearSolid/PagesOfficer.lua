@@ -37,7 +37,7 @@ do
 	local TOP = 28
 	-- The places on the left. On the right the picked place, read top to bottom: what it is for, who plays
 	-- it, and the guild's members to put in it.
-	local SLOT_W = 300
+	local SLOT_W = 362
 	local RIGHT_W = W - SLOT_W - PAD
 
 	local function Row()
@@ -127,7 +127,7 @@ do
 			if card.note.who and card.note.who ~= row.p and card.note:HasFocus() then card.note:ClearFocus() end
 			card.noteBox:SetShown(row.p ~= nil)
 			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
-			card.pickLabel:SetText(row.p and "Swap places with another raider" or "Put a guild member here")
+			card.pickLabel:SetText(row.p and "Swap with another raider" or "Put a guild member here")
 			-- A place Add a place put there over the team's size can be taken away again; no other can
 			card.extra:SetShown(Store.Extra() > 0)
 			card.remove:SetOn(row.p ~= nil)
@@ -286,7 +286,7 @@ do
 		count:SetPoint("TOPLEFT", PAD, -14 - TOP)
 		slots = UI.Table(page, SLOT_W, H - 38 - 34 - TOP, {
 			{ key = "n", title = "#", w = 16, align = "RIGHT", color = C.muted },
-			{ key = "role", title = "Role", w = 46 },
+			{ key = "role", title = "Role", w = 58 },
 			{ key = "player", title = "Player" },
 			{ key = "spec", title = "Spec", w = 84, font = "small", color = C.sec },
 		}, 18, {
@@ -522,7 +522,8 @@ do
 		end
 
 		-- Who plays it: one button opens the guild's members to pick from, then the two for the player here
-		card.pick = UI.Button(body, "Put a guild member here", 214, 22)
+		-- The three share the panel's width: the first takes what the other two leave
+		card.pick = UI.Button(body, "Put a guild member here", RIGHT_W - 228, 22)
 		card.pick:SetPoint("TOPLEFT", 0, -46)
 		card.pickLabel = card.pick.text
 		UI.Tip(card.pick, "Pick a guild member", "A raider who has a place changes places with whoever is here, in this team or another. A member without a place takes this one.")
@@ -574,8 +575,8 @@ do
 			{ key = "dot", w = 14 },
 			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player" },
-			{ key = "what", w = 100, color = C.sec },
-			{ key = "where", w = 116, font = "small", color = C.muted },
+			{ key = "what", w = 88, color = C.sec },
+			{ key = "where", w = 104, font = "small", color = C.muted },
 		}, 20, {
 			noHeader = true, empty = "Nobody matches.",
 			build = function(row) row.dot = UI.Dot(row, 12) end,

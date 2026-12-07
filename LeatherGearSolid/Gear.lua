@@ -4,8 +4,9 @@ local Share = ns.Share
 local Gear = {}
 ns.Gear = Gear
 
--- Every member's addon tells the guild what that character wears: the item in each slot, the average item
--- level, and which slots lack an enchant. Officers see at a glance who is ready for a raid.
+-- Every member's addon tells the guild what that character wears: the item in each slot and what it is
+-- enchanted with, the average item level, and which slots lack an enchant. Officers see at a glance who is
+-- ready for a raid.
 
 local SLOTS = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }
 Gear.SLOTS = SLOTS
@@ -31,6 +32,13 @@ local function Bonus(text)
 	return text
 end
 
+-- An armor kit, a spur or a scope is an enchant to the game as well: the second field of the link, whatever
+-- put it there
+local function Enchant(value)
+	local id = tonumber(value)
+	return id and id >= 1 and id <= 2147483647 and id == math.floor(id) and id or nil
+end
+
 local function BonusOf(link)
 	local fields = {}
 	for field in ((link:match("item:([%-%d:]*)") or "") .. ":"):gmatch("([^:]*):") do fields[#fields + 1] = field end
@@ -43,19 +51,30 @@ end
 Share.Define({
 	key = "K", field = "gear", signal = "GEAR", own = true,
 	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
-	-- A guildmate on an older version passes a sheet on without its bonus numbers
-	fuller = function(have, record) return have.bonus == nil and record.bonus ~= nil end,
+	-- A guildmate on an older version passes a sheet on without its bonus numbers or its enchants
+	fuller = function(have, record)
+		return (have.bonus == nil and record.bonus ~= nil) or (have.ench == nil and record.ench ~= nil)
+	end,
 	clean = function(_, r)
 		if not Share.Member(r.id) or type(r.items) ~= "table" then return nil end
 		local items, miss = {}, {}
 		for slot = 1, 18 do items[slot] = math.max(0, math.floor(tonumber(r.items[slot]) or 0)) end
-		local bonus
+		local bonus, ench
 		if type(r.bonus) == "table" then
 			for slot = 1, 18 do
 				local own = items[slot] > 0 and Bonus(r.bonus[slot])
 				if own then
 					bonus = bonus or {}
 					bonus[slot] = own
+				end
+			end
+		end
+		if type(r.ench) == "table" then
+			for slot = 1, 18 do
+				local worn = items[slot] > 0 and Enchant(r.ench[slot])
+				if worn then
+					ench = ench or {}
+					ench[slot] = worn
 				end
 			end
 		end
@@ -72,7 +91,7 @@ Share.Define({
 			stats = {}
 			for i = 1, #Gear.STATS do stats[i] = math.max(0, math.min(999999, math.floor(tonumber(r.st[i]) or 0))) end
 		end
-		return { items = items, miss = miss, il = math.max(0, math.min(9999, math.floor(tonumber(r.il) or 0))), st = stats, bonus = bonus }
+		return { items = items, miss = miss, il = math.max(0, math.min(9999, math.floor(tonumber(r.il) or 0))), st = stats, bonus = bonus, ench = ench }
 	end,
 })
 
@@ -151,7 +170,7 @@ end
 
 -- What this character wears now, or nothing while an item is still loading
 local function Sheet()
-	local items, miss, sum, count, bonus = {}, {}, 0, 0, nil
+	local items, miss, sum, count, bonus, ench = {}, {}, 0, 0, nil, nil
 	for slot = 1, 18 do items[slot] = 0 end
 	for _, slot in ipairs(SLOTS) do
 		local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
@@ -168,7 +187,13 @@ local function Sheet()
 			if not level then return nil end
 			items[slot] = tonumber(id)
 			sum, count = sum + level, count + 1
-			if ENCHANTED[slot] and (enchant == "" or enchant == "0") then miss[#miss + 1] = slot end
+			enchant = Enchant(enchant)
+			if enchant then
+				ench = ench or {}
+				ench[slot] = enchant
+			elseif ENCHANTED[slot] then
+				miss[#miss + 1] = slot
+			end
 			local own = BonusOf(link)
 			if own then
 				bonus = bonus or {}
@@ -176,16 +201,19 @@ local function Sheet()
 			end
 		end
 	end
-	return { items = items, miss = miss, il = count > 0 and math.floor(sum / count * 10 + 0.5) or 0, st = Stats(), bonus = bonus }
+	return { items = items, miss = miss, il = count > 0 and math.floor(sum / count * 10 + 0.5) or 0, st = Stats(), bonus = bonus, ench = ench }
 end
 
 -- The gear alone: a buff that comes and goes changes the numbers, and is no reason to send the sheet again.
 -- A sheet that has numbers for the first time goes out once.
 local function Signature(sheet)
-	local bonus = {}
-	for i, slot in ipairs(SLOTS) do bonus[i] = sheet.bonus and sheet.bonus[slot] or "" end
+	local bonus, ench = {}, {}
+	for i, slot in ipairs(SLOTS) do
+		bonus[i] = sheet.bonus and sheet.bonus[slot] or ""
+		ench[i] = sheet.ench and sheet.ench[slot] or ""
+	end
 	return table.concat(sheet.items, ",") .. "|" .. table.concat(sheet.miss, ",") .. "|" .. sheet.il .. "|" .. (sheet.st and "s" or "")
-		.. "|" .. table.concat(bonus, ",")
+		.. "|" .. table.concat(bonus, ",") .. "|" .. table.concat(ench, ",")
 end
 
 local tries = 0
@@ -210,12 +238,65 @@ function Gear.Of(name)
 	return g and g.gear and g.gear[name] or nil
 end
 
--- The link of what is worn in a slot, with the bonus numbers that make a random item its own
+-- The link of what is worn in a slot, with its enchant and the bonus numbers that make a random item its own
 function Gear.Link(sheet, slot)
-	local id, bonus = sheet.items[slot], sheet.bonus and sheet.bonus[slot]
-	if not bonus then return "item:" .. id end
+	local id, bonus, enchant = sheet.items[slot], sheet.bonus and sheet.bonus[slot], sheet.ench and sheet.ench[slot]
+	if not bonus then return enchant and ("item:%d:%d"):format(id, enchant) or ("item:" .. id) end
 	local _, more = bonus:gsub(":", "")
-	return ("item:%d::::::::::::%d:%s"):format(id, more + 1, bonus)
+	return ("item:%d:%s:::::::::::%d:%s"):format(id, enchant or "", more + 1, bonus)
+end
+
+-- Only the game knows what an enchant says, so the words are read from the tooltip of the item with it
+local function Lines(link)
+	local read = C_TooltipInfo and C_TooltipInfo.GetHyperlink
+	if not read then return nil end
+	local ok, data = pcall(read, link)
+	return ok and type(data) == "table" and type(data.lines) == "table" and data.lines or nil
+end
+
+local function Words(line)
+	local text = type(line) == "table" and line.leftText
+	return type(text) == "string" and not ns.IsSecret(text) and text ~= "" and text or nil
+end
+
+local said = {}
+local function Said(id, enchant)
+	if said[enchant] then return said[enchant] end
+	local lines = Lines(("item:%d:%d"):format(id, enchant))
+	if not lines then return nil end
+	local kind = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemEnchantmentPermanent
+	local text
+	for _, line in ipairs(lines) do
+		if kind and type(line) == "table" and line.type == kind then text = text or Words(line) end
+	end
+	if not text then
+		-- A client that does not say which line is the enchant: the last one the item lacks without it
+		local bare = {}
+		for _, line in ipairs(Lines("item:" .. id) or {}) do
+			if Words(line) then bare[Words(line)] = true end
+		end
+		for _, line in ipairs(next(bare) and lines or {}) do
+			if Words(line) and not bare[Words(line)] then text = Words(line) end
+		end
+	end
+	if not text then return nil end
+	text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:|]*:", ""):gsub("|r", "")
+	-- Some clients write the line as "Enchanted: +7 Stamina"
+	local shape = ENCHANTED_TOOLTIP_LINE
+	if type(shape) == "string" and shape:find("%s", 1, true) then
+		local pattern = "^" .. shape:gsub("%%s", "\1"):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("\1", "(.+)") .. "$"
+		text = text:match(pattern) or text
+	end
+	if text == "" then return nil end
+	said[enchant] = text
+	return text
+end
+
+-- What the item in a slot is enchanted with, in the game's words; nil for an item without an enchant
+function Gear.Enchant(sheet, slot)
+	local enchant = sheet.ench and sheet.ench[slot]
+	if not enchant then return nil end
+	return Said(sheet.items[slot], enchant) or "Enchanted"
 end
 
 -- Slots with nothing in them, the off hand and ranged slot left out
@@ -238,11 +319,17 @@ ns.On("PLAYER_ENTERING_WORLD", function()
 	Gear.started = true
 	ns.After(30, Gear.UpdateMe)
 end)
-ns.On("PLAYER_EQUIPMENT_CHANGED", function()
+local function Changed()
 	if not Gear.started then return end
 	ns.Debounce("gear", 15, function()
 		-- A new change gets its own tries, whatever an earlier look ran out of
 		tries = 0
 		Gear.UpdateMe()
 	end)
+end
+ns.On("PLAYER_EQUIPMENT_CHANGED", Changed)
+-- An enchant or an armor kit put on an item that is worn changes no slot: the game tells it by these
+ns.On("ENCHANT_SPELL_COMPLETED", Changed)
+ns.On("UNIT_INVENTORY_CHANGED", function(unit)
+	if unit == "player" then Changed() end
 end)

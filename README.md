@@ -25,9 +25,9 @@ Nobody sees another member's wishlist until the lists are locked, officers neith
 - Polls: the officers ask, every member has one vote.
 
 **Raids**, under the headings Raid and Loot
-- Raid team: who has which place, and how well each role is covered, with one team per raid size (ten, twenty, forty), each ten under its own heading and the raid leads in their own column; two teams of twenty can be looked at as one forty.
+- Raid team: who has which place, and how well each role is covered, with one team per raid size (ten, twenty, forty), each ten under its own heading and the raid leads in their own column; two teams of twenty can be looked at as one forty. It opens on the team your own place is in.
 - Raid nights: answer Coming, Maybe or Can't, and see who else is coming.
-- Gear check: item level, empty slots and missing enchants for each raider.
+- Gear check: item level, empty slots and missing enchants for each raider, and what each item is enchanted with: an enchant, an armor kit or the like.
 - My wishlist: add items, then drag them into order or move them with Up and Down.
 - Guild wishlists, Raid drops and the loot history.
 
@@ -38,7 +38,7 @@ Nobody sees another member's wishlist until the lists are locked, officers neith
 - Bank: the guild bank as a member last saw it, searchable anywhere, with the gold in coin icons and when and by whom it was seen.
 
 **Officers**
-- Raid team setup: places grouped per ten, dragged between tens and teams, raid leads, a forty from two teams of twenty, and an Offspec Tank spec for warriors and paladins. A raider's class and spec are the raider's own: they go along when two raiders swap places, are kept when a place is emptied, and come back with the next place.
+- Raid team setup: places grouped per ten, dragged between tens and teams, raid leads, a forty from two teams of twenty, and an Offspec Tank spec for warriors and paladins. A raider's class and spec are the raider's own: they go along when two raiders swap places, are kept when a place is emptied, and come back with the next place. A raider who leaves the guild is taken off the team by an officer's addon, and the place stays open with what it wants.
 - Raid night planning with attendance, notices, polls and the loot rules.
 - Officers' notes: a private note on any player that only officers and the guild master see. It goes only over the officer channel, so members never receive it, and shows on the member card, the raid place card and when hovering a player's line. The Recruiter addon uses the same notes if officers have it.
 - Wishlists: any member's wishlist, to add to, take from and put in order.

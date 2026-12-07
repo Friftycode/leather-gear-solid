@@ -732,6 +732,20 @@ local function MainTeam(teams)
 	return TeamOf(teams, teams.main) or teams.list[1]
 end
 
+-- The team being looked at: the one picked. Nobody having picked, a raider looks at the team their own place
+-- is in, so nobody opens the addon on a team they are not in and takes it they have no place.
+local function Viewed(teams)
+	local picked, main = TeamOf(teams, Store.view), MainTeam(teams)
+	if picked or Store.view ~= nil then return picked or main end
+	local me, mine = ns.Me(), nil
+	for _, team in ipairs(teams.list) do
+		for _, row in ipairs(team.rows) do
+			if row.p == me and (not mine or team == main) then mine = team end
+		end
+	end
+	return mine or main
+end
+
 -- The main team and g.raid say the same; where they differ the newer stamp is right
 local function Reconcile(g)
 	local teams = Teams(g)
@@ -859,7 +873,7 @@ function Store.FortySet(a, b)
 	Store.FortyView()
 end
 
--- The team the pages show and the officers change: the one picked, or the main one
+-- The team the pages show and the officers change: the one picked, else the looker's own, else the main one
 function Store.Team(id)
 	local g = ns.G()
 	if not g then return nil end
@@ -869,7 +883,8 @@ function Store.Team(id)
 		if forty then return forty end
 		if id == FORTY then return nil end
 	end
-	return TeamOf(g.teams, id or Store.view) or MainTeam(g.teams)
+	if id then return TeamOf(g.teams, id) or MainTeam(g.teams) end
+	return Viewed(g.teams)
 end
 
 -- A forty is two twenties and four tens, a twenty two tens: places 1-10 are group 1, 11-20 group 2 and so on.
@@ -1004,7 +1019,7 @@ function Store.SetRaid(rows, name)
 		return true
 	end
 	local teams = g.teams
-	local team = TeamOf(teams, Store.view) or MainTeam(teams)
+	local team = Viewed(teams)
 	rows = CleanRows(rows)
 	if not team then
 		team = { id = 1, name = SizeName(#rows), raid = "Barrow Deeps" }
@@ -1206,7 +1221,7 @@ function Store.RaidToTeam(i, id)
 	local g = ns.G()
 	if not g or not ns.IsOfficer(ns.Me()) or Store.view == FORTY then return false end
 	Reconcile(g)
-	local here = TeamOf(g.teams, Store.view) or MainTeam(g.teams)
+	local here = Viewed(g.teams)
 	local there = TeamOf(g.teams, id)
 	if not here or not there or here == there or not here.rows[i] then return false end
 	local row = here.rows[i]
@@ -1224,7 +1239,7 @@ function Store.Placed()
 	local g, out = ns.G(), {}
 	if not g then return out end
 	Reconcile(g)
-	local viewed = Store.view ~= FORTY and (TeamOf(g.teams, Store.view) or MainTeam(g.teams)) or nil
+	local viewed = Store.view ~= FORTY and Viewed(g.teams) or nil
 	for _, team in ipairs(g.teams.list) do
 		for i, row in ipairs(team.rows) do
 			if row.p and (not out[row.p] or team == viewed) then
@@ -1242,7 +1257,7 @@ local function PlaceOf(g, i)
 		local half = forty and forty.halves[math.ceil(i / 20)]
 		return half, half and ((i - 1) % 20 + 1)
 	end
-	return TeamOf(g.teams, Store.view) or MainTeam(g.teams), i
+	return Viewed(g.teams), i
 end
 
 -- A guild member goes into a place. One who has a place already changes places with whoever is here, in this
@@ -1917,6 +1932,59 @@ local function OnTeams(g, m, sender)
 	Reconcile(g)
 	ns.Fire("RAID")
 end
+
+-- Whoever leaves the guild leaves the raid team: the place stays, with what it wants, and is open again. An
+-- officer's addon does it, for those its own guild wall saw leave, so a name from outside the guild that an
+-- officer puts in a place stays there. Two whole readings of the member list, a while apart, have to lack
+-- the name. More than a few gone at once is rather a list read wrong: those are left to the officers.
+-- The teams get the stamp after the one they had, not the time of day. A copy that was not the guild's newest
+-- stays the older one that way, and undoes nothing another officer has changed since.
+local missed, held = {}, {}
+local MANY_GONE, APART = 5, 8
+local function Leavers()
+	local g = ns.G()
+	if not g or not g.news or not ns.rosterWhole or not ns.IsOfficer(ns.Me()) then return end
+	Reconcile(g)
+	local left = {}
+	for _, n in ipairs(g.news) do
+		if n.k == "left" and type(n.n) == "string" and not ns.roster[n.n] then left[n.n] = true end
+	end
+	for name in pairs(missed) do
+		if not left[name] then missed[name], held[name] = nil, nil end
+	end
+	local at, due, count, waits = ns.rosterAt, {}, 0, false
+	for _, team in ipairs(g.teams.list) do
+		for _, row in ipairs(team.rows) do
+			local name = row.p
+			if name and left[name] and not held[name] and not due[name] then
+				missed[name] = missed[name] or at
+				if at >= missed[name] + APART then due[name], count = true, count + 1 else waits = true end
+			end
+		end
+	end
+	if waits then ns.RosterStale() end
+	if count > MANY_GONE then
+		for name in pairs(due) do held[name] = true end
+		return
+	end
+	if count == 0 then return end
+	local teams = g.teams
+	for _, team in ipairs(teams.list) do
+		team.rows = CleanRows(team.rows)
+		for _, row in ipairs(team.rows) do
+			if row.p and due[row.p] then row.p, row.pc, row.pl, row.ld = nil, nil, nil, nil end
+		end
+	end
+	teams.ui, teams.by = true, ns.Me()
+	teams.t = math.max(teams.t, g.raid and g.raid.t or 0) + 1
+	g.raid = nil
+	Reconcile(g)
+	ns.Debounce("raid", 1.5, function() SendRaid(g) end)
+	ns.Fire("RAID")
+end
+ns.Listen("ROSTER", Leavers)
+-- A copy that comes in with someone in it who has left is put right as well
+ns.Listen("RAID", Leavers)
 
 local HANDLERS = { H = OnHello, Q = OnQuery, W = OnWish, A = OnAwards, C = OnCatalog, S = OnSettings, R = OnRaid, T = OnTeams, Z = OnSeal }
 Store.handlers, Store.Offer, Store.Vouched, Store.Heard, Store.Compare, Store.Touch, Store.Trim = HANDLERS, Offer, Vouched, Heard, Compare, Touch, Trim

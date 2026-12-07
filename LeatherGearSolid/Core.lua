@@ -308,12 +308,14 @@ local function ScanRoster()
 		end
 	end
 	ns.rosterReady = next(ns.roster) ~= nil
+	-- Read whole, the list tells who is no longer in the guild; read in part it tells nothing of that
+	ns.rosterWhole = total > 0 and read == total
 	-- When the list was read: whoever was heard from after that may be online whatever it says
 	ns.rosterAt = GetTime()
 	ns.autoRank = nil
 	ScanClub()
 	local g = ns.G()
-	if g and ns.rosterReady then Diff(g, total > 0 and read == total) end
+	if g and ns.rosterReady then Diff(g, ns.rosterWhole) end
 	ns.Fire("ROSTER")
 end
 
