@@ -199,8 +199,13 @@ function ns.ItemTip(tooltip, id)
 	tooltip:AddLine(ns.seedSource[id] or "", 0.58, 0.54, 0.47)
 end
 
-function ns.ItemText(id)
+function ns.ItemText(id, link)
 	local name, _, quality = ns.Item(id)
+	if link and GetItemInfoFn then
+		-- A random item has a name of its own ("of Shadow Wrath"), which only its link tells
+		local ok, own, _, q = pcall(GetItemInfoFn, link)
+		if ok and type(own) == "string" then name, quality = own, type(q) == "number" and q or quality end
+	end
 	local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
 	return (color and color.hex or "|cffb990f5") .. name .. "|r"
 end

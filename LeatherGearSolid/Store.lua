@@ -1856,7 +1856,9 @@ local function OnTeams(g, m, sender)
 	if not Sane(m.t) or not Store.Trusted(m.by, sender) then return end
 	Heard("T", "teams", m.t)
 	local teams = Teams(g)
-	if m.t <= teams.t then return end
+	-- Two officers who changed the teams in the same second each hold their own, and neither is the newer:
+	-- the one whose name sorts last is taken by everyone, the two of them included
+	if m.t < teams.t or m.t == 0 or (m.t == teams.t and m.by:sub(1, 48) <= (teams.by or "")) then return end
 	local list = {}
 	for i, team in ipairs(type(m.list) == "table" and m.list or {}) do
 		if type(team) == "table" then list[#list + 1] = { id = team.id, name = team.n, raid = team.r, rows = team.rows } end

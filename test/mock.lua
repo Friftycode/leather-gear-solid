@@ -38,7 +38,9 @@ local function Stub(parent)
 		GetStringHeight = function(self)
 			local h = rawget(self, "h")
 			if not rawget(self, "isText") or not h or h <= 0 then return nil end
-			local lines = math.max(1, math.ceil(#tostring(rawget(self, "text") or "") / 60))
+			-- About six wide a letter, so a wide text holds more of them in a line than a narrow one
+			local per = math.max(10, math.floor((rawget(self, "w") or 360) / 6))
+			local lines = math.max(1, math.ceil(#tostring(rawget(self, "text") or "") / per))
 			return math.min(lines * 14, math.max(14, math.floor(h / 14) * 14))
 		end,
 		GetStringWidth = function(self)
@@ -130,7 +132,8 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	env.GetInstanceInfo = function() return "Barrow Deeps" end
 	env.GetNumLootItems = function() return 0 end
 	env.PlaySound = function() end
-	env.GetItemInfo = function(id) return nil end
+	-- nothing is loaded, unless a test says what the client knows
+	env.GetItemInfo = function(id) if c.itemInfo then return c.itemInfo(id) end return nil end
 	-- the recipes this character knows, by spell
 	c.spells = {}
 	env.IsPlayerSpell = function(id) return c.spells[id] == true end

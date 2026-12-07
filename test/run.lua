@@ -2490,6 +2490,127 @@ do
 	check("left the guild: and nobody is sent the answers again at the next hello", answers == 0, answers)
 	Gone(T) Gone(Od2) Gone(Mi3)
 end
+-- a random item ("of Shadow Wrath") is its base item with a bonus number in its link: the sheet tells the
+-- number, so the gear check names the item that is worn and not the plain one. A fourth guild.
+do
+	local fourth = { { "Runa Dahl", 1, "Warlock" }, { "Eskil Moe", 3, "Mage" }, { "Liv Aas", 3, "Priest" }, { "Tor Vik", 0, "Warrior" } }
+	local Ru = NewClient("Runa", "Dahl", "Fourth Guild", 1, fourth)
+	local Es = NewClient("Eskil", "Moe", "Fourth Guild", 3, fourth)
+	local Li = NewClient("Liv", "Aas", "Fourth Guild", 3, fourth)
+	local To = NewClient("Tor", "Vik", "Fourth Guild", 0, fourth)
+	boot(Ru) boot(Es) boot(Li) boot(To)
+	Run(40)
+	-- Links as Forever writes them: a colour by name, and the count of bonus numbers in the thirteenth field
+	local links = {
+		[1] = "|cnIQ2:|Hitem:10097::::::::60:1490::1:1:12761:1:28:5248:::::|h[Councillor's Circlet of Shadow Wrath]|h|r",
+		[5] = "|cnIQ4:|Hitem:14153:1892:::::::60:1490:::::::::|h[Robe of the Void]|h|r",
+		[9] = "|cnIQ2:|Hitem:14330::::::::60:1490:::1:12735::::::|h[Eternal Bindings of Healing]|h|r",
+	}
+	Es.env.GetInventoryItemLink = function(_, slot) return links[slot] end
+	Es.env.GetDetailedItemLevelInfo = function() return 58 end
+	Es.ns.Gear.UpdateMe() Run(15)
+	local sheet = Ru.ns.Gear.Of("Eskil Moe")
+	check("random item: the sheet tells the bonus number of each, none for a plain item, and the enchants as before", sheet ~= nil and sheet.items[1] == 10097 and sheet.items[5] == 14153
+		and sheet.bonus ~= nil and sheet.bonus[1] == "12761" and sheet.bonus[9] == "12735" and sheet.bonus[5] == nil and #sheet.miss == 1 and sheet.miss[1] == 9)
+	check("random item: its link is the base item with its bonus number, a plain item's is its number alone", sheet ~= nil
+		and Ru.ns.Gear.Link(sheet, 1) == "item:10097::::::::::::1:12761" and Ru.ns.Gear.Link(sheet, 5) == "item:14153")
+	local before = sent
+	Es.ns.Gear.UpdateMe() Run(5)
+	check("random item: unchanged, the sheet is not sent again", sent == before)
+
+	-- The officer's client has two of the three loaded: the game names a link with a bonus number by its own name
+	local names = { ["item:10097::::::::::::1:12761"] = "Councillor's Circlet of Shadow Wrath", ["item:14153"] = "Robe of the Void", [10097] = "Councillor's Circlet" }
+	Ru.itemInfo = function(what) if names[what] then return names[what], nil, 2 end end
+	Ru.ns.UI.Open("gear") Run(1)
+	for _, f in ipairs(Ru.frames) do
+		local label = rawget(f, "text")
+		if type(label) == "table" and rawget(label, "text") == "Show everyone" and rawget(f, "shown") then f:Click("LeftButton") break end
+	end
+	Run(1)
+	local head, chest, wrist
+	for _, f in ipairs(Ru.frames) do
+		local link = rawget(f, "link")
+		if link == "item:10097::::::::::::1:12761" then head = f elseif link == "item:14153" then chest = f elseif link == "item:14330::::::::::::1:12735" then wrist = f end
+	end
+	local function Shown(line) return line ~= nil and tostring(rawget(line.value, "text")) or "" end
+	check("random item: the gear check names the item that is worn", Shown(head):find("Councillor's Circlet of Shadow Wrath", 1, true) ~= nil)
+	check("random item: a plain item is named as before", Shown(chest):find("Robe of the Void", 1, true) ~= nil)
+	check("random item: one the client has not loaded yet is listed all the same", wrist ~= nil and Shown(wrist):find("Item 14330", 1, true) ~= nil)
+	local tip
+	Ru.env.GameTooltip.SetHyperlink = function(_, link) tip = link end
+	if head then head.handlers.OnEnter(head) end
+	check("random item: hovering it shows that item, not the plain one", tip == "item:10097::::::::::::1:12761")
+	if chest then chest.handlers.OnEnter(chest) end
+	check("random item: and a plain item as before", tip == "item:14153")
+	Ru.env.GameTooltip.SetHyperlink = nil
+
+	-- A guildmate on an older version keeps a sheet without its bonus numbers and passes that on. Whoever got it
+	-- so takes the whole sheet when its owner says it again, and a whole one is never traded for the other.
+	local held = Li.ns.G().gear["Eskil Moe"]
+	check("older version: before it, a guildmate holds the whole sheet", held ~= nil and held.bonus ~= nil and held.bonus[1] == "12761")
+	held.bonus = nil
+	Run(70)
+	Es.ns.Share.SayAgain() Run(10)
+	check("older version: a sheet that came without its bonus numbers is made whole when its owner says it again",
+		Li.ns.G().gear["Eskil Moe"].bonus ~= nil and Li.ns.G().gear["Eskil Moe"].bonus[9] == "12735" and Li.ns.G().gear["Eskil Moe"].t == held.t)
+	local whole = Ru.ns.G().gear["Eskil Moe"]
+	Li.ns.Comm.Send({ k = "X", c = "K", r = { { id = "Eskil Moe", t = whole.t, items = whole.items, miss = whole.miss, il = whole.il } } }) Run(10)
+	check("older version: and a sheet without them does not take the place of the whole one", Ru.ns.G().gear["Eskil Moe"] == whole and whole.bonus[1] == "12761")
+
+	-- Another random item of the same base is another item
+	links[1] = "|cnIQ2:|Hitem:10097::::::::60:1490::1:1:12740:::::::|h[Councillor's Circlet of Healing]|h|r"
+	Es.ns.Gear.UpdateMe() Run(15)
+	check("random item: another item of the same base is a change, and the sheet goes out again", Ru.ns.Gear.Of("Eskil Moe").bonus[1] == "12740" and Ru.ns.Gear.Of("Eskil Moe").t > whole.t)
+	links[9] = "|cnIQ2:|Hitem:14330::::::::60:1490:::3:12735|h[x]|h|r"
+	Es.ns.Gear.UpdateMe() Run(15)
+	check("random item: a link that counts more bonus numbers than it has tells none, without an error", not ERRORS and Ru.ns.Gear.Of("Eskil Moe").bonus[9] == nil
+		and Ru.ns.Gear.Of("Eskil Moe").items[9] == 14330)
+
+	-- What is sent as bonus numbers and is none is dropped, and the rest of the sheet kept
+	Li.ns.Comm.Send({ k = "X", c = "K", r = { { id = "Liv Aas", t = Li.env.GetServerTime(), il = 580, items = { [1] = 10097, [2] = 5, [3] = 6, [5] = 7, [6] = 8 },
+		bonus = { [1] = "12761:7", [2] = "1::2", [3] = "x", [5] = 12, [6] = ("9"):rep(12), [7] = "5", [8] = "1:2:3:4:5" } } } }) Run(10)
+	local junk = Ru.ns.Gear.Of("Liv Aas")
+	check("random item: bonus numbers that are none are dropped, the rest of the sheet kept", junk ~= nil and junk.items[2] == 5 and junk.il == 580
+		and junk.bonus ~= nil and junk.bonus[1] == "12761:7" and junk.bonus[2] == nil and junk.bonus[3] == nil and junk.bonus[5] == nil and junk.bonus[6] == nil
+		and junk.bonus[7] == nil and junk.bonus[8] == nil)
+	check("random item: two bonus numbers make a link that counts two", junk ~= nil and Ru.ns.Gear.Link(junk, 1) == "item:10097::::::::::::2:12761:7")
+
+	-- The message of the day on the home page sits in the middle of its box, one line or two, clear of the
+	-- box round it. A line of text is twelve high.
+	Ru.env.GetGuildRosterMOTD = function() return "Raid on Wednesday." end
+	Ru.ns.UI.Open("home") Run(1)
+	local banner = Ru.ns.homeBanner
+	local function Room(lines)
+		banner.rect = { l = 0, t = 0, r = rawget(banner, "w"), b = rawget(banner, "h") }
+		local label, text = Rect(banner.label), Rect(banner.motd)
+		banner.rect = nil
+		return label.t, rawget(banner, "h") - (text.t + lines * 12)
+	end
+	local above, under = Room(1)
+	check("home: a message of the day of one line has the same room above its label as under its text", above >= 9 and math.abs(above - under) <= 1)
+	Ru.env.GetGuildRosterMOTD = function() return ("Raid sign-ups are live. "):rep(5) end
+	Ru.ns.UI.Refresh() Run(1)
+	above, under = Room(2)
+	check("home: and one of two lines too", above >= 9 and math.abs(above - under) <= 1 and under >= 9)
+	Ru.env.GetGuildRosterMOTD = nil
+
+	-- Two officers change the raid teams in the same second: each holds its own, and neither is the newer
+	Ru.ns.Store.TeamAdd(10) Run(20)
+	local function Raid(c) return (c.ns.Store.Teams())[1].raid end
+	check("same second: before it, the guild holds one raid team", Raid(Es) == Raid(Ru) and Raid(To) == Raid(Ru) and Es.ns.G().teams.t == Ru.ns.G().teams.t)
+	Run(5)
+	Ru.ns.Store.RaidName("Runa's raid") To.ns.Store.RaidName("Tor's raid")
+	check("same second: two officers change the teams at once, under one stamp", Ru.ns.G().teams.t == To.ns.G().teams.t and Raid(Ru) ~= Raid(To))
+	Run(20)
+	check("same second: everyone ends with the same teams, the two officers included", Raid(Ru) == "Tor's raid" and Raid(To) == "Tor's raid"
+		and Raid(Es) == "Tor's raid" and Raid(Li) == "Tor's raid" and Ru.ns.G().teams.by == "Tor Vik")
+	Ru.ns.Store.RaidName("Third raid") Run(20)
+	check("same second: and the next change is the newer for everyone", Raid(To) == "Third raid" and Raid(Li) == "Third raid" and To.ns.G().teams.by == "Runa Dahl")
+
+	for _, c in ipairs({ Ru, Es, Li, To }) do
+		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
+	end
+end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
 check("no lua errors at end", not ERRORS)

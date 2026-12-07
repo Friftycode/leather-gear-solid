@@ -43,8 +43,9 @@ end
 -- and what changed in the guild.
 
 do
-	local motd, todo, notices, news
+	local motd, todo, notices, news, banner
 	local tiles = {}
+	local BANNER_H = 56
 
 	local function Tone(text, color)
 		text:SetTextColor(color[1], color[2], color[3])
@@ -104,7 +105,17 @@ do
 	local function Refresh()
 		local g, me = ns.G(), ns.Me()
 		local text = ns.MOTD()
+		-- One line or two: the label and the text sit in the middle of the box, with the same room above and
+		-- under them. Measured with room to spare, as a text says the height it was cut to.
+		motd:SetHeight(1000)
 		motd:SetText(text ~= "" and text or "No message of the day.")
+		local high = (motd:GetStringHeight() or 24) > 18 and 24 or 12
+		local y = -math.floor((BANNER_H - 13 - high) / 2)
+		motd:SetHeight(24)
+		banner.label:ClearAllPoints()
+		banner.label:SetPoint("TOPLEFT", 34, y)
+		motd:ClearAllPoints()
+		motd:SetPoint("TOPLEFT", 34, y - 13)
 
 		local items = ForYou()
 		for i, line in ipairs(todo.lines) do
@@ -228,8 +239,8 @@ do
 		ns.homeTiles = tiles
 
 		-- The message of the day stands out as a notice of its own: a lit box with the game's yellow mark
-		local banner = CreateFrame("Frame", nil, page)
-		banner:SetSize(full, 46)
+		banner = CreateFrame("Frame", nil, page)
+		banner:SetSize(full, BANNER_H)
 		banner:SetPoint("TOPLEFT", PAD + 4, -8 - tileH - 8)
 		UI.Box(banner, C.raised, { C.accent[1], C.accent[2], C.accent[3], 0.55 })
 		local mark = banner:CreateTexture(nil, "ARTWORK")
@@ -237,16 +248,18 @@ do
 		mark:SetPoint("LEFT", 10, 0)
 		mark:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
 		local label = UI.Text(banner, "small", C.accent)
-		label:SetPoint("TOPLEFT", 34, -6)
+		label:SetPoint("TOPLEFT", 34, -9)
 		label:SetText("Message of the day")
 		motd = UI.Text(banner, "body")
-		motd:SetPoint("TOPLEFT", 34, -19)
+		motd:SetPoint("TOPLEFT", 34, -22)
 		motd:SetWidth(full - 44)
 		motd:SetHeight(24)
 		motd:SetJustifyV("TOP")
 		if motd.SetNonSpaceWrap then motd:SetNonSpaceWrap(true) end
+		banner.label, banner.motd = label, motd
+		ns.homeBanner = banner
 
-		local top = -8 - tileH - 8 - 46 - 12
+		local top = -8 - tileH - 8 - BANNER_H - 12
 		local gap = 28
 		local rightW = 300
 		local leftW = full - gap - rightW

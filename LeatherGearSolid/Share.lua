@@ -218,6 +218,14 @@ Store.handlers.X = function(g, m, sender)
 					end
 					said = record ~= nil or maybe ~= nil
 				end
+			elseif def.fuller and have.t == raw.t then
+				-- The same record, whole: an older version passes on only the fields it knows
+				local record = def.clean(g, raw, sender)
+				if record and def.fuller(have, record) then
+					record.id, record.t = raw.id, raw.t
+					records[raw.id] = record
+					changed = true
+				end
 			end
 			-- An officer said it: the unconfirmed copy has done its work
 			if def.officer and g.maybe and g.maybe[def.key] and g.maybe[def.key][raw.id] and records[raw.id] and records[raw.id].t >= g.maybe[def.key][raw.id].t then

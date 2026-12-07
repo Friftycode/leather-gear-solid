@@ -17,13 +17,48 @@ Gear.NAMES = {
 local ENCHANTED = { [15] = true, [5] = true, [9] = true, [10] = true, [8] = true, [16] = true }
 local OPTIONAL = { [17] = true, [18] = true }
 
+-- A random item ("of Shadow Wrath") is its base item with a bonus number in its link, and the base item's
+-- number alone names another item. The numbers go with the sheet as the link has them: "12761", or "1:2".
+local MAX_BONUS = 4
+local function Bonus(text)
+	if type(text) ~= "string" or #text > 43 then return nil end
+	local n = 0
+	for part in (text .. ":"):gmatch("([^:]*):") do
+		local id = part:match("^%d+$") and tonumber(part)
+		n = n + 1
+		if not id or id < 1 or id > 2147483647 or n > MAX_BONUS then return nil end
+	end
+	return text
+end
+
+local function BonusOf(link)
+	local fields = {}
+	for field in ((link:match("item:([%-%d:]*)") or "") .. ":"):gmatch("([^:]*):") do fields[#fields + 1] = field end
+	-- The thirteenth field counts them, and they follow it
+	local n = tonumber(fields[13]) or 0
+	if n < 1 or n > MAX_BONUS or #fields < 13 + n then return nil end
+	return Bonus(table.concat(fields, ":", 14, 13 + n))
+end
+
 Share.Define({
 	key = "K", field = "gear", signal = "GEAR", own = true,
 	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
+	-- A guildmate on an older version passes a sheet on without its bonus numbers
+	fuller = function(have, record) return have.bonus == nil and record.bonus ~= nil end,
 	clean = function(_, r)
 		if not Share.Member(r.id) or type(r.items) ~= "table" then return nil end
 		local items, miss = {}, {}
 		for slot = 1, 18 do items[slot] = math.max(0, math.floor(tonumber(r.items[slot]) or 0)) end
+		local bonus
+		if type(r.bonus) == "table" then
+			for slot = 1, 18 do
+				local own = items[slot] > 0 and Bonus(r.bonus[slot])
+				if own then
+					bonus = bonus or {}
+					bonus[slot] = own
+				end
+			end
+		end
 		if type(r.miss) == "table" then
 			for i = 1, 8 do
 				local slot = tonumber(r.miss[i])
@@ -37,7 +72,7 @@ Share.Define({
 			stats = {}
 			for i = 1, #Gear.STATS do stats[i] = math.max(0, math.min(999999, math.floor(tonumber(r.st[i]) or 0))) end
 		end
-		return { items = items, miss = miss, il = math.max(0, math.min(9999, math.floor(tonumber(r.il) or 0))), st = stats }
+		return { items = items, miss = miss, il = math.max(0, math.min(9999, math.floor(tonumber(r.il) or 0))), st = stats, bonus = bonus }
 	end,
 })
 
@@ -116,7 +151,7 @@ end
 
 -- What this character wears now, or nothing while an item is still loading
 local function Sheet()
-	local items, miss, sum, count = {}, {}, 0, 0
+	local items, miss, sum, count, bonus = {}, {}, 0, 0, nil
 	for slot = 1, 18 do items[slot] = 0 end
 	for _, slot in ipairs(SLOTS) do
 		local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
@@ -134,15 +169,23 @@ local function Sheet()
 			items[slot] = tonumber(id)
 			sum, count = sum + level, count + 1
 			if ENCHANTED[slot] and (enchant == "" or enchant == "0") then miss[#miss + 1] = slot end
+			local own = BonusOf(link)
+			if own then
+				bonus = bonus or {}
+				bonus[slot] = own
+			end
 		end
 	end
-	return { items = items, miss = miss, il = count > 0 and math.floor(sum / count * 10 + 0.5) or 0, st = Stats() }
+	return { items = items, miss = miss, il = count > 0 and math.floor(sum / count * 10 + 0.5) or 0, st = Stats(), bonus = bonus }
 end
 
 -- The gear alone: a buff that comes and goes changes the numbers, and is no reason to send the sheet again.
 -- A sheet that has numbers for the first time goes out once.
 local function Signature(sheet)
+	local bonus = {}
+	for i, slot in ipairs(SLOTS) do bonus[i] = sheet.bonus and sheet.bonus[slot] or "" end
 	return table.concat(sheet.items, ",") .. "|" .. table.concat(sheet.miss, ",") .. "|" .. sheet.il .. "|" .. (sheet.st and "s" or "")
+		.. "|" .. table.concat(bonus, ",")
 end
 
 local tries = 0
@@ -165,6 +208,14 @@ end
 function Gear.Of(name)
 	local g = ns.G()
 	return g and g.gear and g.gear[name] or nil
+end
+
+-- The link of what is worn in a slot, with the bonus numbers that make a random item its own
+function Gear.Link(sheet, slot)
+	local id, bonus = sheet.items[slot], sheet.bonus and sheet.bonus[slot]
+	if not bonus then return "item:" .. id end
+	local _, more = bonus:gsub(":", "")
+	return ("item:%d::::::::::::%d:%s"):format(id, more + 1, bonus)
 end
 
 -- Slots with nothing in them, the off hand and ranged slot left out

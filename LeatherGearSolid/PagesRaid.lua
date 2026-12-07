@@ -415,9 +415,10 @@ do
 			line:SetShown(sheet ~= nil)
 			if sheet then
 				local id = sheet.items[slot]
-				line.value:SetText(id > 0 and ns.ItemText(id) or (empty[slot] and "|cffff594dEmpty|r" or "|cff948a78Empty|r"))
+				local link = id > 0 and Gear.Link(sheet, slot) or false
+				line.value:SetText(link and ns.ItemText(id, link) or (empty[slot] and "|cffff594dEmpty|r" or "|cff948a78Empty|r"))
 				line.flag:SetText(missing[slot] and "No enchant" or "")
-				line.id = id > 0 and id or false
+				line.link = link
 			end
 		end
 	end
@@ -499,9 +500,9 @@ do
 			line.value:SetWordWrap(false)
 			line:EnableMouse(true)
 			line:SetScript("OnEnter", function(self)
-				if self.id then
+				if self.link then
 					GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-					GameTooltip:SetHyperlink("item:" .. self.id)
+					GameTooltip:SetHyperlink(self.link)
 					GameTooltip:Show()
 				end
 			end)
