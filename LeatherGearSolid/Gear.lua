@@ -18,7 +18,7 @@ local ENCHANTED = { [15] = true, [5] = true, [9] = true, [10] = true, [8] = true
 local OPTIONAL = { [17] = true, [18] = true }
 
 Share.Define({
-	key = "K", field = "gear", signal = "GEAR",
+	key = "K", field = "gear", signal = "GEAR", own = true,
 	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
 	clean = function(_, r)
 		if not Share.Member(r.id) or type(r.items) ~= "table" then return nil end

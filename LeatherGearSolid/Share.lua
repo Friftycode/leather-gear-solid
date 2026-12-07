@@ -88,14 +88,14 @@ end
 
 local BATCH = 4
 
-local function Send(def, list)
+local function Send(def, list, line)
 	for i = 1, #list, BATCH do
 		local batch = {}
 		for j = i, math.min(i + BATCH - 1, #list) do
 			batch[#batch + 1] = list[j]
 			Store.Heard("X" .. def.key, list[j].id, list[j].t)
 		end
-		Comm.Send({ k = "X", c = def.key, r = batch })
+		Comm.Send({ k = "X", c = def.key, r = batch }, line)
 	end
 end
 
@@ -244,6 +244,33 @@ local function Put(key, id, record)
 	return record
 end
 
+-- Said again once after logging in: what this character itself wrote. A hello tells how many records each
+-- side holds and the newest stamp among them, so a change to a record shows only while it is the newest thing
+-- either side has. One made with nobody online, or held back by the game until logging out, is passed by as
+-- soon as a guildmate holds anything newer, and nobody but its writer can know it is missing.
+local AGAIN_DAYS = 14
+function Share.SayAgain()
+	local g, me = ns.G(), ns.Me()
+	if not g then return end
+	local now, officer = ns.Now(), ns.IsOfficer(me)
+	for _, def in ipairs(order) do
+		local list = {}
+		for _, r in pairs(Live(g, def)) do
+			local mine
+			if def.officer then
+				mine = officer and r.by == me and r.t > now - AGAIN_DAYS * DAY
+			elseif def.owner then
+				mine = def.owner(r) == me and (def.own or r.t > now - AGAIN_DAYS * DAY)
+			else
+				mine = def.own and r.id == me
+			end
+			-- What was written a moment ago is on its way already
+			if mine and r.t < now - 60 then list[#list + 1] = r end
+		end
+		if #list > 0 then Send(def, list, 2) end
+	end
+end
+
 local function Text(value, limit)
 	return Store.Trim(value, limit)
 end
@@ -252,7 +279,14 @@ local function Member(name)
 	return type(name) == "string" and #name <= 48 and (not ns.rosterReady or ns.roster[name] ~= nil)
 end
 
-Share.Define, Share.Put, Share.Text, Share.Member = Define, Put, Text, Member
+-- A name as names are, of someone in the guild or not. An answer, a vote or a look at the bank by someone who
+-- has left since is still what it was: it is taken, so that everyone holds the same records. Refused, those
+-- who lack it would hold one record less than the rest for ever, and be sent every record at every hello.
+local function Named(name)
+	return type(name) == "string" and name ~= "" and #name <= 48
+end
+
+Share.Define, Share.Put, Share.Text, Share.Member, Share.Named = Define, Put, Text, Member, Named
 
 -- Notices ------------------------------------------------------------------
 
@@ -320,7 +354,7 @@ Define({
 	key = "G", field = "signups", signal = "EVENTS", owner = function(r) return r.n end,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 30 * DAY end,
 	clean = function(_, r)
-		if not Member(r.n) or type(r.e) ~= "string" or #r.e > 60 or not STATUS[r.s] or type(r.at) ~= "number" then return nil end
+		if not Named(r.n) or type(r.e) ~= "string" or #r.e > 60 or not STATUS[r.s] or type(r.at) ~= "number" then return nil end
 		return { n = r.n, e = r.e, s = r.s, at = r.at }
 	end,
 })
@@ -330,8 +364,9 @@ function Share.Events(past)
 	local g, list, now = ns.G(), {}, ns.Now()
 	if g then
 		for _, r in pairs(Listed(g, kinds.E, "name")) do
-			-- A raid night stays "upcoming" for four hours after it starts
-			if not r.x and (r.at + 4 * 3600 < now) == (past == true) then list[#list + 1] = r end
+			-- A raid night stays "upcoming" for four hours after it starts, and until it ends when it ends later
+			local over = math.max(r.at + 4 * 3600, r.to or 0)
+			if not r.x and (over < now) == (past == true) then list[#list + 1] = r end
 		end
 	end
 	table.sort(list, function(a, b)
@@ -432,7 +467,7 @@ Define({
 	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
 	clean = function(_, r)
 		local choice = tonumber(r.c)
-		if not Member(r.n) or type(r.e) ~= "string" or #r.e > 60 or not choice or choice < 1 or choice > 5 or type(r.at) ~= "number" then return nil end
+		if not Named(r.n) or type(r.e) ~= "string" or #r.e > 60 or not choice or choice < 1 or choice > 5 or type(r.at) ~= "number" then return nil end
 		return { n = r.n, e = r.e, c = math.floor(choice), at = r.at }
 	end,
 })
@@ -541,7 +576,7 @@ local ONYXIA_NAMES = {
 }
 
 Define({
-	key = "P", field = "profiles", signal = "PROFILES", owner = function(r) return r.id end,
+	key = "P", field = "profiles", signal = "PROFILES", owner = function(r) return r.id end, own = true,
 	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
 	clean = function(_, r)
 		if not Member(r.id) then return nil end
@@ -789,7 +824,7 @@ local hasRecipes = {}
 for _, name in ipairs(ns.Recipes.order) do hasRecipes[name] = true end
 
 Define({
-	key = "C", field = "recipes", signal = "RECIPES", owner = function(r) return r.id end,
+	key = "C", field = "recipes", signal = "RECIPES", owner = function(r) return r.id end, own = true,
 	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
 	clean = function(_, r)
 		if not Member(r.id) or type(r.r) ~= "table" then return nil end
@@ -826,6 +861,7 @@ local function ReadyAt(spell)
 		local read = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
 		for _, item in ipairs(CAMP_ITEMS) do
 			local ok, a, b = pcall(read, item)
+			if ok and (ns.IsSecret(a) or ns.IsSecret(b)) then return nil end
 			if ok and type(a) == "number" and type(b) == "number" and b > 1.5 and (not duration or a + b > start + duration) then start, duration = a, b end
 		end
 	elseif C_Spell and C_Spell.GetSpellCooldown then
@@ -835,6 +871,8 @@ local function ReadyAt(spell)
 		local ok, a, b = pcall(GetSpellCooldown, spell)
 		if ok then start, duration = a, b end
 	end
+	-- In a fight the game keeps cooldowns to itself: nothing can be told then, and nothing is compared
+	if ns.IsSecret(start) or ns.IsSecret(duration) then return nil end
 	if type(start) ~= "number" or type(duration) ~= "number" or start <= 0 or duration <= 1.5 then return ns.Now() end
 	-- The game counts a cooldown's start in milliseconds in 32 bits. One that began before this computer was
 	-- started comes back wrapped round, 2^32 ms (49.7 days) too late: a start in the future is that.
@@ -885,6 +923,8 @@ local function OwnCooldowns()
 	for spell in pairs(Share.COOLDOWNS) do
 		if Knows(spell) then
 			local at = ReadyAt(spell)
+			-- Not told now: nothing is said of any of them until the game tells again
+			if not at then return nil end
 			cd[spell] = at <= now + 60 and 0 or math.floor(at / 60) * 60
 		end
 	end
@@ -911,6 +951,8 @@ function Share.UpdateRecipes()
 	local g, me = ns.G(), ns.Me()
 	if not g then return end
 	local books, cd = OwnBooks(), OwnCooldowns()
+	-- The game keeps cooldowns to itself in a fight: looked at again when it is over
+	if not cd then return ns.Debounce("recipes", 30, Share.UpdateRecipes) end
 	local have = g.recipes and g.recipes[me]
 	-- A cooldown once written down runs until its time. The game answering "ready" before that time, as it
 	-- does right after logging in when it has not loaded the spells yet, does not wipe it. Each addon counts
@@ -929,7 +971,9 @@ end
 -- When a member can make a cooldown recipe again: nil when it has none or nobody told, else server time
 function Share.ReadyAt(name, spell)
 	if not Share.COOLDOWNS[spell] then return nil end
-	if name == ns.Me() then return ReadyAt(spell) end
+	-- Our own from the game itself; where it will not tell, from what was last written down, as anyone's
+	local own = name == ns.Me() and ReadyAt(spell)
+	if own then return own end
 	local g = ns.G()
 	local record = g and g.recipes and g.recipes[name]
 	local at = record and record.cd and record.cd[spell]

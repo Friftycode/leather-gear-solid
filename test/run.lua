@@ -2261,6 +2261,235 @@ do
 	Run(1)
 	check("place panel: a click on a member puts them in the place and closes the picker", SO.Team().rows[a].p == pickedName and not card.popup:IsShown(), pickedName)
 end
+-- what a whole read of the addon found: a third guild, with everything in it new
+do
+	local third = { { "Tova Lind", 0, "Mage" }, { "Odin Berg", 1, "Warrior" }, { "Mia Sand", 3, "Priest" }, { "Nora Vik", 3, "Rogue", offline = true }, { "Per Holm", 3, "Druid" } }
+	local T = NewClient("Tova", "Lind", "Third Guild", 0, third)
+	local Od = NewClient("Odin", "Berg", "Third Guild", 1, third)
+	local Mi = NewClient("Mia", "Sand", "Third Guild", 3, third)
+	local Pe = NewClient("Per", "Holm", "Third Guild", 3, third)
+	boot(T) boot(Od) boot(Mi) boot(Pe)
+	Run(40)
+	local function Gone(c)
+		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
+	end
+
+	-- A wishlist whose owner's saved data is gone: another computer, or the addon put in again
+	Mi.ns.Store.Add(280883) Mi.ns.Store.Add(18813) Run(20)
+	check("a lost list: before it, the officer knows the member's list by its length", Od.ns.Store.Count("Mia Sand") == 2)
+	Gone(Mi)
+	local Mi2 = NewClient("Mia", "Sand", "Third Guild", 3, third)
+	boot(Mi2) Run(60)
+	local held = Mi2.ns.G().wish["Mia Sand"]
+	check("a lost list: the guild passes its hash back, which is no list to look at", held ~= nil and held.items == nil and #held.h == 32
+		and Mi2.ns.Store.Count("Mia Sand") == 0 and #Mi2.ns.Store.List("Mia Sand") == 0)
+	Mi2.ns.UI.Open("wish") Run(1) Mi2.ns.UI.Open("home") Run(1)
+	check("a lost list: the pages show it as empty, without an error", not ERRORS and Mi2.ns.homeTiles.wish.value:GetText() == "Empty")
+	Mi2.ns.Store.Remove(280883) Mi2.ns.Store.Move(18813, -1)
+	check("a lost list: nothing is taken from it or moved in it, and the hash stays as it was passed", Mi2.ns.G().wish["Mia Sand"] == held and held.items == nil)
+	Pe.ns.Comm.Send({ k = "W", n = "Mia Sand", t = Mi2.env.GetServerTime() + 5, i = { 17067 }, x = "salt", h = ("ab"):rep(16) }) Run(10)
+	check("a lost list: a member cannot put one of their own making in its place", Mi2.ns.G().wish["Mia Sand"] == held and #Mi2.ns.Store.List("Mia Sand") == 0)
+	Mi2.ns.Comm.Send({ k = "W", n = "Per Holm", t = Pe.env.GetServerTime() + 5, i = { 17067 }, x = "salt", h = ("ab"):rep(16) }) Run(10)
+	check("a member cannot give a guildmate who has no wishlist one", Pe.ns.G().wish["Per Holm"] == nil and #Pe.ns.Store.List("Per Holm") == 0)
+	check("a lost list: adding to it begins a new list", Mi2.ns.Store.Add(17067) == true and #Mi2.ns.Store.List("Mia Sand") == 1 and Mi2.ns.Store.Count("Mia Sand") == 1)
+	Run(20)
+	check("a lost list: the new list is the one the guild now holds", Od.ns.Store.Count("Mia Sand") == 1 and T.ns.Store.Count("Mia Sand") == 1)
+	Mi2.ns.Store.Hello() Od.ns.Store.Hello() Run(40)
+	check("a lost list: and hellos after it raise no error", not ERRORS and Mi2.ns.Store.Count("Mia Sand") == 1)
+
+	-- The guild list goes old while the window is closed: the game says that it changed and leaves the asking
+	-- to whoever wants it. Nora was offline when everyone read the list, and logs in.
+	local asks = Od.rosterAsks or 0
+	third[4].offline = nil
+	local No = NewClient("Nora", "Vik", "Third Guild", 3, third)
+	boot(No) Run(30)
+	check("old list: hearing from someone it holds as offline asks for the list again", (Od.rosterAsks or 0) > asks and Od.ns.roster["Nora Vik"].online == false)
+	No.ns.Groups.Post("Stratholme", { Tank = true }) Run(5)
+	check("old list: a group of someone who logged in since is listed", #Od.ns.Groups.List() == 1 and Od.ns.Groups.List()[1].leader == "Nora Vik")
+	Run(70)
+	check("old list: and stays listed, though the list read before says its leader is offline", #Od.ns.Groups.List() == 1 and Od.ns.roster["Nora Vik"].online == false)
+	No.env.C_Map = { GetBestMapForUnit = function() return 1453 end, GetPlayerMapPosition = function() return { GetXY = function() return 0.25, 0.75 end } end }
+	No.ns.Map.Tell(true) Run(5)
+	check("old list: their place on the map arrives", Od.ns.Map.Places()["Nora Vik"] ~= nil)
+	Run(25)
+	check("old list: and is not dropped by the list read before", Od.ns.Map.Places()["Nora Vik"] ~= nil)
+	-- The game answers when asked, and says when the list changed
+	Od.liveRoster = true
+	asks = Od.rosterAsks or 0
+	Run(15)
+	Event(Od, "GUILD_ROSTER_UPDATE", true) Run(3)
+	check("old list: told by the game that the guild changed, the addon asks for the new list", Od.rosterAsks == asks + 1 and Od.ns.roster["Nora Vik"].online == true)
+	Event(Od, "GUILD_ROSTER_UPDATE", false) Run(3)
+	check("old list: the list arriving is no reason to ask again", Od.rosterAsks == asks + 1)
+	for _ = 1, 5 do Event(Od, "GUILD_ROSTER_UPDATE", true) end
+	Run(30)
+	check("old list: many changes in a row ask once more, not five times", Od.rosterAsks == asks + 2, Od.rosterAsks - asks)
+	check("old list: a group whose leader the new list has online stays", #Od.ns.Groups.List() == 1)
+	-- Nora logs out: no word comes from her addon, the guild list says it
+	Gone(No)
+	third[4].offline = true
+	Run(15)
+	Event(Od, "GUILD_ROSTER_UPDATE", true) Run(45)
+	check("old list: a leader the new list has offline loses the group, and the place on the map", #Od.ns.Groups.List() == 0 and Od.ns.Map.Places()["Nora Vik"] == nil)
+	Od.liveRoster = false
+
+	-- A forty looked at stays when someone else changes the teams
+	local ST, SO = T.ns.Store, Od.ns.Store
+	local a, b = ST.TeamAdd(20), ST.TeamAdd(20)
+	Run(10)
+	SO.FortySet(a, b)
+	check("forty: an officer looks at the two teams of twenty as one", SO.view == SO.FORTY and SO.Team() ~= nil and #SO.Team().rows == 40)
+	ST.View(a) ST.RaidRole(3, "Off-tank") ST.RaidPlayer(3, "Mia Sand") ST.View(nil) Run(10)
+	check("forty: it stays in view when another officer changes a team, and shows the change", SO.view == SO.FORTY and SO.Team().rows[3].p == "Mia Sand" and SO.Team().rows[3].r == "Off-tank")
+	ST.FortySet(a, b)
+	ST.TeamRemove(b) Run(10)
+	check("forty: with one of its teams gone the view goes back to the main team, for who deleted it and for who looked on",
+		ST.view == nil and SO.view == nil and SO.Team() ~= nil and SO.Team().id ~= SO.FORTY and ST.RaidRole(1, "Tank") == true)
+
+	-- An off-tank of the raid team is a tank where a group is formed
+	check("group finder: the raid team's off-tank is a tank there", Mi2.ns.Store.TeamRoles()["Mia Sand"] == "Off-tank" and Mi2.ns.Groups.MyRole() == "Tank")
+	Mi2.ns.Groups.Post("Scholomance", { Healer = true }) Run(5)
+	local seen
+	for _, group in ipairs(Od.ns.Groups.List()) do if group.leader == "Mia Sand" then seen = group end end
+	check("group finder: and is told to the guild as a tank, not as damage", seen ~= nil and seen.role == "Tank")
+	Mi2.ns.Groups.Close() Run(5)
+
+	-- A raid night is upcoming until it ends
+	local SH = Od.ns.Share
+	local now = Od.env.GetServerTime()
+	local long = SH.SaveEvent(nil, now - 5 * 3600, "Long night", "", now + 3600, true)
+	Run(2)
+	local short = SH.SaveEvent(nil, now - 5 * 3600 + 60, "Short night", "", now - 4 * 3600, true)
+	Run(5)
+	local function Has(list, id)
+		for _, e in ipairs(list) do if e.id == id then return true end end
+		return false
+	end
+	check("raid night: one that began five hours ago and ends in an hour is still upcoming", long ~= nil and Has(SH.Events(), long) and not Has(SH.Events(true), long))
+	check("raid night: one over an hour after it began is past four hours after its start", short ~= nil and Has(SH.Events(true), short) and not Has(SH.Events(), short))
+	Run(3700)
+	check("raid night: past once its end has gone by", Has(SH.Events(true), long) and not Has(SH.Events(), long))
+
+	-- A notice box on Home is as high as its text, also when a longer notice takes the place of a shorter one
+	Pe.ns.UI.Open("home") Run(1)
+	check("home: a short notice is posted", SH.PostNotice("Short", "Bring flasks.") == true)
+	Run(5)
+	local box = Pe.ns.homeNotices.boxes[1]
+	local low = rawget(box, "h")
+	check("home: a second, long notice is posted", SH.PostNotice("Long", ("Read every word of this notice before the raid. "):rep(8)) == true)
+	Run(5)
+	check("home: the box grows with the longer notice that takes its place", box.title:GetText() == "Long" and rawget(box, "h") > low + 40, tostring(low) .. " -> " .. tostring(rawget(box, "h")))
+
+	-- A cooldown the game keeps to itself in a fight is read from what was written down before
+	local at = Od.env.GetServerTime() + 7200
+	Od.spells[18560] = true
+	Od.ns.G().recipes = Od.ns.G().recipes or {}
+	Od.ns.G().recipes["Odin Berg"] = { id = "Odin Berg", t = 5, r = {}, cd = { [18560] = at } }
+	Od.env.C_Spell = { GetSpellCooldown = function() return { startTime = { secret = true }, duration = { secret = true } } end }
+	check("cooldown: kept from the addon in a fight, it reads as it was last written down", Od.ns.Share.ReadyAt("Odin Berg", 18560) == at)
+	Od.ns.Share.UpdateRecipes() Run(1)
+	check("cooldown: and nothing is said to the guild of it meanwhile", Od.ns.G().recipes["Odin Berg"].cd[18560] == at and not ERRORS)
+	Od.env.C_Spell = nil
+
+	-- The officers' page for a member's wishlist, with no member picked yet
+	T.ns.wishTarget = nil
+	T.ns.UI.Open("wishes") Run(1)
+	local typed
+	for _, f in ipairs(T.frames) do
+		local hint = rawget(f, "hint")
+		if rawget(f, "kind") == "EditBox" and hint and rawget(hint, "text") == "Shift-click an item, or search" then typed = f end
+	end
+	typed:SetText("17067")
+	typed.handlers.OnEnterPressed(typed)
+	check("officers' wishlists: with no member picked, an item typed in goes on nobody's list", #T.ns.Store.List("Tova Lind") == 0 and tostring(T.lastPrint):find("Pick a member", 1, true) ~= nil)
+
+	-- A row of digits too long to be a number
+	check("a number too long to be one is refused whole", Od.ns.Comm.Decode("{s1:an" .. ("9"):rep(400) .. ";}") == nil and Od.ns.Comm.Decode("{s1:an12;}").a == 12)
+
+	-- A change made with nobody online is said again by whoever made it, a while after their next login: the
+	-- hello cannot see it once the guild holds something newer of the same kind
+	local function Copy(v)
+		if type(v) ~= "table" then return v end
+		local out = {}
+		for k, x in pairs(v) do out[k] = Copy(x) end
+		return out
+	end
+	local function Login(old, first, surname, rank)
+		Gone(old)
+		old.ns.Comm.Send = function() end
+		local saved = Copy(old.env.LeatherGearSolidDB)
+		PREPARE = function(c) c.env.LeatherGearSolidDB = saved end
+		local c = NewClient(first, surname, "Third Guild", rank, third)
+		PREPARE = nil
+		boot(c)
+		return c
+	end
+	-- Offline: hears nothing, and says nothing
+	local function Offline(c)
+		Gone(c)
+		c.say = c.say or c.ns.Comm.Send
+		c.ns.Comm.Send = function() end
+	end
+	local function Online(c)
+		clients[#clients + 1] = c
+		c.ns.Comm.Send = c.say or c.ns.Comm.Send
+	end
+	local night = SH.SaveEvent(nil, Od.env.GetServerTime() + 86400, "First night", "", nil, false)
+	Pe.ns.Share.SetMain("Tova")
+	SO.Award(280883, "Mia Sand", 1) Run(20)
+	local award = next(T.ns.G().awards)
+	check("said again: before it, a raid night, a profile and an award reach the guild", Pe.ns.Share.Event(night) ~= nil
+		and T.ns.Share.Profile("Per Holm").main == "Tova Lind" and award ~= nil and T.ns.Store.Got("Mia Sand", 280883))
+	-- Alone online, the officer changes the raid night and undoes the award; then the member, alone, their main
+	Offline(T) Offline(Mi2) Offline(Pe)
+	SH.SaveEvent(night, Od.env.GetServerTime() + 90000, "Changed night", "", nil, false)
+	SO.Undo(award) Run(10)
+	Offline(Od)
+	Online(Pe)
+	Pe.ns.Share.SetMain("Odin") Run(10)
+	Offline(Pe)
+	-- Then the others get something newer of each kind
+	Online(T) Online(Mi2)
+	T.ns.Share.SaveEvent(nil, T.env.GetServerTime() + 2 * 86400, "Second night", "", nil, false)
+	Mi2.ns.Share.SetMain("Tova")
+	ST.Award(18813, "Per Holm", 1) Run(20)
+	local Od2 = Login(Od, "Odin", "Berg", 1)
+	Run(40)
+	check("said again: the hello brings neither change of the officer's over", T.ns.Share.Event(night).name == "First night"
+		and T.ns.Store.Got("Mia Sand", 280883) and Od2.ns.Store.Got("Per Holm", 18813) and Od2.ns.Share.Event(night).name == "Changed night")
+	Run(120)
+	check("said again: a while after logging in, the officer says the raid night it changed and the award it undid",
+		T.ns.Share.Event(night).name == "Changed night" and Mi2.ns.Share.Event(night).name == "Changed night" and not T.ns.Store.Got("Mia Sand", 280883))
+	local Pe2 = Login(Pe, "Per", "Holm", 3)
+	Run(160)
+	check("said again: a while after logging in, the member says the profile it changed", Mi2.ns.Share.Profile("Per Holm").main == "Odin Berg" and T.ns.Share.Profile("Per Holm").main == "Odin Berg")
+	local calls, say = 0, Od2.ns.Comm.Send
+	Od2.ns.Comm.Send = function(...) calls = calls + 1 return say(...) end
+	Od2.ns.Store.SayAgain()
+	Od2.ns.Comm.Send = say
+	check("said again: once a login, and not again", calls == 0 and Od2.ns.Store.saidAgain == true)
+
+	-- An answer by someone who has left the guild since is still a record: whoever lacks it takes it, so that
+	-- nobody holds one less than the rest and is sent every answer at every hello. It counts for nothing.
+	check("left the guild: before it, a member answers for a raid night", Pe2.ns.Share.Sign(night, "yes") == true)
+	Run(10)
+	check("left the guild: and the answer counts", T.ns.Counts(night).yes == 1 and Mi2.ns.Share.Answer(night, "Per Holm") == "yes")
+	Offline(Pe2)
+	for i, row in ipairs(third) do if row[1] == "Per Holm" then table.remove(third, i) break end end
+	for _, c in ipairs({ T, Od2, Mi2 }) do Event(c, "GUILD_ROSTER_UPDATE") end
+	Run(5)
+	check("left the guild: the answer of someone who left counts for nothing", T.ns.Counts(night).yes == 0 and T.ns.roster["Per Holm"] == nil)
+	Offline(Mi2)
+	local Mi3 = NewClient("Mia", "Sand", "Third Guild", 3, third)
+	boot(Mi3) Run(120)
+	check("left the guild: someone who lacks the answer is passed it and takes it", Mi3.ns.G().signups ~= nil and Mi3.ns.G().signups[night .. "/Per Holm"] ~= nil
+		and Mi3.ns.Counts(night).yes == 0)
+	local answers = 0
+	Mi3.ns.Listen("MESSAGE", function(m) if m.k == "X" and m.c == "G" then answers = answers + 1 end end)
+	Mi3.ns.Store.Hello() T.ns.Store.Hello() Run(60)
+	check("left the guild: and nobody is sent the answers again at the next hello", answers == 0, answers)
+	Gone(T) Gone(Od2) Gone(Mi3)
+end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
 check("no lua errors at end", not ERRORS)

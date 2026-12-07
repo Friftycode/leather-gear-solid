@@ -219,11 +219,28 @@ end
 -- Guild roster, by short name
 ns.roster = {}
 
+local rosterAsked, rosterWaits = -100, false
+
 function ns.RequestRoster()
 	if not IsInGuild() then return end
+	rosterAsked = GetTime()
 	-- Without this the game lists only who is online, and everyone else would look like they left
 	if SetGuildRosterShowOffline then pcall(SetGuildRosterShowOffline, true) end
 	if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() elseif GuildRoster then GuildRoster() end
+end
+
+-- The list held is older than what happened in the guild: someone came online, joined or left. The game says
+-- so and leaves the asking to whoever wants the new list; its own guild window asks only while it is open.
+-- Asked for at most once in ten seconds, which is as often as the game answers.
+function ns.RosterStale()
+	if rosterWaits or not IsInGuild() then return end
+	local wait = rosterAsked + 10 - GetTime()
+	if wait <= 0 then return ns.RequestRoster() end
+	rosterWaits = true
+	ns.After(wait, function()
+		rosterWaits = false
+		ns.RequestRoster()
+	end)
 end
 
 -- Hours since an offline member was last on, as the guild window counts it
@@ -286,6 +303,8 @@ local function ScanRoster()
 		end
 	end
 	ns.rosterReady = next(ns.roster) ~= nil
+	-- When the list was read: whoever was heard from after that may be online whatever it says
+	ns.rosterAt = GetTime()
 	ns.autoRank = nil
 	ScanClub()
 	local g = ns.G()
@@ -498,7 +517,10 @@ end)
 ns.On("PLAYER_ENTERING_WORLD", function()
 	ns.RequestRoster()
 end)
-ns.On("GUILD_ROSTER_UPDATE", function()
+ns.On("GUILD_ROSTER_UPDATE", function(canRequest)
+	-- true: the guild changed and the list held is the old one, to be asked for again. Right after asking it
+	-- is the answer itself, whatever it says, and is never a reason to ask once more.
+	if canRequest == true and GetTime() - rosterAsked > 5 then ns.RosterStale() end
 	ns.Debounce("roster", 1, ScanRoster)
 end)
 ns.On("GUILD_RANKS_UPDATE", function()

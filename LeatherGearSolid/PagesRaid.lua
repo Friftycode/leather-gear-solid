@@ -252,7 +252,7 @@ do
 				}
 			end
 			for _, r in pairs(not found.ns and g.signups or {}) do
-				if r.e == found.id then Add(r.n, r.s) end
+				if r.e == found.id and (not ns.rosterReady or ns.roster[r.n]) then Add(r.n, r.s) end
 			end
 			for name in pairs(slot) do Add(name, "none") end
 			for name in pairs(came) do Add(name, "none") end

@@ -43,7 +43,9 @@ local function decode(s, pos, depth)
 	elseif tag == "n" then
 		local num, after = s:match("^(%-?[%d%.]+);()", pos + 1)
 		num = tonumber(num)
-		if not num then error("number") end
+		-- A row of digits long enough reads as endless: no time, count or item is that, and nothing after
+		-- it could be compared with it
+		if not num or num == math.huge or num == -math.huge or num ~= num then error("number") end
 		return num, after
 	elseif tag == "T" then
 		return true, pos + 1

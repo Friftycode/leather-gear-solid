@@ -625,7 +625,8 @@ do
 				if not last or e.at > last.at then last = e end
 			end
 		end
-		local at = time(t) + 86400
+		-- The same hour tomorrow, also on the night the clocks change
+		local at = ns.AddDays(time(t), 1)
 		return { at = at, to = at + 3 * 3600, ns = last ~= nil and last.ns == true, name = team and team.raid or "Barrow Deeps", note = "" }
 	end
 

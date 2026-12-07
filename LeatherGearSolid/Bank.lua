@@ -14,7 +14,7 @@ local GUILD_BANKER = Enum and Enum.PlayerInteractionType and Enum.PlayerInteract
 Share.Define({
 	key = "B", field = "bank", signal = "BANK",
 	clean = function(_, r)
-		if not Share.Member(r.by) then return nil end
+		if not Share.Named(r.by) then return nil end
 		if r.id == "gold" then
 			return { by = r.by, c = math.max(0, math.floor(tonumber(r.c) or 0)) }
 		end
@@ -41,7 +41,7 @@ Bank.KIND = { d = "Deposited", w = "Withdrew", m = "Moved", r = "Repair", b = "B
 Share.Define({
 	key = "J", field = "banklog", signal = "BANK",
 	clean = function(_, r)
-		if not Share.Member(r.by) or type(r.e) ~= "table" then return nil end
+		if not Share.Named(r.by) or type(r.e) ~= "table" then return nil end
 		local tab = tonumber(r.n)
 		if r.id ~= "gold" and (not tab or tab < 1 or tab > 8 or r.id ~= "tab" .. tab) then return nil end
 		local entries = {}

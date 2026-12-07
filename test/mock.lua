@@ -33,6 +33,14 @@ local function Stub(parent)
 		SetEnabled = function(self, v) self.disabled = not v end,
 		GetFontString = function(self) local fs = rawget(self, "fontString") if not fs then fs = Stub() fs.text = rawget(self, "text") rawset(self, "fontString", fs) end return fs end,
 		IsShown = function(self) return self.shown end, IsVisible = function(self) return self.shown end,
+		-- As the game does it: a text put into a height it does not fit is cut there, and then says the height
+		-- it was cut to. A text with no height set says nothing, as a client without the question.
+		GetStringHeight = function(self)
+			local h = rawget(self, "h")
+			if not rawget(self, "isText") or not h or h <= 0 then return nil end
+			local lines = math.max(1, math.ceil(#tostring(rawget(self, "text") or "") / 60))
+			return math.min(lines * 14, math.max(14, math.floor(h / 14) * 14))
+		end,
 		GetStringWidth = function(self)
 			-- For the preview pictures: about as wide as the game would draw it
 			if RECORD then
@@ -58,6 +66,8 @@ local function Stub(parent)
 			end
 			return nil
 		end
+		-- As in the game here too: a method answers, a field never set is nil
+		if not (type(k) == "string" and k:find("^[A-Z]")) then return nil end
 		return function() end
 	end })
 end
@@ -113,7 +123,7 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	env.IsInGuild = function() return guild ~= nil end
 	env.GetGuildInfo = function() return guild, "Rank" .. rankIndex, rankIndex end
 	env.GetNumGuildMembers = function() return #roster end
-	env.GetGuildRosterInfo = function(i) local r = roster[i]; return r[1] .. "-77", "Rank" .. r[2], r[2], 60, r[3], "", r[4] or "", r[5] or "", true, 0, r[3]:upper(), 0, 0, false, false, 0, "Player-77-" .. i end
+	env.GetGuildRosterInfo = function(i) local r = roster[i]; return r[1] .. "-77", "Rank" .. r[2], r[2], 60, r[3], "", r[4] or "", r[5] or "", r.offline ~= true, 0, r[3]:upper(), 0, 0, false, false, 0, "Player-77-" .. i end
 	env.GetNumGroupMembers = function() return 0 end
 	env.IsInRaid, env.IsInGroup = function() return false end, function() return false end
 	env.IsInInstance = function() return c.inRaid, c.inRaid and "raid" or "none" end
@@ -169,6 +179,11 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	env.C_GuildInfo = {}
 	for _, name in ipairs({ "SetNote", "SetGuildRankOrder", "SetMOTD", "SetInfoText", "Invite", "Promote", "Demote", "Uninvite", "RemoveFromGuild" }) do
 		env.C_GuildInfo[name] = Forbidden("C_GuildInfo." .. name)
+	end
+	-- Asking for the guild list is counted; with c.liveRoster the game answers it, as the game does
+	env.C_GuildInfo.GuildRoster = function()
+		c.rosterAsks = (c.rosterAsks or 0) + 1
+		if c.liveRoster then timers[#timers + 1] = { at = clock + 0.3, f = function() Event(c, "GUILD_ROSTER_UPDATE", false) end } end
 	end
 	env.C_Club.SendMessage = Forbidden("C_Club.SendMessage")
 	env.StaticPopup_Show = Forbidden("StaticPopup_Show")

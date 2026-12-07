@@ -18,7 +18,10 @@ local mine
 function Groups.MyRole()
 	local role = ns.db and ns.db.ui.role
 	if ROLES[role] then return role end
-	return ns.G() and ns.Store.TeamRoles()[ns.Me()] or "DPS"
+	role = ns.G() and ns.Store.TeamRoles()[ns.Me()]
+	-- A group is formed of tanks, healers and damage: the raid team's off-tank is a tank here
+	if role == "Off-tank" then role = "Tank" end
+	return ROLES[role] and role or "DPS"
 end
 
 function Groups.NeedText(need)
@@ -136,7 +139,10 @@ C_Timer.NewTicker(30, function()
 	end
 	for leader, group in pairs(list) do
 		local m = ns.roster[leader]
-		if now - group.t > EXPIRE or (ns.rosterReady and (not m or not m.online) and leader ~= ns.Me()) then
+		-- Gone offline, by a guild list read after the leader last said the group stands: a list read before
+		-- that is the older word, and would take away the group of whoever logged in since
+		local away = ns.rosterReady and (not m or not m.online) and leader ~= ns.Me() and group.t < (ns.rosterAt or 0)
+		if now - group.t > EXPIRE or away then
 			list[leader], noticed[leader] = nil, nil
 			changed = true
 		end

@@ -66,6 +66,9 @@ which is drawn for the game's own 750 wide window and its fixed panes.
 
 - `GetProfessions()` returns one place per profession (two main, then first aid, fishing, cooking) with nothing in the place of one not learned. Read by position: walked as a list it ends at the first gap.
 - `GetNumSkillLines` and `GetSkillLineInfo` exist only under `C_SkillInfo`.
+- `GUILD_ROSTER_UPDATE` comes with one value, `canRequestRosterUpdate`. True means the guild changed (someone came online, joined, left, was promoted) and the list the client holds is the old one: the game leaves the asking to whoever wants the new list, and its own guild window asks only while it is open (`FriendsFrame.lua` and `CommunitiesFrame.lua` of build 1.60.1). The addon asks then, ten seconds apart at most, and also when a guildmate it holds as offline or does not hold speaks on the addon channel.
+- A text put into a height it does not fit is cut there, and `GetStringHeight` then says the height it was cut to. A text is measured with room to spare and given its height after.
+- Cooldowns, a unit's numbers and names can be secret values in a fight: the game's generated API documentation marks them `SecretWhenCooldownsRestricted`, `SecretWhenUnitStatsRestricted` and the like. The addon asks `issecretvalue` before it compares or counts with one.
 - An item link names its quality by number, `|cnIQ4:|Hitem:...|h[Name]|h|r`, not by color as on older clients. `Loot.lua` reads both, and takes no drop for epic when the quality is not known.
 
 ## How guildmates keep the same data
@@ -77,5 +80,7 @@ Everything goes over the guild's addon channel. Each client says in a hello what
 - An officer's record (loot award, raid team, notice, raid night, poll, the lock) is taken when its author is an officer now, or when the one sending it is: that is how what a former officer did reaches a newcomer.
 - Who counts as an officer is believed only from the guild master, or from an officer passing on what the guild master set. The lock and the ranks carry separate stamps.
 - A stamp more than fifteen minutes ahead of the clock is refused, and wishlists of those who left the guild are neither asked for nor passed on.
-- A wishlist is its owner's: the owner's addon puts its own copy back when another comes by. A copy that names an officer as the one who changed it is taken instead, also while the lists are locked.
+- A wishlist is its owner's: the owner's addon puts its own copy back when another comes by. A copy that names an officer as the one who changed it is taken instead, also while the lists are locked. On a computer the list was not written on, only its hash is held: there it is no list to look at, and what is said of it is believed as of anyone's list.
+- A hello tells how many records of a kind each side holds and the newest stamp among them. A change to a record everyone has shows in neither once both sides hold anything newer, so a change made with nobody online, or held back by the game until logging out, would never be passed on. Each addon therefore says again, once a login and a minute after its first hello, what its own character wrote: its profile, gear and recipes, its answers and votes of the last two weeks, and for an officer the notices, raid nights, polls and loot awards it wrote or changed in that time.
+- An answer, a vote or a look at the bank by someone who has left the guild since is still taken: refused, those who lack it would hold one record less than the rest and be sent every record at every hello. It is not counted.
 - Not protected: a member with a changed addon can still pass on a record under an officer's name. Closing that would mean records only travel while an officer is online.

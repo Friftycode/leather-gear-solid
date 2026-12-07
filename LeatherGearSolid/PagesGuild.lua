@@ -32,7 +32,8 @@ end
 function ns.Counts(id)
 	local g, counts = ns.G(), { yes = 0, maybe = 0, no = 0 }
 	for _, r in pairs(g and g.signups or {}) do
-		if r.e == id and counts[r.s] then counts[r.s] = counts[r.s] + 1 end
+		-- An answer of someone who has left the guild since counts for nothing
+		if r.e == id and counts[r.s] and (not ns.rosterReady or ns.roster[r.n]) then counts[r.s] = counts[r.s] + 1 end
 	end
 	return counts
 end
@@ -156,6 +157,9 @@ do
 			if n then
 				box.title:SetText(n.title)
 				box.meta:SetText(n.by .. ", " .. UI.Ago(n.at))
+				-- Measured with room to spare: a text put into a height it does not fit is cut there and then
+				-- says the height it was cut to, and the box would never grow past the notice it held before
+				box.text:SetHeight(1000)
 				box.text:SetText(n.text)
 				local height = 34 + math.max(14, math.ceil(box.text:GetStringHeight() or 14))
 				-- One that would run over the bottom is cut there, and the ones after it wait
@@ -276,6 +280,7 @@ do
 			box.rule:SetPoint("TOPRIGHT", 0, 7)
 			notices.boxes[i] = box
 		end
+		ns.homeNotices = notices
 
 		todo = UI.Section(page, "For you", rightW, 120)
 		todo:SetPoint("TOPLEFT", rightX, top)

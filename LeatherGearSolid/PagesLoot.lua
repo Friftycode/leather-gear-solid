@@ -52,6 +52,8 @@ end
 
 local function WishPage(officers)
 	local list, known, edit, foot, addButton, pick, popup, names, search, raidPick, raidCycle
+	-- Whose list the page shows now, and whether it may be changed here
+	local target, canChange = nil, false
 
 	-- Whose list the page holds: mine, or on the officers' page the member picked there
 	local function Who()
@@ -86,7 +88,7 @@ local function WishPage(officers)
 				comp = got and "" or Competition(id, who), got = got,
 			}
 		end
-		list.open, list.who = open, who
+		target, canChange = who, open
 		list:SetData(rows)
 		-- Another member's list is not shown before the lock: only how long it is
 		local hidden = who and #rows == 0 and Store.Count(who) or 0
@@ -133,7 +135,9 @@ local function WishPage(officers)
 
 	local function Add(id)
 		if not id then return end
-		local ok, why = Store.Add(id, list.who)
+		-- With no member picked there is no list to add to: without a name it would go on the officer's own
+		if officers and not target then return ns.Print("Pick a member first.") end
+		local ok, why = Store.Add(id, target)
 		if not ok and why then ns.Print(why) end
 	end
 
@@ -151,27 +155,27 @@ local function WishPage(officers)
 			}, 32, {
 				empty = officers and "Nothing on this wishlist." or "Your wishlist is empty. Add what you want from the list on the right, or shift-click an item into the box.",
 				drag = {
-					on = function() return list.open end,
-					drop = function(d, to) Store.Place(d.id, to, list.who) end,
+					on = function() return canChange end,
+					drop = function(d, to) Store.Place(d.id, to, target) end,
 				},
 				build = function(row)
 					row.remove = UI.Button(row, "X", 24, 22, nil)
 					row.remove:SetPoint("RIGHT", -12, 0)
-					row.remove:SetScript("OnClick", function() Store.Remove(row.data.id, list.who) end)
+					row.remove:SetScript("OnClick", function() Store.Remove(row.data.id, target) end)
 					UI.Tip(row.remove, officers and "Remove from the wishlist" or "Remove from your wishlist")
 					row.down = UI.Button(row, "Down", 46, 22)
 					row.down:SetPoint("RIGHT", row.remove, "LEFT", -4, 0)
-					row.down:SetScript("OnClick", function() Store.Move(row.data.id, 1, list.who) end)
+					row.down:SetScript("OnClick", function() Store.Move(row.data.id, 1, target) end)
 					row.up = UI.Button(row, "Up", 34, 22)
 					row.up:SetPoint("RIGHT", row.down, "LEFT", -4, 0)
-					row.up:SetScript("OnClick", function() Store.Move(row.data.id, -1, list.who) end)
+					row.up:SetScript("OnClick", function() Store.Move(row.data.id, -1, target) end)
 					UI.Tip(row.up, "Want it more", "Moves the item one place up.")
 					UI.Tip(row.down, "Want it less", "Moves the item one place down.")
 				end,
 				fill = function(row, d, index)
-					row.up:SetOn(list.open and index > 1)
-					row.down:SetOn(list.open and index < #list.list)
-					row.remove:SetOn(list.open)
+					row.up:SetOn(canChange and index > 1)
+					row.down:SetOn(canChange and index < #list.list)
+					row.remove:SetOn(canChange)
 					row:SetAlpha(d.got and 0.5 or 1)
 				end,
 			})
@@ -233,7 +237,7 @@ local function WishPage(officers)
 					row.add:SetPoint("RIGHT", -12, 0)
 					row.add:SetScript("OnClick", function() Add(row.data.id) end)
 				end,
-				fill = function(row) row.add:SetOn(list.open) end,
+				fill = function(row) row.add:SetOn(canChange) end,
 			})
 			known:SetPoint("TOPLEFT", 0, -106)
 			if not officers then ns.knownLoot = known end
@@ -342,11 +346,12 @@ local function Board(mode)
 		if not picked then return end
 		local list = Store.Wanters(picked)
 		local _, link = ns.Item(picked)
-		local parts = {}
+		-- A chat line holds 255 letters: the names that fit are said whole, never one cut in half
+		local text, said = (link or ns.Item(picked)) .. " wishlist: ", 0
 		for i = 1, math.min(#list, 5) do
-			if list[i].here then parts[#parts + 1] = ("%s (%d)"):format(list[i].name, list[i].prio) end
+			local part = list[i].here and ((said > 0 and ", " or "") .. ("%s (%d)"):format(list[i].name, list[i].prio))
+			if part and #text + #part <= 255 then text, said = text .. part, said + 1 end
 		end
-		local text = ((link or ns.Item(picked)) .. " wishlist: " .. table.concat(parts, ", ")):sub(1, 255)
 		local channel = IsInRaid() and "RAID" or IsInGroup() and "PARTY"
 		local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 		if channel and send then pcall(send, text, channel) else ns.Print(text) end

@@ -183,7 +183,8 @@ C_Timer.NewTicker(10, function()
 	local now, dropped = GetTime(), false
 	for name, place in pairs(places) do
 		local m = ns.roster[name]
-		if now - place.t > STALE or (ns.rosterReady and (not m or not m.online)) then
+		-- Offline by a guild list read after the place was told: a list read before that is the older word
+		if now - place.t > STALE or (ns.rosterReady and (not m or not m.online) and place.t < (ns.rosterAt or 0)) then
 			places[name] = nil
 			dropped = true
 		end

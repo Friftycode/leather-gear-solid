@@ -146,12 +146,15 @@ end
 function Store.Count(name)
 	local g = ns.G()
 	if not g then return 0 end
+	local w = g.wish[name]
 	if SealOn(g) then
 		local shown = Shown(g, name)
 		if shown then return #shown end
-		return g.seal.h and g.seal.h[name] and g.wish[name] and g.wish[name].c or 0
+		if name == ns.Me() and not (w and w.items) then return 0 end
+		return g.seal.h and g.seal.h[name] and w and w.c or 0
 	end
-	local w = g.wish[name]
+	-- Our own list is what this computer holds of it: a hash a guildmate passed us is no list to look at
+	if name == ns.Me() then return w and w.items and #w.items or 0 end
 	return w and (w.items and #w.items or w.c) or 0
 end
 
@@ -170,7 +173,9 @@ local function WishMessage(g, name)
 	local w = g.wish[name]
 	if not w then return nil end
 	local me = ns.Me()
-	if name == me then
+	-- Our own list is said as its owner says it only where the list itself is held. On a computer it was not
+	-- written on there is only what a guildmate passed us of it, and that is passed on like anyone else's.
+	if name == me and w.items then
 		if not w.h then Rehash(w, name) end
 		if SealOn(g) and g.seal.h and g.seal.h[name] == w.h then
 			return { k = "W", n = name, t = w.t, i = w.items, x = w.salt, h = w.h, by = w.by }
@@ -247,6 +252,10 @@ local function Editable(g, name)
 			g.wish[name] = { t = w.t, items = CopyItems(shown), by = w.by }
 			w = g.wish[name]
 		end
+	elseif not w.items then
+		-- Our own list on a computer that holds only its hash: what is added here begins a new list
+		g.wish[name] = { t = w.t, items = {} }
+		w = g.wish[name]
 	end
 	return w
 end
@@ -272,7 +281,10 @@ local function Find(id, name)
 	if not Store.CanEdit(name) then return end
 	local g = ns.G()
 	name = name or ns.Me()
-	local w = (g.wish[name] or SealOn(g)) and Editable(g, name)
+	local held = g.wish[name]
+	-- Nothing of our own list is held here to take from or to move
+	if name == ns.Me() and not SealOn(g) and not (held and held.items) then return end
+	local w = (held or SealOn(g)) and Editable(g, name)
 	for i, have in ipairs(w and w.items or {}) do
 		if have == id then return g, name, w, i end
 	end
@@ -405,20 +417,23 @@ function Store.Wanters(item)
 	return list
 end
 
-local function SendAwards(list)
+local function SendAwards(list, line)
 	for i = 1, #list, BATCH do
 		local batch = {}
 		for j = i, math.min(i + BATCH - 1, #list) do
 			batch[#batch + 1] = list[j]
 			Heard("A", list[j].id, list[j].t)
 		end
-		Comm.Send({ k = "A", r = batch })
+		Comm.Send({ k = "A", r = batch }, line)
 	end
 end
 
 function Store.Award(item, to, prio)
 	local g, me = ns.G(), ns.Me()
 	if not g or not ns.IsOfficer(me) then return false, "Only officers can award loot." end
+	-- The award is known by the time, the item and the player: a name longer than a name is would make it
+	-- longer than a guildmate's addon takes
+	if type(item) ~= "number" or type(to) ~= "string" or to == "" or #to > 48 then return false, "That is no player to award it to." end
 	local t = ns.Now()
 	local record = { id = ("%d-%d-%s"):format(t, item, to), t = t, at = t, item = item, to = to, by = me, p = prio or 0 }
 	g.awards[record.id] = record
@@ -631,7 +646,9 @@ end
 
 local function Trim(text, limit)
 	if type(text) ~= "string" then return nil end
-	text = Cut(text:gsub("|", ""):match("^%s*(.-)%s*$"), limit)
+	-- Cut where a word ended, the space after it goes too: whoever is sent the text trims it the same way,
+	-- and both then hold the same text
+	text = Cut(text:gsub("|", ""):match("^%s*(.-)%s*$"), limit):match("^(.-)%s*$")
 	return text ~= "" and text or nil
 end
 
@@ -759,6 +776,14 @@ local function Forty(g)
 	local rows = {}
 	for i = 1, 20 do rows[i], rows[20 + i] = a.rows[i], b.rows[i] end
 	return { id = FORTY, name = "40 man", raid = a.raid, rows = rows, halves = { a, b } }
+end
+
+-- When the teams change, whoever looks at a team or at a forty goes on looking at it while it is still there
+local function KeepView(g)
+	if Store.view == nil then return end
+	local there
+	if Store.view == FORTY then there = Forty(g) ~= nil else there = TeamOf(g.teams, Store.view) ~= nil end
+	if not there then Store.view, Store.part = nil, nil end
 end
 
 -- A team of twenty in or out of the forty; two make it, and a third takes the place of the first
@@ -969,7 +994,7 @@ function Store.SetTeams(list, main)
 	if #list == 0 then return false end
 	teams.list = list
 	teams.main = TeamOf(teams, main) and main or list[1].id
-	if not TeamOf(teams, Store.view) then Store.view, Store.part = nil, nil end
+	KeepView(g)
 	Commit(g)
 	return true
 end
@@ -1008,7 +1033,8 @@ function Store.TeamRemove(id)
 	if not team or #teams.list <= 1 then return false end
 	table.remove(teams.list, at)
 	if teams.main == id then teams.main = teams.list[1].id end
-	if Store.view == id then Store.view, Store.part = nil, nil end
+	-- Also a forty this team was half of is no longer there to look at
+	KeepView(g)
 	Commit(g)
 	return true
 end
@@ -1404,6 +1430,24 @@ function Store.Hello()
 	for _, part in ipairs(Store.helloParts) do part(g, message) end
 	Comm.Send(message)
 	if Store.NotesHello then Store.NotesHello() end
+	if not Store.saidAgain then ns.After(45 + math.random() * 30, Store.SayAgain) end
+end
+
+-- Once after logging in, a while after the first hello: what this character wrote is said again. An officer
+-- says the awards it made or undid in the last two weeks: an undo is a change to an award everyone holds,
+-- and one that did not get out shows in no hello once anyone holds a newer award. Share.lua says the rest.
+function Store.SayAgain()
+	local g, me = ns.G(), ns.Me()
+	if not g or Store.saidAgain then return end
+	Store.saidAgain = true
+	if ns.IsOfficer(me) then
+		local list, now = {}, ns.Now()
+		for _, a in pairs(g.awards) do
+			if a.by == me and a.t > now - 14 * 86400 and a.t < now - 60 then list[#list + 1] = a end
+		end
+		SendAwards(list, 2)
+	end
+	if ns.Share and ns.Share.SayAgain then ns.Share.SayAgain() end
 end
 
 -- Wait a random moment before answering. The answer then leaves a few records at a time, each message put
@@ -1642,12 +1686,15 @@ local function OnWish(g, m, sender)
 	-- A list is believed from its owner or from an officer. From anyone else only the list that gives the hash
 	-- an officer sealed: a member passing on another's list could otherwise put one of its own making in its place.
 	local sealed = SealOn(g) and items ~= nil and salt ~= nil and g.seal.h ~= nil and g.seal.h[name] ~= nil and HashOf(name, items, salt) == g.seal.h[name]
-	if name ~= ns.Me() and sender ~= name and not ns.IsOfficer(sender) and not sealed then return end
-	heardWish[name], heardWishAt[name] = math.max(heardWish[name] or 0, t), GetTime()
 	local mine = g.wish[name]
+	-- Our own list as we hold it is the truth, whoever says otherwise. Where it is not held here, what is said
+	-- of it is believed as of anyone's list: from an officer, or the list that gives the sealed hash.
+	local own = name == ns.Me() and mine ~= nil and mine.t > 0 and mine.items ~= nil
+	if not own and sender ~= name and not ns.IsOfficer(sender) and not sealed then return end
+	heardWish[name], heardWishAt[name] = math.max(heardWish[name] or 0, t), GetTime()
 	-- Set when an officer was the last to change the list
 	local by = type(m.by) == "string" and m.by ~= name and Store.Trusted(m.by, sender) and m.by:sub(1, 48) or nil
-	if name == ns.Me() and mine and mine.t > 0 then
+	if own then
 		local same = (h ~= nil and h == mine.h) or (items ~= nil and mine.items ~= nil and SameList(items, mine.items))
 		if by and items and t > mine.t then
 			mine.t, mine.items, mine.by, mine.shown = t, items, by, nil
@@ -1819,7 +1866,7 @@ local function OnTeams(g, m, sender)
 	-- From the guild, so not the Recruiter's own: false, never the stamp of an import
 	g.teams = { t = m.t, by = m.by:sub(1, 48), main = m.main, list = list, fromRecruiter = false, ui = m.ui == true or nil }
 	if not TeamOf(g.teams, g.teams.main) then g.teams.main = list[1].id end
-	if not TeamOf(g.teams, Store.view) then Store.view = nil end
+	KeepView(g)
 	Reconcile(g)
 	ns.Fire("RAID")
 end
@@ -1827,11 +1874,23 @@ end
 local HANDLERS = { H = OnHello, Q = OnQuery, W = OnWish, A = OnAwards, C = OnCatalog, S = OnSettings, R = OnRaid, T = OnTeams, Z = OnSeal }
 Store.handlers, Store.Offer, Store.Vouched, Store.Heard, Store.Compare, Store.Touch, Store.Trim = HANDLERS, Offer, Vouched, Heard, Compare, Touch, Trim
 
+-- A guildmate the list holds as offline, or does not hold, has just spoken: the list is old. It is asked for
+-- again, once a minute at most for the same one.
+local staleFor = {}
+local function Spoke(sender)
+	local m = ns.roster[sender]
+	if (not m or not m.online) and GetTime() - (staleFor[sender] or -100) > 60 then
+		staleFor[sender] = GetTime()
+		ns.RosterStale()
+	end
+	return m ~= nil
+end
+
 ns.Listen("MESSAGE", function(message, sender)
 	local g = ns.G()
 	local handler = HANDLERS[message.k]
 	if not g or not handler then return end
-	if ns.rosterReady and not ns.roster[sender] then return end
+	if ns.rosterReady and not Spoke(sender) then return end
 	if g.peers[sender] then g.peers[sender].t = ns.Now() end
 	handler(g, message, sender)
 end)
