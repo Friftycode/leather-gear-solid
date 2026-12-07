@@ -360,10 +360,11 @@ end
 -- enchanted with.
 
 do
-	local list, card, foot, teamChip
+	local list, card, foot, teamChip, search
 	local picked, teamOnly = nil, true
 	local Gear = ns.Gear
 	local CARD_W = 360
+	local EMPTY = "Nobody to show. The raid team is set under Officers, Raid team."
 
 	local function Refresh()
 		local g, rows, names = ns.G(), {}, {}
@@ -373,27 +374,34 @@ do
 				for name in pairs(g.gear or {}) do names[name] = names[name] or "" end
 			end
 		end
+		local find = search:GetText():lower()
 		for name, role in pairs(names) do
-			local sheet, m = Gear.Of(name), ns.roster[name]
-			-- The Onyxia key, as the member's own addon tells it with their professions
-			local profile = Share.Profile(name)
-			rows[#rows + 1] = {
-				name = name, player = name, role = role, online = m and m.online or false,
-				il = sheet and ("%.1f"):format(sheet.il / 10) or "", ilNumber = sheet and sheet.il or -1,
-				ony = Share.OnyxiaText(profile, "Yes", "No"), steps = Share.OnyxiaSteps(profile),
-				miss = sheet and (#sheet.miss > 0 and #sheet.miss or "") or "",
-				shared = sheet ~= nil or profile ~= nil,
-			}
+			if find == "" or name:lower():find(find, 1, true) or role:lower():find(find, 1, true) then
+				local sheet, m = Gear.Of(name), ns.roster[name]
+				-- The Onyxia key, as the member's own addon tells it with their professions
+				local profile = Share.Profile(name)
+				rows[#rows + 1] = {
+					name = name, player = name, role = role, online = m and m.online or false,
+					il = sheet and ("%.1f"):format(sheet.il / 10) or "", ilNumber = sheet and sheet.il or -1,
+					ony = Share.OnyxiaText(profile, "Yes", "No"), steps = Share.OnyxiaSteps(profile),
+					miss = sheet and (#sheet.miss > 0 and #sheet.miss or "") or "",
+					shared = sheet ~= nil or profile ~= nil,
+				}
+			end
 		end
 		table.sort(rows, function(a, b)
 			if a.ilNumber ~= b.ilNumber then return a.ilNumber > b.ilNumber end
 			return a.name < b.name
 		end)
+		list.empty:SetText(find ~= "" and "Nobody matches." or EMPTY)
 		list:SetData(rows)
 		-- The button says what a click shows, as the bank's log button does
 		teamChip.text:SetText(teamOnly and "Show everyone" or "Raid team only")
 
-		local name = picked or (rows[1] and rows[1].name)
+		-- The card is the picked player's while that player is in the list, else the first one's
+		local listed = false
+		for _, d in ipairs(rows) do listed = listed or d.name == picked end
+		local name = listed and picked or (rows[1] and rows[1].name)
 		local sheet = name and Gear.Of(name)
 		card.name:SetText(name or "Nobody picked")
 		card.who = name or false
@@ -434,6 +442,10 @@ do
 			teamOnly = not teamOnly
 			UI.Refresh()
 		end)
+		search = UI.Edit(page, 170, 22, "Name, role", "search")
+		search:SetPoint("LEFT", teamChip, "RIGHT", 12, 0)
+		search:HookScript("OnTextChanged", function() UI.Refresh() end)
+		ns.gearSearch = search
 		list = UI.Table(page, W - CARD_W - PAD, H - 38, {
 			{ key = "dot", title = "", w = 14 },
 			{ key = "cls", title = "", w = 16, class = true },
@@ -443,7 +455,7 @@ do
 			{ key = "ony", title = "Ony key", w = 56, align = "RIGHT" },
 			{ key = "miss", title = "No ench.", w = 54, align = "RIGHT", color = C.amber },
 		}, 22, {
-			empty = "Nobody to show. The raid team is set under Officers, Raid team.",
+			empty = EMPTY,
 			build = function(row) row.dot = UI.Dot(row, 12) end,
 			selected = function(d) return d.name == picked end,
 			onClick = function(d, button)
@@ -467,6 +479,7 @@ do
 		-- Every slot in two columns, so the whole sheet is in view at once
 		card = UI.Card(page, nil, CARD_W, H - 16)
 		card:SetPoint("TOPRIGHT", -PAD, -8)
+		ns.gearCard = card
 		card.name = UI.Text(card, "title")
 		card.name:SetPoint("TOPLEFT", 14, -10)
 		card.name:SetWidth(CARD_W - 28 - 84)

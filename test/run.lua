@@ -2956,6 +2956,27 @@ do
 	check("own team: the place cleared, the raider is shown the main team again", S.RaidClear(3) == true)
 	Run(30)
 	check("own team: as everyone without a place is", Bo.ns.Store.Team().id == 1 and Bo.ns.Store.view == nil)
+	-- The gear check finds a raider by a part of the name or by the role
+	As.ns.UI.Open("gear") Run(1)
+	local function Listed()
+		local names = {}
+		for _, d in ipairs(As.ns.gearList.list) do names[#names + 1] = d.name end
+		table.sort(names)
+		return table.concat(names, ", ")
+	end
+	local function Find(text)
+		As.ns.gearSearch:SetText(text) As.ns.UI.Refresh() Run(1)
+		return Listed()
+	end
+	local everyone = Find("")
+	check("gear search: with nothing typed everyone is listed", everyone:find("Bo Hagen", 1, true) ~= nil and everyone:find("Ask Lund", 1, true) ~= nil
+		and everyone:find("Cy Moen", 1, true) ~= nil, everyone)
+	check("gear search: a part of a name finds the raider, in small or large letters", Find("hAgEn") == "Bo Hagen")
+	check("gear search: and the card is that raider's", As.ns.gearCard.name:GetText() == "Bo Hagen", tostring(As.ns.gearCard.name:GetText()))
+	check("gear search: a role finds those who play it", Find("heal") == "Ask Lund" and Find("dps") == "Cy Moen", Find("heal") .. " / " .. Find("dps"))
+	check("gear search: what matches nobody says so", Find("zzz") == "" and As.ns.gearList.empty:GetText() == "Nobody matches."
+		and As.ns.gearCard.name:GetText() == "Nobody picked")
+	check("gear search: cleared, everyone is back", Find("") == everyone and As.ns.gearList.empty:GetText() ~= "Nobody matches.")
 	check("own team: no lua errors", not ERRORS)
 
 	for _, c in ipairs({ As, Bo, Cy }) do

@@ -27,7 +27,7 @@ Nobody sees another member's wishlist until the lists are locked, officers neith
 **Raids**, under the headings Raid and Loot
 - Raid team: who has which place, and how well each role is covered, with one team per raid size (ten, twenty, forty), each ten under its own heading and the raid leads in their own column; two teams of twenty can be looked at as one forty. It opens on the team your own place is in.
 - Raid nights: answer Coming, Maybe or Can't, and see who else is coming.
-- Gear check: item level, empty slots and missing enchants for each raider (neck, chest, legs, feet, wrist, hands, back, main hand and what is held in the off hand), and what each item is enchanted with: an enchant, an armor kit or the like.
+- Gear check: item level, empty slots and missing enchants for each raider, found by name or role (neck, chest, legs, feet, wrist, hands, back, main hand and what is held in the off hand), and what each item is enchanted with: an enchant, an armor kit or the like.
 - My wishlist: add items, then drag them into order or move them with Up and Down.
 - Guild wishlists, Raid drops and the loot history.
 
