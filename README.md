@@ -38,7 +38,7 @@ Nobody sees another member's wishlist until the lists are locked, officers neith
 - Bank: the guild bank as a member last saw it, searchable anywhere, with the gold in coin icons and when and by whom it was seen.
 
 **Officers**
-- Raid team setup: places grouped per ten, dragged between tens and teams, raid leads, a forty from two teams of twenty, and an Offspec Tank spec for warriors and paladins.
+- Raid team setup: places grouped per ten, dragged between tens and teams, raid leads, a forty from two teams of twenty, and an Offspec Tank spec for warriors and paladins. A raider's class and spec are the raider's own: they go along when two raiders swap places, are kept when a place is emptied, and come back with the next place.
 - Raid night planning with attendance, notices, polls and the loot rules.
 - Officers' notes: a private note on any player that only officers and the guild master see. It goes only over the officer channel, so members never receive it, and shows on the member card, the raid place card and when hovering a player's line. The Recruiter addon uses the same notes if officers have it.
 - Wishlists: any member's wishlist, to add to, take from and put in order.

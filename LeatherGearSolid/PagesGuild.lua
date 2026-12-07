@@ -110,12 +110,12 @@ do
 		motd:SetHeight(1000)
 		motd:SetText(text ~= "" and text or "No message of the day.")
 		local high = (motd:GetStringHeight() or 24) > 18 and 24 or 12
-		local y = -math.floor((BANNER_H - 13 - high) / 2)
+		local above = math.floor((BANNER_H - 13 - high) / 2)
 		motd:SetHeight(24)
 		banner.label:ClearAllPoints()
-		banner.label:SetPoint("TOPLEFT", 34, y)
+		banner.label:SetPoint("TOPLEFT", 34, -above)
 		motd:ClearAllPoints()
-		motd:SetPoint("TOPLEFT", 34, y - 13)
+		motd:SetPoint("TOPLEFT", 34, -above - 13)
 
 		local items = ForYou()
 		for i, line in ipairs(todo.lines) do
@@ -501,7 +501,13 @@ local function FillCard(card, name)
 	if g then
 		local raid = {}
 		local slot, row = TeamSlot(g, name)
-		if slot then raid[#raid + 1] = { "Raid team", row.r .. (Store.RowSpec(row) and (", " .. Store.RowSpec(row)) or "") } end
+		local known = Share.Raider(name)
+		if slot then
+			raid[#raid + 1] = { "Raid team", row.r .. (Store.RowSpec(row) and (", " .. Store.RowSpec(row)) or "") }
+		elseif known and known.sp then
+			-- Without a place: the spec the officers last set for the player
+			raid[#raid + 1] = { "Spec", known.sp }
+		end
 		local came, taken = Share.Attendance(name)
 		if taken > 0 then raid[#raid + 1] = { "Raid nights", came .. " of " .. taken } end
 		local wished = Store.Count(name)

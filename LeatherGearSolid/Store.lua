@@ -956,6 +956,37 @@ local function Commit(g)
 	ns.Fire("RAID")
 end
 
+-- What a place says of the player in it is the player's own: the class and the spec are kept by the player's
+-- name when an officer sets them and when the player leaves the place, and come back with the next place.
+local function Remember(row, set)
+	if not row or not row.p then return end
+	local m, known = ns.roster[row.p], ns.Share.Raider(row.p)
+	-- A guild member's class is the game's to tell; of a name from outside the guild the place is all there is
+	local class = not (m and m.class) and (#row.c == 1 and row.c[1] or known and known.c) or nil
+	local spec = Store.RowSpec(row)
+	-- Leaving a place that says no spec forgets none: only an officer clearing the spec does
+	if not spec and not set then spec = known and known.sp or nil end
+	ns.Share.SetRaider(row.p, class, spec)
+end
+
+local function Bring(row, held)
+	local m, known = ns.roster[row.p], ns.Share.Raider(row.p)
+	-- The class as the place lists them, whatever the client's language
+	local class = m and (m.classFile and (m.classFile:sub(1, 1) .. m.classFile:sub(2):lower()) or m.class) or (known and known.c) or nil
+	if class then
+		local wanted = false
+		for _, c in ipairs(row.c) do wanted = wanted or c == class end
+		if not wanted then
+			-- What the place wanted of another class says nothing of this player
+			if #row.c > 0 then row.s, row.sp = {}, nil end
+			row.c = { class }
+		end
+	end
+	-- Nor does the spec of whoever had the place before
+	if held then row.s, row.sp = {}, nil end
+	if known and known.sp then row.sp, row.s = known.sp, {} end
+end
+
 -- Sets the rows, and the raid's name, of the team being looked at
 function Store.SetRaid(rows, name)
 	local g, me = ns.G(), ns.Me()
@@ -1031,6 +1062,7 @@ function Store.TeamRemove(id)
 	local teams = g.teams
 	local team, at = TeamOf(teams, id)
 	if not team or #teams.list <= 1 then return false end
+	for _, row in ipairs(CleanRows(team.rows)) do Remember(row) end
 	table.remove(teams.list, at)
 	if teams.main == id then teams.main = teams.list[1].id end
 	-- Also a forty this team was half of is no longer there to look at
@@ -1089,11 +1121,18 @@ function Store.RaidPlayer(i, text)
 	return Edit(function(rows)
 		local row = rows[i]
 		if not row then return false end
+		local same = row.p == name
 		for _, other in ipairs(rows) do
-			if name and other.p == name then other.p, other.pc, other.pl, other.ld = nil, nil, nil, nil end
+			if name and other.p == name then
+				if other ~= row then Remember(other) end
+				other.p, other.pc, other.pl, other.ld = nil, nil, nil, nil
+			end
 		end
+		local held = row.p ~= nil and not same
+		if not same then Remember(row) end
 		local m = name and ns.roster[name]
 		row.p, row.pc, row.pl, row.ld = name, m and m.class or nil, m and m.level or nil, nil
+		if name and not same then Bring(row, held) end
 	end)
 end
 
@@ -1110,6 +1149,7 @@ function Store.RaidSpec(i, text)
 	return Edit(function(rows)
 		if not rows[i] then return false end
 		rows[i].sp, rows[i].s = Trim(text, 16), {}
+		Remember(rows[i], true)
 	end)
 end
 
@@ -1124,13 +1164,12 @@ function Store.RaidClass(i, class)
 	return Edit(function(rows)
 		local row = rows[i]
 		if not row or type(class) ~= "string" then return false end
+		local at
 		for j, have in ipairs(row.c) do
-			if have == class then
-				table.remove(row.c, j)
-				return
-			end
+			if have == class then at = j end
 		end
-		row.c[#row.c + 1] = class
+		if at then table.remove(row.c, at) else row.c[#row.c + 1] = class end
+		Remember(row, true)
 	end)
 end
 
@@ -1233,10 +1272,14 @@ function Store.RaidSwap(i, text)
 	if other then
 		if other ~= team then other.rows = CleanRows(other.rows) end
 		local row = other.rows[there]
-		here.p, here.pc, here.pl, here.ld, row.p, row.pc, row.pl, row.ld = row.p, row.pc, row.pl, row.ld, here.p, here.pc, here.pl, here.ld
+		-- The two change places with what is theirs, the classes and the spec too; the role is the place's
+		for _, key in ipairs({ "p", "pc", "pl", "ld", "c", "s", "sp" }) do here[key], row[key] = row[key], here[key] end
 	else
+		local held = here.p ~= nil
+		Remember(here)
 		local m = ns.roster[name]
 		here.p, here.pc, here.pl, here.ld = name, m and m.class or nil, m and m.level or nil, nil
+		Bring(here, held)
 	end
 	Commit(g)
 	return true
@@ -1259,6 +1302,7 @@ function Store.RaidClear(i)
 	return Edit(function(rows)
 		local row = rows[i]
 		if not row then return false end
+		Remember(row)
 		row.p, row.pc, row.pl, row.ld, row.sp, row.c, row.s = nil, nil, nil, nil, nil, {}, {}
 	end)
 end
@@ -1282,6 +1326,7 @@ end
 function Store.RaidRemove(i)
 	return Edit(function(rows)
 		if not rows[i] then return false end
+		Remember(rows[i])
 		table.remove(rows, i)
 	end)
 end

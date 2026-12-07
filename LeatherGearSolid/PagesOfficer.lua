@@ -154,7 +154,9 @@ do
 				local at = where[name]
 				local fits = #row.c == 0
 				for _, class in ipairs(row.c) do fits = fits or class == m.class or class:upper() == m.classFile end
-				local what = at and at.spec or m.class or ""
+				-- Without a place: the spec the officers last set for the player
+				local known = not at and Share.Raider(name)
+				local what = at and at.spec or (known and known.sp) or m.class or ""
 				local place = at and (at.team .. ", place " .. at.at) or "Not placed"
 				if find == "" or (name .. " " .. (m.class or "") .. " " .. what .. " " .. place):lower():find(find, 1, true) then
 					list[#list + 1] = {

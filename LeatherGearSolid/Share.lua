@@ -140,15 +140,17 @@ Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask, sender)
 	if type(m.x) ~= "table" then return end
 	local officer, fromOfficer = ns.IsOfficer(ns.Me()), ns.IsOfficer(sender)
 	for _, def in ipairs(order) do
-		local theirs = type(m.x[def.key]) == "table" and m.x[def.key] or {}
+		-- A version from before a kind was added says nothing of it, and would be sent every record of it at
+		-- every hello: there is nothing to ask it for and nothing it could take
+		local theirs = type(m.x[def.key]) == "table" and m.x[def.key]
 		local need, give
-		if not def.officer or officer or fromOfficer then
+		if theirs and (not def.officer or officer or fromOfficer) then
 			need, give = Store.Compare(theirs[1], theirs[2], Live(g, def))
-		elseif type(m.xh) == "table" and type(m.xh[def.key]) == "table" then
+		elseif theirs and type(m.xh) == "table" and type(m.xh[def.key]) == "table" then
 			-- Member to member, both able to pass on: what each holds, unconfirmed and all
 			need, give = Store.Compare(m.xh[def.key][1], m.xh[def.key][2], Held(g, def))
 		end
-		if def.officer then
+		if theirs and def.officer then
 			-- An officer takes none of these from a member: it asks none, and a member offers it none
 			if officer and not fromOfficer then need = nil end
 			if fromOfficer and not officer then give = nil end
@@ -331,6 +333,37 @@ function Share.RemoveNotice(id)
 	local r = g and g.notices and g.notices[id]
 	if not r or not ns.IsOfficer(me) then return false end
 	return Put("N", id, { by = me, at = r.at, title = r.title, text = "", x = true }) ~= nil
+end
+
+-- Raiders --------------------------------------------------------------------
+-- The class and the spec the officers set for a player in a raid team are the player's own. They are kept
+-- here by the player's name, so they stay when a place is emptied and go into the next place, in any team.
+-- A guild member's class is the game's to tell: one is kept only for a name from outside the guild.
+
+Define({
+	key = "R", field = "raiders", signal = "RAID", officer = true,
+	live = function(_, r) return r.t > ns.Now() - 180 * DAY end,
+	clean = function(_, r, sender)
+		if not Said(r.by, sender) or not Named(r.id) then return nil end
+		return { by = r.by:sub(1, 48), c = Text(r.c, 20), sp = Text(r.sp, 16) }
+	end,
+})
+
+function Share.Raider(name)
+	local g = ns.G()
+	local r = g and g.raiders and g.raiders[name]
+	if r and (r.c or r.sp) and kinds.R.live(g, r) then return r end
+end
+
+-- Written only when it says something new of the player
+function Share.SetRaider(name, class, spec)
+	local g, me = ns.G(), ns.Me()
+	if not g or not ns.IsOfficer(me) or not Named(name) then return false end
+	class, spec = Text(class, 20), Text(spec, 16)
+	local have = Records(g, kinds.R)[name]
+	if (have and have.c or nil) == class and (have and have.sp or nil) == spec then return true end
+	Put("R", name, { by = me, c = class, sp = spec })
+	return true
 end
 
 -- Raid nights and signups --------------------------------------------------

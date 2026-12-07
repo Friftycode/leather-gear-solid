@@ -2611,6 +2611,147 @@ do
 		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
 	end
 end
+-- the class and the spec of a raider are the raider's own and not the place's, and so is the officers' note:
+-- a fifth guild
+do
+	local fifth = { { "Hale Storm", 0, "Warrior" }, { "Ina Frost", 1, "Priest" }, { "Jon Pike", 3, "Hunter" }, { "Kai Voss", 3, "Rogue" },
+		{ "Liv Berg", 3, "Mage" }, { "Mats Dahl", 3, "Hunter" } }
+	local Ha = NewClient("Hale", "Storm", "Fifth Guild", 0, fifth)
+	local In = NewClient("Ina", "Frost", "Fifth Guild", 1, fifth)
+	local Jo = NewClient("Jon", "Pike", "Fifth Guild", 3, fifth)
+	boot(Ha) boot(In) boot(Jo)
+	Run(40)
+	-- Everything anyone says to the whole guild from here on, parts joined: no note may ever be in it
+	local toGuild = {}
+	for _, c in ipairs({ Ha, In, Jo }) do
+		local send = c.env.C_ChatInfo.SendAddonMessage
+		c.env.C_ChatInfo.SendAddonMessage = function(prefix, text, channel)
+			if channel ~= "OFFICER" then toGuild[#toGuild + 1] = text:sub(2) end
+			return send(prefix, text, channel)
+		end
+	end
+	local S, R = Ha.ns.Store, Ha.ns.Share.Raider
+	local function Place(c, i) return c.ns.G().teams.list[1].rows[i] end
+	local function Is(c, i, player, class, spec, role)
+		local row = Place(c, i)
+		return row.p == player and row.c[1] == class and c.ns.Store.RowSpec(row) == spec and row.r == role
+	end
+	S.TeamAdd(10)
+	check("raider: two members take a place each", S.RaidSwap(1, "Jon Pike") == true and S.RaidSwap(2, "Kai Voss") == true)
+	check("raider: a place that wanted any class is its player's class, as the game tells it", Place(Ha, 1).c[1] == "Hunter" and #Place(Ha, 1).c == 1 and Place(Ha, 2).c[1] == "Rogue")
+	S.RaidRole(1, "Tank") S.RaidLead(1)
+	S.RaidSpec(1, "Survival") S.RaidSpec(2, "Combat")
+	Run(15)
+	check("raider: before the swap each place has its player, class and spec", Is(In, 1, "Jon Pike", "Hunter", "Survival", "Tank") and Is(In, 2, "Kai Voss", "Rogue", "Combat", "DPS"))
+	check("raider: the spec an officer sets is kept by the player's name, for the whole guild", R("Jon Pike") ~= nil and R("Jon Pike").sp == "Survival"
+		and In.ns.Share.Raider("Kai Voss") ~= nil and In.ns.Share.Raider("Kai Voss").sp == "Combat" and Jo.ns.Share.Raider("Jon Pike") ~= nil and Jo.ns.Share.Raider("Jon Pike").sp == "Survival")
+	check("raider: a guild member's class is the game's to tell, and is not kept", R("Jon Pike").c == nil)
+
+	-- Two raiders change places
+	check("swap: two raiders change places", S.RaidSwap(1, "Kai Voss") == true)
+	Run(15)
+	check("swap: each takes their class and spec along, and the role stays with the place", Is(Ha, 1, "Kai Voss", "Rogue", "Combat", "Tank") and Is(Ha, 2, "Jon Pike", "Hunter", "Survival", "DPS")
+		and Is(In, 1, "Kai Voss", "Rogue", "Combat", "Tank") and Is(Jo, 2, "Jon Pike", "Hunter", "Survival", "DPS"))
+	check("swap: the raid lead is the player, not the place", Place(In, 2).ld == true and Place(In, 1).ld == nil)
+
+	-- A raider goes to an open place that wanted something else: the wish stays in the team, where they left
+	S.RaidClass(3, "Paladin") S.RaidClass(3, "Druid") S.RaidSpec(3, "Balance")
+	check("swap: a raider takes an open place", S.RaidSwap(3, "Jon Pike") == true)
+	Run(15)
+	check("swap: with their own class and spec, and what the open place wanted is now wanted where they left", Is(In, 3, "Jon Pike", "Hunter", "Survival", "DPS")
+		and Place(In, 2).p == nil and Place(In, 2).c[1] == "Paladin" and Place(In, 2).c[2] == "Druid" and In.ns.Store.RowSpec(Place(In, 2)) == "Balance")
+
+	-- Taken off a place and given another later, the spec comes back
+	S.RaidPlayer(3, nil) Run(5)
+	check("raider: taken off a place, the place stays as it was wanted and the player keeps the spec", Place(Ha, 3).p == nil and Place(Ha, 3).c[1] == "Hunter" and R("Jon Pike").sp == "Survival")
+	check("raider: given a place again, the player has their spec", S.RaidSwap(5, "Jon Pike") == true and S.RowSpec(Place(Ha, 5)) == "Survival")
+
+	-- A member without a place takes a raider's: the place does not make the newcomer what the raider was
+	check("raider: a member without a place takes a raider's place", S.RaidSwap(1, "Liv Berg") == true)
+	check("raider: and is their own class with no spec yet, not the class and spec of who was there", Place(Ha, 1).c[1] == "Mage" and S.RowSpec(Place(Ha, 1)) == nil
+		and Place(Ha, 1).r == "Tank")
+	check("raider: who was there keeps their spec for the next place", R("Kai Voss").sp == "Combat" and S.RaidSwap(6, "Kai Voss") == true and S.RowSpec(Place(Ha, 6)) == "Combat")
+	check("raider: one of the same class does not get the spec of who was there either", S.RaidSwap(5, "Mats Dahl") == true and Place(Ha, 5).p == "Mats Dahl"
+		and S.RowSpec(Place(Ha, 5)) == nil and R("Jon Pike").sp == "Survival")
+	-- An officer who clears the spec clears it for the player
+	S.RaidSpec(6, "") Run(15)
+	check("raider: a spec cleared by an officer is cleared for the player, everywhere", R("Kai Voss") == nil and In.ns.Share.Raider("Kai Voss") == nil and Jo.ns.Share.Raider("Kai Voss") == nil)
+	-- A team deleted: its raiders keep what they were
+	local second = S.TeamAdd(10)
+	S.RaidSwap(1, "Jon Pike") S.RaidSpec(1, "Marksmanship")
+	S.TeamRemove(second) Run(15)
+	check("raider: a deleted team's raiders keep their spec", In.ns.Share.Raider("Jon Pike") ~= nil and In.ns.Share.Raider("Jon Pike").sp == "Marksmanship")
+	-- A name from outside the guild has no class but the one the place says
+	S.View(Ha.ns.G().teams.list[1].id)
+	S.RaidPlayer(7, "Outsider Olsen") S.RaidClass(7, "Shaman") S.RaidSpec(7, "Restoration") S.RaidPlayer(7, nil)
+	check("raider: a player from outside the guild keeps the class the place said, and the spec", R("Outsider Olsen") ~= nil and R("Outsider Olsen").c == "Shaman" and R("Outsider Olsen").sp == "Restoration")
+	S.RaidClear(7)
+	check("raider: and brings both to the next place", S.RaidPlayer(8, "Outsider Olsen") == true and Place(Ha, 8).c[1] == "Shaman" and S.RowSpec(Place(Ha, 8)) == "Restoration")
+	Run(15)
+
+	-- Only an officer's word counts
+	check("raider: a member cannot set a class or a spec", Jo.ns.Share.SetRaider("Liv Berg", nil, "Fire") == false)
+	Jo.ns.Comm.Send({ k = "X", c = "R", r = { { id = "Liv Berg", t = Jo.env.GetServerTime() + 5, by = "Hale Storm", sp = "Fire" } } }) Run(10)
+	check("raider: nor pass one off as an officer's", R("Liv Berg") == nil and In.ns.Share.Raider("Liv Berg") == nil)
+
+	-- The member card: the spec of a member without a place, under the raid lines
+	local function CardLine(c, name, label)
+		c.ns.UI.Open("members") Run(1)
+		local card = c.ns.memberCard
+		card:Fill(name)
+		for _, line in ipairs(card.lines) do
+			if line:IsShown() and line.label:IsShown() and line.label:GetText() == label then return line.value:GetText() end
+		end
+	end
+	check("member card: a member without a place shows the spec the officers set", CardLine(Jo, "Jon Pike", "Spec") == "Marksmanship" and CardLine(Jo, "Jon Pike", "Raid team") == nil)
+	check("member card: one with a place shows it with the place, once", CardLine(Jo, "Liv Berg", "Raid team") == "Tank" and CardLine(Jo, "Liv Berg", "Spec") == nil)
+
+	-- A guildmate on a version from before these records says nothing of them in its hello: it is sent none,
+	-- where one that knows the kind and holds none is sent them all
+	local hello
+	Ha.ns.Listen("MESSAGE", function(m) if m.k == "H" and type(m.x) == "table" then hello = m end end)
+	In.ns.Store.Hello() Run(30)
+	local offered = 0
+	Jo.ns.Listen("MESSAGE", function(m) if m.k == "X" and m.c == "R" then offered = offered + 1 end end)
+	check("older version: a hello was heard, and it tells of the raiders", hello ~= nil and type(hello.x.R) == "table")
+	if hello then
+		hello.p, hello.x.R = nil, nil
+		In.ns.Comm.Send(hello) Run(30)
+		check("older version: a hello that says nothing of a kind is sent none of it", offered == 0, offered)
+		hello.p, hello.x.R = nil, { 0, 0 }
+		In.ns.Comm.Send(hello) Run(30)
+		check("older version: one that knows the kind and holds none is sent it", offered > 0, offered)
+	end
+
+	-- The officers' note is the player's as well: by the player's name, wherever the player stands
+	check("note: an officer writes one about a raider", S.SetNote("Mats Dahl", "zq9 brings flasks") == true)
+	Ha.ns.UI.Open("team") Run(1)
+	local card, slots = Ha.ns.placeCard, Ha.ns.officerSlots
+	local function Pick(name)
+		for _, r in ipairs(slots.rows) do
+			local d = rawget(r, "data")
+			if d and d.name == name and r.handlers.OnClick then r.handlers.OnClick(r, "LeftButton") Run(1) return d.n end
+		end
+	end
+	local at = Pick("Mats Dahl")
+	check("note: the place card shows the note of the player in the place", at == 5 and card.note:GetText() == "zq9 brings flasks")
+	-- Begun on one player and the place given to another meanwhile: it is saved for the player it was begun on
+	card.note:SetFocus() card.note:SetText("zq9 typed for Mats")
+	check("note: the raider changes places with another while a note is being written", S.RaidSwap(5, "Liv Berg") == true)
+	Run(2)
+	check("note: what was written is the first raider's, and the card shows the other's", S.Note("Mats Dahl") == "zq9 typed for Mats" and S.Note("Liv Berg") == nil
+		and Place(Ha, 5).p == "Liv Berg" and card.note:GetText() == "")
+	Pick("Mats Dahl")
+	check("note: the note is with the player in the new place", card.note:GetText() == "zq9 typed for Mats")
+	Run(15)
+	check("note: another officer has it, by the player's name", In.ns.Store.Note("Mats Dahl") == "zq9 typed for Mats")
+	check("note: a member's addon holds none and shows none", Jo.ns.G().notes == nil and Jo.ns.Store.Note("Mats Dahl") == nil)
+	check("note: nothing of it was ever said to the whole guild", not table.concat(toGuild):find("zq9", 1, true) and #toGuild > 20)
+
+	for _, c in ipairs({ Ha, In, Jo }) do
+		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
+	end
+end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
 check("no lua errors at end", not ERRORS)
