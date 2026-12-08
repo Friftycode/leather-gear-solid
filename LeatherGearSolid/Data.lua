@@ -4,7 +4,7 @@ local _, ns = ...
 -- of the client until they open, so theirs is learned from drops, by the raid it fell in.
 -- A fourth field marks an item the item database does not list for Forever's Onyxia: it dropped there in
 -- Classic, and whether it still does is not known until the raid has been done.
-ns.SEED_VERSION = 2
+ns.SEED_VERSION = 3
 ns.SEED = {
 	{ 17966, "Onyxia Hide Backpack", "Onyxia's Lair" },
 	{ 17068, "Deathbringer", "Onyxia's Lair", true },
@@ -112,6 +112,18 @@ ns.SEED = {
 	{ 280961, "Spiritcaller Embrace", "Tier 1 set" },
 	{ 280962, "Spiritcaller Mantle", "Tier 1 set" },
 	{ 280963, "Spiritcaller Headdress", "Tier 1 set" },
+	{ 280450, "Manaflare Robes", "Tier 1 set" },
+	{ 280451, "Manaflare Gloves", "Tier 1 set" },
+	{ 280452, "Manaflare Boots", "Tier 1 set" },
+	{ 280453, "Manaflare Pants", "Tier 1 set" },
+	{ 280454, "Manaflare Mantle", "Tier 1 set" },
+	{ 280455, "Manaflare Crown", "Tier 1 set" },
+	{ 280965, "Grovekeeper Handguards", "Tier 1 set" },
+	{ 280967, "Grovekeeper Boots", "Tier 1 set" },
+	{ 280971, "Grovekeeper Legguards", "Tier 1 set" },
+	{ 280974, "Grovekeeper Chestguard", "Tier 1 set" },
+	{ 280976, "Grovekeeper Pauldrons", "Tier 1 set" },
+	{ 280977, "Grovekeeper Cover", "Tier 1 set" },
 }
 
 -- The tier pieces from the first raids are not in the client until one has dropped: the game then knows
@@ -127,13 +139,15 @@ ns.TIER_SETS = {
 	{ "of Conviction", "Priest", "Cloth", "robe", "shoulder_r" },
 	{ "Justice", "Paladin", "Plate", "chest", "shoulder" },
 	{ "Spiritcaller", "Shaman", "Mail", "chest", "shoulder" },
+	{ "Manaflare", "Mage", "Cloth", "chest", "shoulder" },
+	{ "Grovekeeper", "Druid", "Leather", "robe", "shoulder" },
 }
 ns.TIER_SLOTS = {
 	-- the slot, the icon's word for it, and the names the pieces of that slot go by
-	{ "Head", "helm", { "Mask", "Skullcap", "Helm", "Greathelm", "Halo", "Crown", "Headpiece", "Helmet", "Headdress" } },
-	{ "Shoulder", false, { "Spaulders", "Shoulders", "Pauldrons", "Mantle", "Epaulets" } },
+	{ "Head", "helm", { "Mask", "Skullcap", "Helm", "Greathelm", "Halo", "Crown", "Headpiece", "Helmet", "Headdress", "Cover" } },
+	{ "Shoulder", false, { "Spaulders", "Shoulders", "Pauldrons", "Mantle", "Epaulets", "Shoulderpads" } },
 	{ "Chest", true, { "Chestpiece", "Robes", "Breastplate", "Chestguard", "Garb", "Tunic", "Armor", "Embrace" } },
-	{ "Hands", "glove", { "Gloves", "Gauntlets", "Handguards", "Grips" } },
-	{ "Legs", "pant", { "Pants", "Leggings", "Legguards", "Legplates", "Kilt" } },
-	{ "Feet", "boot", { "Boots", "Greaves", "Sabatons", "Treads" } },
+	{ "Hands", "glove", { "Gloves", "Gauntlets", "Handguards", "Grips", "Mitts" } },
+	{ "Legs", "pant", { "Pants", "Leggings", "Legguards", "Legplates", "Kilt", "Trousers" } },
+	{ "Feet", "boot", { "Boots", "Greaves", "Sabatons", "Treads", "Sandals", "Stompers" } },
 }

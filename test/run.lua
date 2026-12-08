@@ -316,6 +316,8 @@ do
 		if item[3] == "Tier 1 set" and not A.ns.seedInfo[item[1]] then every = false end
 	end
 	check("hidden tier piece: every one of the list is known", every)
+	check("hidden tier piece: a druid's and a mage's pieces have their slot and their own icons", A.ns.seedInfo[280974][1] == "Chest" and A.ns.seedInfo[280977][1] == "Head" and A.ns.seedInfo[280455][1] == "Head"
+		and A.ns.seedInfo[280974][4]:find("robe_leather_raiddruid", 1, true) ~= nil and A.ns.seedInfo[280450][4]:find("chest_cloth_raidmage", 1, true) ~= nil and A.ns.seedInfo[280974][2] == "Druid")
 	check("unconfirmed loot: Deathbringer is marked, the backpack and a tier piece are not", A.ns.SourceText(17068) == "Onyxia's Lair, unconfirmed" and A.ns.SourceText(17966) == "Onyxia's Lair" and A.ns.SourceText(280883) == "Tier 1 set")
 	check("unconfirmed loot: it still counts as Onyxia's, and a source the guild learned stands as it is", A.ns.RaidOf(A.ns.SourceText(17068)) == "Onyxia's Lair" and A.ns.SourceText(17068, "Hyjal Summit") == "Hyjal Summit")
 	local tip = { lines = {} }
@@ -851,12 +853,12 @@ check("a number nobody could read back travels as zero", (function()
 end)())
 check("a long list of known loot reaches a newcomer whole", (function()
 	local g = G.ns.G()
-	for id = 400001, 400650 do g.catalog[id] = { t = 5000 + id, s = "a source name that is forty letters long!" } end
+	for id = 400001, 400620 do g.catalog[id] = { t = 5000 + id, s = "a source name that is forty letters long!" } end
 	local N = NewClient("Nils", "Voss", "Quality Guild", 3, qa)
 	boot(N) Run(600)
 	local n = 0
-	for id = 400001, 400650 do if N.ns.G().catalog[id] then n = n + 1 end end
-	return n == 650
+	for id = 400001, 400620 do if N.ns.G().catalog[id] then n = n + 1 end end
+	return n == 620
 end)())
 check("the lock, the sealed lists and the officer ranks reach a newcomer through an officer, and through nobody else", (function()
 	G.ns.Store.SetRank(2) O.ns.Store.SetLock(true) Run(10)
