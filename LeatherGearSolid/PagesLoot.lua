@@ -153,6 +153,7 @@ local function WishPage(officers)
 				{ key = "comp", title = "Competition", w = 118, font = "small", color = C.sec },
 				{ key = "order", title = "Order", w = 112 },
 			}, 32, {
+				own = not officers,
 				empty = officers and "Nothing on this wishlist." or "Your wishlist is empty. Add what you want from the list on the right, or shift-click an item into the box.",
 				drag = {
 					on = function() return canChange end,

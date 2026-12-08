@@ -1727,6 +1727,8 @@ do
 	end
 	local officerSees, memberSees = Hover(A, "members"), Hover(B, "members")
 	check("officers' note: an officer sees it on hovering the player's line", officerSees ~= nil and officerSees:find("Has Onyxia key", 1, true) ~= nil, tostring(officerSees))
+	check("officers' note: it is not named as the game's officer note is", officerSees:find("Secret note|Has Onyxia key", 1, true) ~= nil and officerSees:find("Officer", 1, true) == nil
+		and A.ns.UI.NOTE == "Secret note", tostring(officerSees))
 	check("officers' note: a member hovering sees no note", memberSees == nil or memberSees == "")
 end
 do
@@ -3082,6 +3084,121 @@ do
 	check("leaver: no lua errors", not ERRORS)
 
 	for _, c in ipairs({ Ev, Fi, Gr }) do
+		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
+	end
+end
+-- someone who joins the guild while logged in: the addon says hello once the guild is there, and does not
+-- wait a quarter of an hour for the next one. From logging in or joining and for as long as the guild's
+-- answers come, the window says so, and an empty list says that instead of that there is nothing. An eighth guild
+do
+	local eighth = { { "Ola Dahl", 0, "Mage" }, { "Pia Holm", 3, "Priest" } }
+	local Ol = NewClient("Ola", "Dahl", "Eighth Guild", 0, eighth)
+	local Pi = NewClient("Pia", "Holm", "Eighth Guild", 3, eighth)
+	boot(Ol) boot(Pi)
+	Run(5)
+	check("catching up: it is on from logging in, before the hello is said", Ol.ns.Store.Receiving() == true and Pi.ns.Store.Receiving() == true)
+	Run(35)
+	check("newcomer: the guild has a team before anyone joins", Ol.ns.Store.TeamAdd(10) == 1 and Ol.ns.Store.RaidPlayer(1, "Pia Holm") == true)
+	Pi.ns.Store.Add(280883) Pi.ns.Store.Add(18813)
+	Run(30)
+	-- Logged in without a guild: no hello is said, and there is nobody to say it to
+	local Ne = NewClient("Nea", "Ost", nil, 3, eighth)
+	local said = 0
+	Ne.env.C_ChatInfo.SendAddonMessage = function(prefix, text, channel)
+		said = said + 1
+		for _, other in ipairs(clients) do
+			if other.guild == "Eighth Guild" and channel == "GUILD" then other.inbox[#other.inbox + 1] = { prefix, text, channel, "Nea Ost-77" } end
+		end
+		return 0
+	end
+	local born = Ne.env.GetTime()
+	boot(Ne)
+	local hellos, send = 0, Ne.ns.Comm.Send
+	Ne.ns.Comm.Send = function(m, ...)
+		if type(m) == "table" and m.k == "H" then hellos = hellos + 1 end
+		return send(m, ...)
+	end
+	Run(5)
+	check("catching up: without a guild there is nothing to catch up with", not Ne.ns.Store.Receiving())
+	Run(95)
+	check("newcomer: without a guild the addon says nothing", said == 0 and hellos == 0 and Ne.ns.G() == nil)
+	check("catching up: with the answers in and nothing more coming, it is over", not Ol.ns.Store.Receiving() and not Pi.ns.Store.Receiving())
+	-- Invited and joined: the game says the guild is there. The others' member lists do not have her yet.
+	local function Join()
+		Ne.guild = "Eighth Guild"
+		Ne.env.IsInGuild = function() return true end
+		Ne.env.GetGuildInfo = function() return "Eighth Guild", "Rank3", 3 end
+		Event(Ne, "PLAYER_GUILD_UPDATE", "player")
+		Event(Ne, "GUILD_ROSTER_UPDATE")
+	end
+	eighth[#eighth + 1] = { "Nea Ost", 3, "Rogue" }
+	Join() Run(12)
+	check("newcomer: the others get a moment to have her on their member lists", hellos == 0 and Ne.ns.G() ~= nil)
+	Run(8)
+	check("newcomer: the hello is said within seconds of joining", said > 0 and hellos == 1, hellos)
+	check("newcomer: an addon whose member list does not have her yet does not take it", Ol.ns.G().peers["Nea Ost"] == nil and Ol.ns.roster["Nea Ost"] == nil)
+	Ne.ns.UI.Open("recipes") Run(1)
+	local strip, list = Ne.env.LeatherGearSolidFrame.sync, Ne.ns.recipesPage.list
+	local wall = Ne.ns.UI.Table(Ne.env.LeatherGearSolidFrame, 200, 100, { { key = "a", title = "A" } }, 20, { own = true, empty = "Nothing of this computer's own." })
+	wall:SetData({})
+	local function Strip() return tostring(rawget(strip, "text")) end
+	check("catching up: it is on from joining, with nobody having answered yet", Ne.ns.Store.Receiving() == true)
+	check("catching up: the strip under the window says so", Strip():find("Receiving guild data ...", 1, true) ~= nil and Strip():find("online with the addon", 1, true) == nil
+		and Strip():find("Version", 1, true) ~= nil, Strip())
+	check("catching up: an empty list says so too, and not that there is nothing", #list.list == 0 and list.coming:IsShown() and not list.empty:IsShown()
+		and rawget(list.coming, "text") == "Receiving guild data ...")
+	check("catching up: a list of this computer's own waits for nobody", wall.empty:IsShown() and not wall.coming:IsShown())
+	-- They ask for the member list, as an addon does when it hears a name it does not know, and take the next
+	Event(Ol, "GUILD_ROSTER_UPDATE") Event(Pi, "GUILD_ROSTER_UPDATE") Run(32)
+	check("newcomer: said again half a minute on, everyone knows she has the addon", hellos == 2 and Ol.ns.G().peers["Nea Ost"] ~= nil and Pi.ns.G().peers["Nea Ost"] ~= nil, hellos)
+	check("catching up: the guild answers, and it is still on", Ne.ns.Store.Receiving() == true and Strip():find("Receiving guild data ...", 1, true) ~= nil, Strip())
+	-- Where a guildmate is on the map is told all day long, and is no answer
+	for i = 1, 18 do
+		Ol.ns.Comm.Send({ k = "L", m = 1415, a = 5000 + i, b = 5000 })
+		Run(5)
+	end
+	check("catching up: a guildmate's place on the map is taken, and does not keep it on", Ne.ns.Map.Places()["Ola Dahl"] ~= nil and math.abs(Ne.ns.Map.Places()["Ola Dahl"].x - 0.5018) < 1e-9)
+	check("newcomer: the guild's data has come to her", Ne.ns.G().teams ~= nil and Ne.ns.G().teams.t > 0 and Ne.ns.G().teams.list[1].rows[1].p == "Pia Holm"
+		and Ne.ns.Store.Count("Pia Holm") == 2)
+	check("newcomer: and what her addon tells of her has gone to the guild", Ol.ns.Share.Profile("Nea Ost") ~= nil and Ol.ns.Gear.Of("Nea Ost") ~= nil)
+	check("catching up: it is over by itself once the answers have stopped", not Ne.ns.Store.Receiving() and Strip():find("online with the addon", 1, true) ~= nil
+		and Strip():find("Receiving", 1, true) == nil, Strip())
+	check("catching up: and a list still empty says what it said before", #list.list == 0 and list.empty:IsShown() and not list.coming:IsShown()
+		and rawget(list.empty, "text") == "No recipes known yet.", tostring(rawget(list.empty, "text")))
+	-- What the guild says as things happen is not catching up
+	local function Talk(n)
+		for i = 1, n do
+			Ol.ns.Comm.Send({ k = "X", c = "K", r = { { id = "Ola Dahl", t = Ol.env.GetServerTime() + i, il = 600 + i, items = { [1] = 16929 } } } })
+		end
+		Run(3)
+	end
+	local had = Ne.ns.Gear.Of("Ola Dahl") and Ne.ns.Gear.Of("Ola Dahl").t or 0
+	Talk(3)
+	check("catching up: records coming later, as things happen, are taken and are not that", not Ne.ns.Store.Receiving() and Ne.ns.Gear.Of("Ola Dahl") ~= nil
+		and Ne.ns.Gear.Of("Ola Dahl").t > had and Strip():find("online with the addon", 1, true) ~= nil and not list.coming:IsShown(), Strip())
+	-- Nor is what comes after the hello said every quarter of an hour
+	check("newcomer: the two hellos of joining are all, until the next is due", hellos == 2, hellos)
+	Run(born + 903 - Ne.env.GetTime())
+	Talk(3)
+	check("catching up: the hello of every quarter of an hour is said, and does not open it again", hellos == 3 and not Ne.ns.Store.Receiving()
+		and Strip():find("Receiving", 1, true) == nil, hellos .. " " .. Strip())
+	-- Out of the guild and in again: the hello is said again, not a quarter of an hour later
+	Ne.guild = nil
+	Ne.env.IsInGuild = function() return false end
+	Ne.env.GetGuildInfo = function() return nil end
+	Event(Ne, "PLAYER_GUILD_UPDATE", "player") Run(30)
+	local before, seen = hellos, Ol.ns.G().peers["Nea Ost"].t
+	Join() Run(20)
+	check("newcomer: out of the guild and in again, the hello is said again", hellos == before + 1 and Ne.ns.G() ~= nil, hellos - before)
+	check("newcomer: with her on every member list already, the first one is taken", Ol.ns.G().peers["Nea Ost"].t > seen)
+	check("catching up: and it is on again", Ne.ns.Store.Receiving() == true and Strip():find("Receiving guild data ...", 1, true) ~= nil, Strip())
+	Run(60)
+	check("newcomer: and once more half a minute on, as the first time", hellos == before + 2, hellos - before)
+	Run(60)
+	check("catching up: until that too is over", not Ne.ns.Store.Receiving() and Strip():find("Receiving", 1, true) == nil, Strip())
+	check("newcomer: no lua errors", not ERRORS)
+
+	for _, c in ipairs({ Ol, Pi, Ne }) do
 		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
 	end
 end

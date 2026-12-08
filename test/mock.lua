@@ -143,7 +143,7 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	env.geterrorhandler = function() return function(e) print("LUA ERROR", e) ERRORS = (ERRORS or 0) + 1 end end
 	env.C_Timer = {
 		After = function(d, f) timers[#timers + 1] = { at = clock + d, f = f } end,
-		NewTicker = function(d, f) local t = { cancelled = false }; local function tick() if t.cancelled then return end f() timers[#timers + 1] = { at = clock + d, f = tick } end; timers[#timers + 1] = { at = clock + d, f = tick }; t.Cancel = function() t.cancelled = true end; return t end,
+		NewTicker = function(d, f) local t = { cancelled = false }; local function tick() if t.cancelled then return end f(t) timers[#timers + 1] = { at = clock + d, f = tick } end; timers[#timers + 1] = { at = clock + d, f = tick }; t.Cancel = function() t.cancelled = true end; return t end,
 	}
 	env.C_ChatInfo = {
 		RegisterAddonMessagePrefix = function() end,

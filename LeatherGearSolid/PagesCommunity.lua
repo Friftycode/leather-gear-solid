@@ -322,7 +322,7 @@ do
 			{ key = "player", title = "Wants to join your group", sub = true },
 			{ key = "invite", title = "", w = 70 },
 		}, 32, {
-			empty = "Answers to your own group show here.",
+			own = true, empty = "Answers to your own group show here.",
 			build = function(row)
 				row.invite = UI.Button(row, "Invite", 66, 22, "primary")
 				row.invite:SetPoint("RIGHT", -12, 0)

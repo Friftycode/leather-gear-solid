@@ -1467,9 +1467,50 @@ end
 -- Share.lua adds its own record kinds to the same hello, ask and answer
 Store.helloParts, Store.helloHandlers, Store.queryHandlers = {}, {}, {}
 
-function Store.Hello()
+-- Catching up with the guild: from logging in or joining, through the hello said then, for as long as the
+-- guild's answers keep coming. The window says so, and an empty list says that instead of that there is
+-- nothing. Once the answers have stopped it is over: records that come later, as things happen, are not that,
+-- nor is what tells no record at all, like where a guildmate is on the map.
+-- QUIET: one guildmate alone, answering with all a guild knows, leaves over twenty seconds between two
+-- messages. ANSWER: how long the first one can be in coming after the hello.
+local QUIET, ANSWER = 40, 12
+local RECORDS = { W = true, A = true, C = true, S = true, R = true, T = true, Z = true, X = true }
+local openUntil, cameAt, catching, watching, shown = -1000, -1000, false, false, false
+
+function Store.Receiving()
+	if not catching or not IsInGuild() then return false end
+	local now = GetTime()
+	return now < openUntil or now - cameAt < QUIET
+end
+
+local function Watch()
+	local on = Store.Receiving()
+	if on ~= shown then
+		shown = on
+		ns.Fire("INFLOW")
+	end
+	if on or (catching and GetTime() < openUntil) then return ns.After(2, Watch) end
+	watching = false
+end
+
+-- On for so many seconds at least: a hello is still to be said, or its answer still to come
+local function CatchUp(seconds)
+	catching, openUntil = true, math.max(openUntil, GetTime() + seconds)
+	if not watching then
+		watching = true
+		Watch()
+	end
+end
+
+-- The guild the last hello was said to
+local saidTo
+
+-- fresh: the hello of logging in or of joining, which the guild answers with all that is missing here
+function Store.Hello(fresh)
 	local g = ns.G()
 	if not g then return end
+	saidTo = g
+	if fresh == true then CatchUp(ANSWER) end
 	-- A list kept from before the hashes is told as one from now on
 	local own = g.wish[ns.Me()]
 	if own and own.items and not own.h then
@@ -2008,6 +2049,9 @@ ns.Listen("MESSAGE", function(message, sender)
 	if ns.rosterReady and not Spoke(sender) then return end
 	if g.peers[sender] then g.peers[sender].t = ns.Now() end
 	handler(g, message, sender)
+	if catching and RECORDS[message.k] then
+		if Store.Receiving() then cameAt = GetTime() else catching = false end
+	end
 end)
 
 -- Officers' notes ------------------------------------------------------------------
@@ -2118,7 +2162,49 @@ _G.LeatherGearSolidNotes = {
 ns.On("PLAYER_ENTERING_WORLD", function()
 	if Store.started then return end
 	Store.started = true
-	ns.After(12 + math.random() * 6, Store.Hello)
-	C_Timer.NewTicker(900, Store.Hello)
+	CatchUp(18 + ANSWER)
+	ns.After(12 + math.random() * 6, function()
+		Store.due = true
+		Store.Hello(true)
+	end)
+	C_Timer.NewTicker(900, function() Store.Hello() end)
 	C_Timer.NewTicker(15, Store.AutoLock)
+end)
+
+-- A character with no guild when the first hello was due has said none, and one who changes guild has said
+-- none to the new one: the next would be a quarter of an hour away, with nobody seeing the addon and none of
+-- the guild's data coming meanwhile. It is said once the guild is there, a quarter of a minute on: a message
+-- from a name the member list does not hold is not taken, and by then the others have the list with the
+-- newcomer on it. An addon whose list did not have her took nothing, asked for the list, and takes the hello
+-- said once more half a minute later. What the character shares of itself goes out between the two.
+local joining
+local function Joined()
+	if not IsInGuild() then
+		saidTo, joining = nil, nil
+		return
+	end
+	local g = ns.G()
+	if not g or not Store.due or saidTo == g or joining == g then return end
+	joining = g
+	CatchUp(45 + ANSWER)
+	local function Say()
+		if ns.G() == g then Store.Hello(true) end
+	end
+	ns.After(14 + math.random() * 4, Say)
+	ns.After(45, Say)
+	ns.After(25, function()
+		if ns.G() ~= g then return end
+		ns.Share.UpdateMe()
+		ns.Share.UpdateRecipes()
+		ns.Gear.UpdateMe()
+	end)
+end
+ns.Listen("ROSTER", Joined)
+-- The game says the character's guild changed. Its name can be a moment in coming
+ns.On("PLAYER_GUILD_UPDATE", function(unit)
+	if not Store.due or (unit ~= nil and unit ~= "player") then return end
+	Joined()
+	ns.After(2, ns.RosterStale)
+	ns.After(8, Joined)
+	ns.After(20, Joined)
 end)

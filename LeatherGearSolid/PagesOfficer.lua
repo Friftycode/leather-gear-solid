@@ -403,7 +403,7 @@ do
 
 		-- Top to bottom: who plays it (the picker, the two buttons, the officers' note), then what the place
 		-- wants, in three even columns that fit the panel.
-		local COL_W, COL_GAP, WANTS_Y = math.floor((RIGHT_W - 2 * 12) / 3), 12, -152
+		local COL_W, COL_GAP, WANTS_Y = math.floor((RIGHT_W - 2 * 12) / 3), 12, -168
 		local function ColX(n) return (n - 1) * (COL_W + COL_GAP) end
 		local wantsRule = UI.Line(body)
 		wantsRule:SetHeight(1)
@@ -538,8 +538,11 @@ do
 
 		-- What only officers and the guild master read about the player
 		-- Three rows in view; a longer note scrolls
-		card.note, card.noteBox = UI.NoteArea(body, RIGHT_W - 4, 3, "Officers' note", Store.NOTE_MAX)
-		card.noteBox:SetPoint("TOPLEFT", 0, -78)
+		card.note, card.noteBox = UI.NoteArea(body, RIGHT_W - 4, 3, nil, Store.NOTE_MAX)
+		card.noteBox:SetPoint("TOPLEFT", 0, -94)
+		-- Named above the box whatever is in it: a note with no name on it is taken for one of the game's two
+		local noteName = UI.Label(card.noteBox, UI.NOTE)
+		noteName:SetPoint("BOTTOMLEFT", card.noteBox, "TOPLEFT", 0, 4)
 		card.note.who = false
 		card.note:HookScript("OnEditFocusGained", function(self)
 			local row = Row()
@@ -551,7 +554,7 @@ do
 			self.who = false
 			if who then Store.SetNote(who, self:GetText()) end
 		end)
-		UI.Tip(card.note, "Officers' note", "Only officers and the guild master see it.")
+		UI.Tip(card.note, UI.NOTE, UI.NOTE_TIP)
 		ns.placeCard, card.teamEdit = card, teamEdit
 
 		-- The guild's members: a click puts one in this place
@@ -578,7 +581,7 @@ do
 			{ key = "what", w = 88, color = C.sec },
 			{ key = "where", w = 104, font = "small", color = C.muted },
 		}, 20, {
-			noHeader = true, empty = "Nobody matches.",
+			noHeader = true, own = true, empty = "Nobody matches.",
 			build = function(row) row.dot = UI.Dot(row, 12) end,
 			onClick = function(d, button)
 				if button == "RightButton" then return UI.Whisper(d.name) end

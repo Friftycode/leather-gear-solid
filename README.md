@@ -40,7 +40,7 @@ Nobody sees another member's wishlist until the lists are locked, officers neith
 **Officers**
 - Raid team setup: places grouped per ten, dragged between tens and teams, raid leads, a forty from two teams of twenty, and an Offspec Tank spec for warriors and paladins. A raider's class and spec are the raider's own: they go along when two raiders swap places, are kept when a place is emptied, and come back with the next place. A raider who leaves the guild is taken off the team by an officer's addon, and the place stays open with what it wants.
 - Raid night planning with attendance, notices, polls and the loot rules.
-- Officers' notes: a private note on any player that only officers and the guild master see. It goes only over the officer channel, so members never receive it, and shows on the member card, the raid place card and when hovering a player's line. The Recruiter addon uses the same notes if officers have it.
+- Secret notes: a private note on any player that only officers and the guild master see, the addon's own and apart from the game's officer note. It goes only over the officer channel, so members never receive it, and shows on the member card, the raid place card and when hovering a player's line. The Recruiter addon uses the same notes if officers have it.
 - Wishlists: any member's wishlist, to add to, take from and put in order.
 
 Guildmates who share their position show on the world map with their class icon.
@@ -55,6 +55,8 @@ WoW: Forever lets only its own guild window change a rank, a note, the message o
 ## Install
 
 Install it from [CurseForge](https://www.curseforge.com/wow/addons/leather-gear-solid), or copy the `LeatherGearSolid` folder into `World of Warcraft/_forever_/Interface/AddOns`.
+
+What the addon shows comes from the guildmates who are online with it. While that comes in, after logging in, with the addon new or after joining the guild, the window says Receiving guild data ..., and so does a list that is still empty.
 
 ## Tests
 

@@ -297,9 +297,29 @@ function UI.Dropdown(parent, width, setup, label)
 	return b
 end
 
+-- What the officers write about a player in the addon. Not named after the officers: the game has an
+-- officer note of its own on every member, and this is not that one.
+UI.NOTE, UI.NOTE_TIP = "Secret note", "Only officers and the guild master see it. It is the addon's own, not the game's officer note."
+
+-- An empty list says so. While the addon catches up with the guild it says that instead: nothing here may
+-- only be not here yet. Not a list of this computer's own or the game's, which waits for nobody.
+local RECEIVING = "Receiving guild data ..."
+local AMBER = ("|cff%02x%02x%02x"):format(math.floor(C.amber[1] * 255 + 0.5), math.floor(C.amber[2] * 255 + 0.5), math.floor(C.amber[3] * 255 + 0.5))
+-- The words where a page says by itself that there is nothing: nil when the addon is not catching up
+function UI.Receiving()
+	return ns.Store.Receiving() and (AMBER .. RECEIVING .. "|r") or nil
+end
+local tables = {}
+local function Idle(t)
+	local empty = #t.list == 0
+	local coming = empty and not t.own and ns.Store.Receiving()
+	t.empty:SetShown(empty and not coming)
+	t.coming:SetShown(coming)
+end
+
 -- A list with a fixed pool of rows; the mouse wheel moves an offset through the data. A row whose data has
 -- tip, an item number, shows that item's tooltip under the mouse.
--- cols: { key, title, w (or flex), align, font, color, icon, sub, class }. opts: build, fill, onClick, selected, empty, noHeader
+-- cols: { key, title, w (or flex), align, font, color, icon, sub, class }. opts: build, fill, onClick, selected, empty, noHeader, own
 -- opts.drag = { on = may lines be moved now, drop = function(data, place) }: a line can be dragged to another place.
 -- With drag.group(index), lines are moved within their group; a line dropped on a line of another group is
 -- dropped on that line's place, and the two change places.
@@ -349,6 +369,14 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 	t.empty:SetPoint("TOPLEFT", 12, -top - 12)
 	t.empty:SetPoint("RIGHT", -12, 0)
 	t.empty:SetText(opts.empty or "Nothing here yet.")
+	-- own: what the list shows is this computer's own or the game's, not what the guild's addons tell
+	t.own = opts.own
+	t.coming = UI.Text(t, "body", C.amber)
+	t.coming:SetPoint("TOPLEFT", 12, -top - 12)
+	t.coming:SetPoint("RIGHT", -12, 0)
+	t.coming:SetText(RECEIVING)
+	t.coming:Hide()
+	tables[#tables + 1] = t
 
 	for i = 1, visible do
 		local row = CreateFrame("Button", nil, t)
@@ -416,7 +444,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 				end
 				if note then
 					if steps then GameTooltip:AddLine(" ") end
-					GameTooltip:AddLine("Officers' note", C.muted[1], C.muted[2], C.muted[3])
+					GameTooltip:AddLine(UI.NOTE, C.muted[1], C.muted[2], C.muted[3])
 					GameTooltip:AddLine(note, 1, 1, 1, true)
 				end
 				GameTooltip:Show()
@@ -533,7 +561,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 
 	function t:Paint()
 		self.offset = math.max(0, math.min(self.offset, #self.list - visible))
-		self.empty:SetShown(#self.list == 0)
+		Idle(self)
 		Place()
 		for i, row in ipairs(self.rows) do
 			local index = self.offset + i
@@ -1259,7 +1287,9 @@ local function Refresh()
 			if ns.Now() - peer.t < 1800 and (not ns.roster[name] or ns.roster[name].online) then online = online + 1 end
 		end
 	end
-	frame.sync:SetText((not g and "Not in a guild" or waiting > 0 and ("Sending " .. waiting .. " ...")
+	-- While the addon catches up with the guild, as after logging in or with the addon new, the strip says so
+	local receiving = g ~= nil and UI.Receiving() or nil
+	frame.sync:SetText((not g and "Not in a guild" or receiving or waiting > 0 and ("Sending " .. waiting .. " ...")
 		or (online .. " online with the addon")) .. "   Version " .. ns.VERSION)
 	local members, here = 0, 0
 	for _, m in pairs(ns.roster) do
@@ -1529,9 +1559,13 @@ function UI.Toggle(key)
 	if frame and frame:IsShown() then frame:Hide() else UI.Open(type(key) == "string" and key or (ns.db and ns.db.ui.page)) end
 end
 
-for _, signal in ipairs({ "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES" }) do
+for _, signal in ipairs({ "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW" }) do
 	ns.Listen(signal, UI.Refresh)
 end
+-- Every list, shown or not, the moment the catching up starts or is over
+ns.Listen("INFLOW", function()
+	for _, t in ipairs(tables) do Idle(t) end
+end)
 
 -- Shift-clicking an item anywhere puts its link in our box while that box has focus
 local function TakeLink(link)

@@ -186,6 +186,7 @@ do
 			end
 			box:SetShown(n ~= nil)
 		end
+		notices.empty:SetText(UI.Receiving() or "Nothing from the officers right now.")
 		notices.empty:SetShown(#list == 0)
 
 		local wall = {}
@@ -321,7 +322,7 @@ do
 			{ key = "text" },
 			{ key = "when", w = 70, align = "RIGHT", font = "small", color = C.muted },
 		}, 20, {
-			noHeader = true, empty = "Joins, promotions and level 60s show here as they happen.",
+			noHeader = true, own = true, empty = "Joins, promotions and level 60s show here as they happen.",
 			fill = function(row, d)
 				local c = d.kind == "left" and C.muted or C.text
 				row.cells.text:SetTextColor(c[1], c[2], c[3])
@@ -395,7 +396,7 @@ do
 			{ key = "text" },
 			{ key = "when", w = 70, align = "RIGHT", font = "small", color = C.muted },
 		}, 20, {
-			noHeader = true, empty = "Joins, promotions and level 60s show here as they happen.",
+			noHeader = true, own = true, empty = "Joins, promotions and level 60s show here as they happen.",
 			fill = function(row, d)
 				local c = d.kind == "left" and C.muted or C.text
 				row.cells.text:SetTextColor(c[1], c[2], c[3])
@@ -541,8 +542,8 @@ local function FillCard(card, name)
 	if officer and not card.note:HasFocus() then card.note:SetText(Store.Note(name) or "") end
 	-- What does not fit above the buttons is left out, so the least telling lines come last
 	card.addon:ClearAllPoints()
-	card.addon:SetPoint("BOTTOMLEFT", 14, officer and 66 or 38)
-	local y, floor = -58, -(card.height - (officer and 86 or 56))
+	card.addon:SetPoint("BOTTOMLEFT", 14, officer and 86 or 38)
+	local y, floor = -58, -(card.height - (officer and 106 or 56))
 	for i, line in ipairs(card.lines) do
 		local data = lines[i]
 		local height, gap = 14, 4
@@ -649,8 +650,11 @@ local function MemberCard(parent, width, height)
 		UI.GameGuildWindow(("Rank and notes are changed in the game's guild window: click %s in its member list."):format(card.member or ns.Me()))
 	end)
 	UI.Tip(card.manage, "Rank, notes and removal", "Opens the game's own guild window. WoW: Forever lets only that window change these.")
-	card.note = UI.Edit(card, width - 28, 22, "Officers' note")
+	card.note = UI.Edit(card, width - 28, 22)
 	card.note:SetPoint("BOTTOMLEFT", 14, 38)
+	-- Named above the box whatever is in it: a note with no name on it is taken for one of the game's two
+	local noteName = UI.Label(card.note, UI.NOTE)
+	noteName:SetPoint("BOTTOMLEFT", card.note, "TOPLEFT", 0, 4)
 	card.note:SetMaxLetters(Store.NOTE_MAX)
 	card.note.who = false
 	card.note:HookScript("OnEditFocusGained", function(self) self.who = card.member or false end)
@@ -659,7 +663,7 @@ local function MemberCard(parent, width, height)
 		self.who = false
 		if who then Store.SetNote(who, self:GetText()) end
 	end)
-	UI.Tip(card.note, "Officers' note", "Only officers and the guild master see it.")
+	UI.Tip(card.note, UI.NOTE, UI.NOTE_TIP)
 	card.Fill = FillCard
 	return card
 end
@@ -740,7 +744,7 @@ do
 			{ key = "rank", title = "Rank", w = 84, color = C.sec },
 			{ key = "addon", title = "Addon", w = 40, align = "RIGHT" },
 		}, 20, {
-			empty = "Nobody matches. The guild list may still be loading.",
+			own = true, empty = "Nobody matches. The guild list may still be loading.",
 			build = function(row)
 				row.dot = UI.Dot(row, 12)
 				row.crown = UI.Crown(row, "player")
