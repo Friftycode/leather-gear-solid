@@ -155,25 +155,33 @@ do
 		-- Under the lines there are, so the guild news moves up when little is asked of the player
 		todo:SetHeight(24 + math.max(1, math.min(#items, #todo.lines)) * 24)
 
-		-- The four fields along the top: the next raid, the player's place, the Onyxia key, the wishlist
+		-- The five fields along the top: the next raid, the player's place, class and spec, the Onyxia key and
+		-- the wishlist
 		local event = Share.Events()[1]
 		tiles.raid.value:SetText(event and date("%a %d %b", event.at) or "None planned")
 		Tone(tiles.raid.value, event and C.accent or C.muted)
-		tiles.raid.sub:SetText(event and (date("%H:%M", event.at) .. (event.to and (" to " .. date("%H:%M", event.to)) or "") .. ", " .. Until(event.at)) or "")
-		tiles.raid.tip = event and { event.name, event.note } or false
-		local team, row
-		if g then
-			local list, main = Store.Teams()
-			for _, t in ipairs(list) do
-				for _, r in ipairs(t.rows) do
-					if r.p == me and (not row or t.id == main) then team, row = t, r end
-				end
-			end
-		end
+		tiles.raid.sub:SetText(event and (date("%H:%M", event.at) .. ", " .. Until(event.at)) or "")
+		tiles.raid.tip = event and { event.name, ns.When(event.at, event.to) .. ((event.note and event.note ~= "") and ("\n" .. event.note) or "") } or false
+		local row, team, at
+		if g then row, team, at = Store.PlaceOf(me) end
 		tiles.place.value:SetText(row and (team.name .. ", " .. row.r) or "Not placed")
 		Tone(tiles.place.value, row and C.text or C.muted)
+		-- Which ten of the team the place is in, and whether the player leads the raid
+		local where = {}
+		if row and #team.rows > 10 then where[#where + 1] = "Group " .. math.ceil(at / 10) end
+		if row and row.ld then where[#where + 1] = #where > 0 and "raid lead" or "Raid lead" end
+		tiles.place.sub:SetText(row and (#where > 0 and table.concat(where, ", ") or team.raid or "") or "")
+		-- The class is the game's; the spec is what the officers set, and only they can change it
 		local m = ns.roster[me]
-		tiles.place.sub:SetText(row and ((Store.RowSpec(row) and (Store.RowSpec(row) .. " ") or "") .. (row.pc or m and m.class or "")) or "")
+		local class = m and m.class or (UnitClass and UnitClass("player")) or ""
+		local spec = g and Share.SpecOf(me)
+		tiles.spec.value:SetText(spec or "Not set")
+		if spec then
+			tiles.spec.value:SetTextColor(ns.ClassColor(me))
+		else
+			Tone(tiles.spec.value, C.muted)
+		end
+		tiles.spec.sub:SetText(class)
 		local key = Share.OnyxiaText(Share.Profile(me), "Yes", "No")
 		tiles.key.value:SetText(key ~= "" and key or "No")
 		Tone(tiles.key.value, (key == "Yes" or key == "Worn") and C.good or (key == "In bag" or key == "In bank") and C.amber or C.bad)
@@ -221,8 +229,8 @@ do
 
 	local function Build(page)
 		local full = W - PAD * 2 - 8
-		-- The player's own standing first: four fields along the top, each the way to its page
-		local tileW, tileH = math.floor((full - 18) / 4), TILE_H
+		-- The player's own standing first: five fields along the top, each the way to its page
+		local tileW, tileH = math.floor((full - 24) / 5), TILE_H
 		local function Tile(i, key, title, target)
 			local tile = CreateFrame("Button", nil, page)
 			tile:SetSize(tileW, tileH)
@@ -257,8 +265,9 @@ do
 		end
 		Tile(1, "raid", "Next raid night", "nights")
 		Tile(2, "place", "Your place", "roster")
-		Tile(3, "key", "Onyxia key", "gear")
-		Tile(4, "wish", "Wishlist", "wish")
+		Tile(3, "spec", "Class and spec", "roster")
+		Tile(4, "key", "Onyxia key", "gear")
+		Tile(5, "wish", "Wishlist", "wish")
 		tiles.key.sub:SetText("Drakefire Amulet")
 		ns.homeTiles = tiles
 
@@ -536,12 +545,12 @@ local function FillCard(card, name)
 	if g then
 		local raid = {}
 		local slot, row = TeamSlot(g, name)
-		local known = Share.Raider(name)
+		local spec = Share.SpecOf(name)
 		if slot then
-			raid[#raid + 1] = { "Raid team", row.r .. (Store.RowSpec(row) and (", " .. Store.RowSpec(row)) or "") }
-		elseif known and known.sp then
+			raid[#raid + 1] = { "Raid team", row.r .. (spec and (", " .. spec) or "") }
+		elseif spec then
 			-- Without a place: the spec the officers last set for the player
-			raid[#raid + 1] = { "Spec", known.sp }
+			raid[#raid + 1] = { "Spec", spec }
 		end
 		local came, taken = Share.Attendance(name)
 		if taken > 0 then raid[#raid + 1] = { "Raid nights", came .. " of " .. taken } end

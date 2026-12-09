@@ -188,14 +188,14 @@ check("import works for an officer", A.ns.Store.ImportRecruiter() == true)
 Run(15)
 local function RB() return B.ns.G().raid end
 check("roster reaches members", RB() and #RB().rows == 3 and RB().rows[2].p == "Brom Ashdown" and RB().rows[3].p == nil)
-check("spec comes over from the recruiter", RB().rows[2].sp == "Holy" and RB().rows[3].sp == "Ret" and RB().rows[1].sp == nil)
+check("spec comes over from the recruiter, spelled the addon's way", RB().rows[2].sp == "Holy" and RB().rows[3].sp == "Retribution" and RB().rows[1].sp == nil)
 check("the raid's name comes over from the recruiter", A.ns.G().raid.name == "Hyjal Summit" and RB().name == "Hyjal Summit")
 check("member cannot change roster", B.ns.Store.SetRaid({}) == false and B.ns.Store.RaidRole(1, "DPS") == false and B.ns.Store.RaidAdd() == false)
 local before = sent
 A.ns.Store.RaidRole(3, "Healer") A.ns.Store.RaidClass(3, "Shaman") A.ns.Store.RaidClass(3, "Paladin") A.ns.Store.RaidSpec(3, "  Resto ")
 Run(15)
 local r3 = RB().rows[3]
-check("role, class and spec edits sync", r3.r == "Healer" and #r3.c == 1 and r3.c[1] == "Shaman" and r3.sp == "Resto")
+check("role, class and spec edits sync", r3.r == "Healer" and #r3.c == 1 and r3.c[1] == "Shaman" and r3.sp == "Restoration")
 check("several edits leave as one roster message", sent - before <= 8)
 local short = A.ns.Me():sub(1, 4)
 check("a few letters find a guild member", A.ns.Store.RaidPlayer(3, short:lower()) == true)
@@ -1914,6 +1914,14 @@ do
 	O.ns.Fire("TEST_SIGNAL")
 	check("signals: a failing listener is reported and the next one still hears", heard == 1 and (ERRORS or 0) == (had or 0) + 1)
 	ERRORS = had
+	-- The addon keeps its own errors, so they can be read after the game hid them, and still hands them on
+	local handle = O.env.geterrorhandler()
+	handle("Interface/AddOns/LeatherGearSolid/UI.lua:10: boom") handle("Interface/AddOns/LeatherGearSolid/UI.lua:10: boom")
+	handle("Interface/AddOns/OtherAddon/Other.lua:1: not ours")
+	local kept = O.ns.Errors()
+	check("errors: the addon's own errors are kept, the same one counted, others left out", kept[1] and kept[1].e:find("boom", 1, true) ~= nil
+		and kept[1].n == 2 and #kept == 1 and O.ns.db.errors == kept and (ERRORS or 0) == (had or 0) + 3)
+	ERRORS = had
 
 	do
 		-- the raid night form: a day from the month, an end, and sign-ups or not
@@ -3368,6 +3376,71 @@ do
 	check("raiders: picked again, the raid fields come back", B.ns.IsRaider() and B.ns.homeTiles.place:IsShown() and not D.ns.IsRaider())
 	A.ns.Store.SetOpt("raiders", nil) Run(3)
 	A.rankNames, B.rankNames, D.rankNames = nil, nil, nil
+end
+-- Specs are spelled one way, however they were typed or brought over from the Recruiter
+do
+	local S = B.ns.SpecName
+	check("spec: a misspelled or short spec is the spec", S("Warlock", "Demonoligy") == "Demonology" and S("Hunter", "Beastmastery") == "Beast Mastery"
+		and S("Paladin", "ret") == "Retribution" and S("Druid", "Resto") == "Restoration" and S(nil, "Demonoligy") == "Demonology")
+	check("spec: what is no spec of the class stays as typed", S("Warlock", "Shadow") == "Shadow" and S("Paladin", "Offspec Tank") == "Offspec Tank" and S("Mage", "") == nil)
+	check("spec: a short text that fits two specs stays as typed", S(nil, "Re") == "Re")
+end
+-- Home shows the player's class and the spec the officers set; only an officer can change the spec
+do
+	B.ns.UI.Open("home") Run(1)
+	local tiles = B.ns.homeTiles
+	local before = tiles.spec.value:GetText()
+	check("home: a member without a spec sees that none is set", before == "Not set" or before == B.ns.Share.SpecOf("Brom Ashdown"))
+	check("home: a member cannot set a spec", B.ns.Share.SetRaider("Brom Ashdown", nil, "Holy") == false)
+	A.ns.Share.SetRaider("Brom Ashdown", nil, "disc") Run(5)
+	B.ns.UI.Refresh() Run(1)
+	local place = B.ns.Store.PlaceOf("Brom Ashdown")
+	local expect = place and B.ns.Store.RowSpec(place) or "Discipline"
+	check("home: the spec an officer sets shows on the member's Home, with the class under it", tiles.spec.value:GetText() == expect and tiles.spec.sub:GetText() == "Priest")
+end
+-- Every dropdown on every page, opened, and every choice in it picked, by an officer and by a member
+do
+	local function Root(entries)
+		local root = {}
+		local function Add(kind)
+			return function(_, text, a, b)
+				entries[#entries + 1] = { kind = kind, text = text, a = a, b = b }
+				return setmetatable({}, { __index = function() return function() end end })
+			end
+		end
+		root.CreateRadio, root.CreateCheckbox, root.CreateButton = Add("radio"), Add("check"), Add("button")
+		root.CreateTitle, root.CreateDivider = Add("title"), Add("divider")
+		return root
+	end
+	local picked, broken = 0, nil
+	for _, c in ipairs({ A, B, X }) do
+		for _, page in ipairs(c.ns.Pages) do
+			c.ns.UI.Open(page.key) Run(1)
+			local frames = {}
+			for i, f in ipairs(c.frames) do frames[i] = f end
+			for _, f in ipairs(frames) do
+				local setup = rawget(f, "menuSetup")
+				if setup and Visible(f) then
+					local entries = {}
+					local ok, err = xpcall(function() setup(f, Root(entries)) end, debug.traceback)
+					if not ok and not broken then broken = page.key .. " menu: " .. tostring(err) end
+					for _, e in ipairs(entries) do
+						for _, fn in ipairs(e.kind == "button" and { e.a } or { e.a, e.b }) do
+							if type(fn) == "function" then
+								local fine, why = xpcall(fn, debug.traceback)
+								picked = picked + 1
+								if not fine and not broken then broken = page.key .. " '" .. tostring(e.text) .. "': " .. tostring(why) end
+								c.ns.UI.Open(page.key) Run(0.2)
+							end
+						end
+					end
+				end
+			end
+			Run(3)
+		end
+	end
+	check("every choice in every dropdown works (" .. picked .. " choices)", picked > 100 and not broken)
+	if broken then print(broken) end
 end
 check("no lua errors at end", not ERRORS)
 -- Then what a changed addon, an older version, a second character or an officer who was away can do, each in

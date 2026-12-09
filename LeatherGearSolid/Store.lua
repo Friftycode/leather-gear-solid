@@ -850,11 +850,14 @@ end
 Store.Name = Name
 
 -- Rosters from the Recruiter keep a spec per wanted class; a row here has one spec
+-- The spec of a place, spelled the way this addon spells it: a team brought over from the Recruiter may say
+-- "Demonoligy" or "Beastmastery"
 function Store.RowSpec(row)
-	if type(row.sp) == "string" and row.sp ~= "" then return row.sp end
 	local specs, classes = type(row.s) == "table" and row.s or {}, type(row.c) == "table" and row.c or {}
+	local class = row.pc or (#classes == 1 and classes[1]) or nil
+	if type(row.sp) == "string" and row.sp ~= "" then return ns.SpecName(class, row.sp) end
 	local spec = (row.pc and specs[row.pc]) or (#classes == 1 and specs[classes[1]]) or nil
-	return type(spec) == "string" and spec or nil
+	return type(spec) == "string" and ns.SpecName(class, spec) or nil
 end
 
 local function CleanRows(rows)
@@ -965,6 +968,19 @@ function Store.Teams()
 	local teams = g.teams
 	local main = MainTeam(teams)
 	return teams.list, main and main.id, teams
+end
+
+-- A player's place: in the main team when the player has one there, else in another team. The row, the team
+-- and where in the team the place is.
+function Store.PlaceOf(name)
+	local list, main = Store.Teams()
+	local row, team, at
+	for _, t in ipairs(list) do
+		for i, r in ipairs(t.rows) do
+			if r.p == name and (not row or t.id == main) then row, team, at = r, t, i end
+		end
+	end
+	return row, team, at
 end
 
 -- A forty looked at as two of the teams of twenty, picked by whoever looks: nothing is sent or changed by it
@@ -1360,8 +1376,10 @@ end
 function Store.RaidSpec(i, text)
 	return Edit(function(rows)
 		if not rows[i] then return false end
-		rows[i].sp, rows[i].s = Trim(text, 16), {}
-		Remember(rows[i], true)
+		local row = rows[i]
+		local spec = Trim(text, 16)
+		row.sp, row.s = spec and ns.SpecName(row.pc or (#row.c == 1 and row.c[1]) or nil, spec), {}
+		Remember(row, true)
 	end)
 end
 
@@ -1627,7 +1645,7 @@ _G.LeatherGearSolidTeamsForRecruiter = function()
 		local rows = {}
 		for j, row in ipairs(team.rows) do
 			local specs = {}
-			for class, spec in pairs(row.s or {}) do specs[class] = spec end
+			for class, spec in pairs(row.s or {}) do specs[class] = ns.SpecName(class, spec) end
 			local spec = Store.RowSpec(row)
 			local class = row.pc or row.c[1]
 			if spec and class and not specs[class] then specs[class] = spec end

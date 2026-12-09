@@ -23,6 +23,42 @@ function ns.On(event, fn)
 	table.insert(events[event], fn)
 end
 
+-- The addon's own errors are kept, the last few, so they can be read after the game has hidden them: the game
+-- only shows an error with its script errors setting on. Every error passes through the handler the game had
+-- before, so the game's own window and any error addon still see it. The same error again only counts up.
+local MAX_ERRORS, pending = 20, {}
+local function Keep(message)
+	if type(message) ~= "string" then return end
+	local list = ns.db and ns.db.errors or pending
+	for _, e in ipairs(list) do
+		if e.e == message then
+			e.n, e.t = (e.n or 1) + 1, time()
+			return
+		end
+	end
+	local stack = debugstack and debugstack(4, 6, 0) or nil
+	table.insert(list, 1, { e = message:sub(1, 400), t = time(), v = ns.VERSION, n = 1, s = type(stack) == "string" and stack:sub(1, 600) or nil })
+	while #list > MAX_ERRORS do table.remove(list) end
+end
+if seterrorhandler and geterrorhandler then
+	local before = geterrorhandler()
+	pcall(seterrorhandler, function(message, ...)
+		if type(message) == "string" and message:find("LeatherGearSolid", 1, true) then pcall(Keep, message) end
+		if before then return before(message, ...) end
+	end)
+end
+function ns.Errors()
+	return ns.db and ns.db.errors or pending
+end
+-- Kept before the saved data was there, and moved into it once it is
+local function KeepPending()
+	if not ns.db then return end
+	ns.db.errors = type(ns.db.errors) == "table" and ns.db.errors or {}
+	for i = #pending, 1, -1 do table.insert(ns.db.errors, 1, pending[i]) end
+	while #ns.db.errors > MAX_ERRORS do table.remove(ns.db.errors) end
+	wipe(pending)
+end
+
 -- One listener that fails must not keep the others from hearing the event: the error goes to the game's
 -- error handler and the rest still run. The game's xpcall passes arguments on; plain Lua 5.1 does not.
 local passes = select(2, xpcall(function(a) return a end, function() end, true)) == true
@@ -124,6 +160,75 @@ function ns.Debounce(key, delay, fn)
 	C_Timer.After(delay, function()
 		if debounced[key] == mine then fn() end
 	end)
+end
+
+-- The specs of each class as the game names them, and the one the guild uses of its own
+ns.CLASSES = { "Warrior", "Paladin", "Hunter", "Rogue", "Priest", "Shaman", "Mage", "Warlock", "Druid" }
+ns.SPECS = {
+	Warrior = { "Arms", "Fury", "Protection", "Offspec Tank" },
+	Paladin = { "Holy", "Protection", "Retribution", "Offspec Tank" },
+	Hunter = { "Beast Mastery", "Marksmanship", "Survival" },
+	Rogue = { "Assassination", "Combat", "Subtlety" },
+	Priest = { "Discipline", "Holy", "Shadow" },
+	Shaman = { "Elemental", "Enhancement", "Restoration" },
+	Mage = { "Arcane", "Fire", "Frost" },
+	Warlock = { "Affliction", "Demonology", "Destruction" },
+	Druid = { "Balance", "Feral", "Offspec Tank", "Restoration" },
+}
+
+local function Letters(text)
+	return (text:lower():gsub("[^%a]", ""))
+end
+
+-- How many letters differ between two short words
+local function Distance(a, b)
+	local la, lb = #a, #b
+	if math.abs(la - lb) > 2 then return 3 end
+	local row = {}
+	for j = 0, lb do row[j] = j end
+	for i = 1, la do
+		local prev, ca = row[0], a:byte(i)
+		row[0] = i
+		for j = 1, lb do
+			local here = row[j]
+			row[j] = math.min(here + 1, row[j - 1] + 1, prev + (ca == b:byte(j) and 0 or 1))
+			prev = here
+		end
+	end
+	return row[lb]
+end
+
+-- A spec written the way this addon writes it, however it was typed: "Demonoligy", "demo" and "Beastmastery"
+-- are Demonology, Demonology and Beast Mastery. A text that is no spec of the class stays as it was typed.
+-- Worked out once for each text.
+local specNames = {}
+function ns.SpecName(class, text)
+	if type(text) ~= "string" or text == "" then return nil end
+	local key = (class or "") .. "\031" .. text
+	local known = specNames[key]
+	if known then return known end
+	local want, best, bestScore, tied = Letters(text), nil, 99, false
+	local lists = {}
+	if type(class) == "string" and ns.SPECS[class] then
+		lists[1] = ns.SPECS[class]
+	else
+		for _, name in ipairs(ns.CLASSES) do lists[#lists + 1] = ns.SPECS[name] end
+	end
+	for _, list in ipairs(lists) do
+		for _, spec in ipairs(list) do
+			local have = Letters(spec)
+			local score = have == want and 0 or (#want >= 3 and have:sub(1, #want) == want) and 1
+				or Distance(want, have) <= (#have >= 6 and 2 or 1) and 1 + Distance(want, have) or 99
+			if score < bestScore then
+				best, bestScore, tied = spec, score, false
+			elseif score == bestScore and spec ~= best then
+				tied = true
+			end
+		end
+	end
+	local name = (best and not tied) and best or text
+	specNames[key] = name
+	return name
 end
 
 local GetItemInfoFn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
@@ -598,6 +703,7 @@ ns.On("ADDON_LOADED", function(name)
 	ns.db.guilds = ns.db.guilds or {}
 	ns.db.ui = ns.db.ui or {}
 	if ns.db.ui.alert == nil then ns.db.ui.alert = true end
+	KeepPending()
 	for _, item in ipairs(ns.SEED) do
 		ns.seedName[item[1]], ns.seedSource[item[1]] = item[2], item[3]
 		ns.seedInfo[item[1]] = item[3] == "Tier 1 set" and TierInfo(item[2]) or nil

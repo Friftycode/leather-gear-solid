@@ -1,5 +1,13 @@
 local DIR = ROOT .. "LeatherGearSolid/"
-local FILES = { "Core.lua", "Hash.lua", "Comm.lua", "Data.lua", "Recipes.lua", "Store.lua", "Share.lua", "Bank.lua", "Gear.lua", "Groups.lua", "Map.lua", "Loot.lua", "UI.lua", "PagesGuild.lua", "PagesCommunity.lua", "PagesRaid.lua", "PagesLoot.lua", "PagesOfficer.lua" }
+-- The files as the addon's own list has them, in its order
+local function Files(dir)
+	local out = {}
+	for line in io.lines(dir .. "LeatherGearSolid.toc") do
+		local file = line:match("^%s*([%w_]+%.lua)%s*$")
+		if file then out[#out + 1] = file end
+	end
+	return out
+end
 clock, timers, clients, sent = 1000, {}, {}, 0
 OBJECTS = {}
 local BASE = 1796100000
@@ -56,6 +64,8 @@ local function Stub(parent)
 		ClearFocus = function(self) local had = self.focus self.focus = false if had and self.handlers.OnEditFocusLost then self.handlers.OnEditFocusLost(self) end end, GetCenter = function() return 0, 0 end,
 		GetEffectiveScale = function() return 1 end, RegisterEvent = function(self, e) if e == "NOPE_EVENT" then error("x") end end,
 		Click = function(self, ...) if self.handlers.OnClick then self.handlers.OnClick(self, ...) end end,
+		-- The game's dropdown keeps what fills its menu: a test can open it and pick every choice
+		SetupMenu = function(self, fn) rawset(self, "menuSetup", fn) end,
 	}
 	OBJECTS[#OBJECTS + 1] = o
 	-- For the preview pictures every other call is kept with what it was given, so a page can be drawn from it
@@ -144,7 +154,11 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 	env.INVTYPE_HEAD = "Head"
 	local version = ADDON_VERSION or "test"
 	env.GetAddOnMetadata = function() return version end
-	env.geterrorhandler = function() return function(e) print("LUA ERROR", e) ERRORS = (ERRORS or 0) + 1 end end
+	-- The game's error handler, which an addon may wrap with its own
+	local handler = function(e) print("LUA ERROR", e) ERRORS = (ERRORS or 0) + 1 end
+	env.geterrorhandler = function() return handler end
+	env.seterrorhandler = function(fn) handler = fn end
+	env.debugstack = function() return "stack" end
 	env.C_Timer = {
 		After = function(d, f) timers[#timers + 1] = { at = clock + d, f = f, c = c } end,
 		NewTicker = function(d, f) local t = { cancelled = false }; local function tick() if t.cancelled then return end f(t) timers[#timers + 1] = { at = clock + d, f = tick, c = c } end; timers[#timers + 1] = { at = clock + d, f = tick, c = c }; t.Cancel = function() t.cancelled = true end; return t end,
@@ -241,7 +255,7 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 	if PREPARE then PREPARE(c) end
 	local ns = {}
 	c.ns = ns
-	for _, file in ipairs(FILES) do
+	for _, file in ipairs(Files(ADDON_DIR or DIR)) do
 		-- ADDON_DIR: another copy of the addon, for a client that runs an older version
 		local chunk = assert(loadfile((ADDON_DIR or DIR) .. file))
 		setfenv(chunk, env)

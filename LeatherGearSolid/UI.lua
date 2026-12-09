@@ -1695,7 +1695,22 @@ end)
 
 SLASH_LEATHERGEARSOLID1 = "/lgs"
 SLASH_LEATHERGEARSOLID2 = "/leathergearsolid"
-SlashCmdList.LEATHERGEARSOLID = function() UI.Toggle() end
+-- /lgs opens the window; /lgs errors lists the addon's own last errors, which the game may have hidden
+SlashCmdList.LEATHERGEARSOLID = function(text)
+	if type(text) == "string" and text:lower():match("^%s*errors") then
+		local list = ns.Errors()
+		if #list == 0 then
+			ns.Print("No errors.")
+			return
+		end
+		for i = 1, math.min(#list, 5) do
+			local e = list[i]
+			ns.Print(("%s %s  %s%s"):format(date("%d %b %H:%M", e.t), e.v or "", e.e, (e.n or 1) > 1 and ("  (" .. e.n .. " times)") or ""))
+		end
+		return
+	end
+	UI.Toggle()
+end
 
 -- Alerts ------------------------------------------------------------------------
 -- Kept in this file and not one of its own: the game only finds a new file of an addon when it starts, so a

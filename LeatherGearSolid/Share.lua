@@ -553,11 +553,23 @@ function Share.Raider(name)
 	if r and (r.c or r.sp) and kinds.R.live(g, r) then return r end
 end
 
+-- The spec the officers set for a player: the one of the player's place in a raid team, else the one kept by
+-- the player's name. Only an officer can change it.
+function Share.SpecOf(name)
+	local row = ns.Store.PlaceOf and ns.Store.PlaceOf(name)
+	local spec = row and ns.Store.RowSpec(row)
+	if spec then return spec end
+	local known = Share.Raider(name)
+	local m = ns.roster[name]
+	return known and known.sp and ns.SpecName((m and m.class) or known.c, known.sp) or nil
+end
+
 -- Written only when it says something new of the player
 function Share.SetRaider(name, class, spec)
 	local g, me = ns.G(), ns.Me()
 	if not g or not ns.IsOfficer(me) or not Named(name) then return false end
 	class, spec = Text(class, 20), Text(spec, 16)
+	spec = spec and ns.SpecName(class or (ns.roster[name] and ns.roster[name].class), spec)
 	local have = Records(g, kinds.R)[name]
 	if (have and have.c or nil) == class and (have and have.sp or nil) == spec then return true end
 	Put("R", name, { by = me, c = class, sp = spec })

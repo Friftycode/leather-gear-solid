@@ -6,18 +6,7 @@ local W, H = UI.CONTENT_W - 1, UI.CONTENT_H - 1
 local PAD = 12
 
 local ROLES = { "Tank", "Off-tank", "Healer", "DPS" }
-local CLASSES = { "Warrior", "Paladin", "Hunter", "Rogue", "Priest", "Shaman", "Mage", "Warlock", "Druid" }
-local SPECS = {
-	Warrior = { "Arms", "Fury", "Protection", "Offspec Tank" },
-	Paladin = { "Holy", "Protection", "Retribution", "Offspec Tank" },
-	Hunter = { "Beast Mastery", "Marksmanship", "Survival" },
-	Rogue = { "Assassination", "Combat", "Subtlety" },
-	Priest = { "Discipline", "Holy", "Shadow" },
-	Shaman = { "Elemental", "Enhancement", "Restoration" },
-	Mage = { "Arcane", "Fire", "Frost" },
-	Warlock = { "Affliction", "Demonology", "Destruction" },
-	Druid = { "Balance", "Feral", "Offspec Tank", "Restoration" },
-}
+local CLASSES, SPECS = ns.CLASSES, ns.SPECS
 
 local function Field(parent, text, x, y)
 	local label = UI.Label(parent, text)
