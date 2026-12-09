@@ -2369,24 +2369,15 @@ do
 		check("edit teams: taken off the teams, the row stays open", SO.TeamTake(id2, 3) == true and SO.Team(id2).rows[3].p == nil and #SO.Team(id2).rows == 10)
 		check("edit teams: put back from the bench", SO.TeamPut(who, t1.id, i1) == true and SO.Team(t1.id).rows[i1].p == who)
 		check("edit teams: a member cannot", A.ns.Store.TeamSwap(t1.id, i1, id2, 3) == false or A.ns.IsOfficer(A.ns.Me()))
-		-- Friends, either way round
-		local g = O.ns.G()
-		g.profiles = g.profiles or {}
+		-- Friends: set by an officer, kept with the officers' notes, either way round
 		local friend
 		for name in pairs(O.ns.roster) do if name ~= who and (not friend or name < friend) then friend = name end end
-		g.profiles[who] = g.profiles[who] or { t = 1, p = {} }
-		g.profiles[who].fr = { friend }
-		local map = O.ns.Share.FriendMap()
-		check("edit teams: friends either way round", friend ~= nil and map[who] ~= nil and map[who][friend] == true and map[friend][who] == true)
-		g.profiles[who].fr = nil
 		local set = O.ns.Share.SetFriends(who, friend:sub(1, 5))
-		map = O.ns.Share.FriendMap()
+		local map = O.ns.Share.FriendMap()
 		check("friends: an officer sets them, a few letters are enough, and they count either way round", type(set) == "table" and set[1] == friend
-			and map[who] and map[who][friend] == true and map[friend][who] == true and not (O.ns.Share.FriendMap(true)[who] or {})[friend])
-		check("friends: a member cannot set them", B.ns.Share.SetFriends(who, friend) == false)
-		O.ns.Share.SetFriends(who, "") Run(1)
-		check("friends: emptied, they are gone", not (O.ns.Share.FriendMap()[who] or {})[friend])
-		g.profiles[who].fr = { friend }
+			and map[who] and map[who][friend] == true and map[friend][who] == true)
+		check("friends: a member cannot set them, nor see them", B.ns.Share.SetFriends(who, friend) == false and next(B.ns.Share.FriendMap()) == nil)
+		check("friends: they go to officers only, with the notes", O.ns.Store.Note(who) == nil and #O.ns.Store.NoteFriends(who) == 1)
 		-- The window: a card for every row of every team, and the bench
 		O.ns.TeamEditor.Open() Run(1)
 		local win = O.ns.TeamEditor.Frame()
@@ -2412,7 +2403,8 @@ do
 		SO.TeamSwap(id2, 1, t1.id, i1) Run(1)
 		win:Hide()
 		SO.TeamRemove(id2) Run(1)
-		g.profiles[who].fr = nil
+		O.ns.Share.SetFriends(who, "") Run(1)
+		check("friends: emptied, they are gone", not (O.ns.Share.FriendMap()[who] or {})[friend])
 		SO.View(view) Run(1)
 	end
 	do

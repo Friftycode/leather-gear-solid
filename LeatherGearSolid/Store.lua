@@ -3045,16 +3045,59 @@ function Store.SetNote(name, text)
 	local have = notes[name]
 	if (have and have.text or "") == text then return true end
 	local t = math.max(ns.Now(), (have and have.t or 0) + 1)
-	notes[name] = { t = t, by = me, text = text }
-	Comm.Send({ k = "NT", r = { { n = name, t = t, by = me, x = text } } }, nil, "OFFICER")
+	notes[name] = { t = t, by = me, text = text, fr = have and have.fr or nil }
+	Comm.Send({ k = "NT", r = { { n = name, t = t, by = me, x = text, f = notes[name].fr } } }, nil, "OFFICER")
 	ns.Fire("NOTES")
+	return true
+end
+
+-- The friends the officers set for a player go with the player's note, to officers alone
+local function CleanFriends(list)
+	if type(list) ~= "table" then return nil end
+	local out = {}
+	for i = 1, 20 do
+		local name = list[i]
+		if type(name) ~= "string" then break end
+		if name ~= "" and #name <= 48 then out[#out + 1] = Name(name) end
+	end
+	return #out > 0 and out or nil
+end
+
+function Store.NoteFriends(name)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) or type(name) ~= "string" then return {} end
+	local n = Notes(g)[name]
+	return n and n.fr or {}
+end
+
+function Store.AllNoteFriends()
+	local g, out = ns.G(), {}
+	if not g or not ns.IsOfficer(ns.Me()) then return out end
+	for name, n in pairs(Notes(g)) do
+		if n.fr then out[name] = n.fr end
+	end
+	return out
+end
+
+function Store.SetNoteFriends(name, list)
+	local g, me = ns.G(), ns.Me()
+	if not g or not ns.IsOfficer(me) or type(name) ~= "string" or #name > 48 then return false end
+	list = CleanFriends(list)
+	local notes = Notes(g)
+	local have = notes[name]
+	if table.concat(have and have.fr or {}, ",") == table.concat(list or {}, ",") then return true end
+	local t = math.max(ns.Now(), (have and have.t or 0) + 1)
+	notes[name] = { t = t, by = me, text = have and have.text or "", fr = list }
+	Comm.Send({ k = "NT", r = { { n = name, t = t, by = me, x = notes[name].text, f = list } } }, nil, "OFFICER")
+	ns.Fire("NOTES")
+	ns.Fire("PROFILES")
 	return true
 end
 
 local function SendNotes(g, since)
 	local list = {}
 	for name, n in pairs(Notes(g)) do
-		if n.t > since then list[#list + 1] = { n = name, t = n.t, by = n.by, x = n.text } end
+		if n.t > since then list[#list + 1] = { n = name, t = n.t, by = n.by, x = n.text, f = n.fr } end
 	end
 	for i = 1, #list, NOTE_BATCH do
 		local batch = {}
@@ -3090,12 +3133,15 @@ ns.Listen("OFFICER_MESSAGE", function(m, sender)
 				and type(r.by) == "string" and type(r.x) == "string" then
 				local have = notes[r.n]
 				if not have or have.t < r.t then
-					notes[r.n] = { t = r.t, by = Name(r.by), text = Trim(r.x, NOTE_MAX) or "" }
+					notes[r.n] = { t = r.t, by = Name(r.by), text = Trim(r.x, NOTE_MAX) or "", fr = CleanFriends(r.f) }
 					changed = true
 				end
 			end
 		end
-		if changed then ns.Fire("NOTES") end
+		if changed then
+			ns.Fire("NOTES")
+			ns.Fire("PROFILES")
+		end
 	end
 end)
 

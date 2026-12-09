@@ -634,6 +634,7 @@ do
 		ns.Listen("RAID", Again)
 		ns.Listen("ROSTER", Again)
 		ns.Listen("PROFILES", Again)
+		ns.Listen("NOTES", Again)
 	end
 
 	ns.TeamEditor = {
@@ -786,10 +787,13 @@ do
 			local professions = who and Share.ProfessionText(who) or ""
 			info.Professions:SetText(professions ~= "" and professions or "Not known")
 			if who and not card.friends:HasFocus() then card.friends:SetText(table.concat(Share.Friends(who), ", ")) end
-			local listed = {}
-			for name in pairs(who and Share.FriendMap(true)[who] or {}) do listed[#listed + 1] = name end
-			table.sort(listed)
-			card.friendsListed:SetText(#listed > 0 and ("On friend lists: " .. table.concat(listed, ", ")) or "On friend lists: none known")
+			-- Set for others with this player among them: either way round counts
+			local also = {}
+			local mine = {}
+			for _, name in ipairs(Share.Friends(who or "")) do mine[name] = true end
+			for name in pairs(who and Share.FriendMap()[who] or {}) do if not mine[name] then also[#also + 1] = name end end
+			table.sort(also)
+			card.friendsListed:SetText(#also > 0 and ("Also set as a friend by: " .. table.concat(also, ", ")) or "")
 			-- An open row has only where it is
 			for key, tile in pairs(card.tiles) do tile:SetShown(who ~= nil or key == "Row" or key == "Group") end
 			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
@@ -1276,7 +1280,7 @@ do
 		end
 		card.friends:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 		card.friends:HookScript("OnEditFocusLost", SaveFriends)
-		UI.Tip(card.friends, "Friends", "Set by the officers: names with a comma between them, a few letters are enough. Those on the player's friend list in the game come by themselves.")
+		UI.Tip(card.friends, "Friends", "Names with a comma between them; a few letters are enough. Only officers see them.")
 		-- Named above the box whatever is in it: a note with no name on it is taken for one of the game's two
 		local noteName = UI.Label(card.noteBox, UI.NOTE)
 		noteName:SetPoint("BOTTOMLEFT", card.noteBox, "TOPLEFT", 0, 4)

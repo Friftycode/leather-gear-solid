@@ -553,58 +553,6 @@ function Share.Raider(name)
 	if r and (r.c or r.sp) and kinds.R.live(g, r) then return r end
 end
 
--- Friends the officers set for a player, beside those the friend lists tell. Kept by the player's name, a
--- list of names; either way round counts, as with the friend lists.
-Define({
-	key = "F", field = "friendsSet", signal = "PROFILES", officer = true,
-	clean = function(_, r, sender)
-		if not Said(r.by, sender) or not Named(r.id) then return nil end
-		local list = {}
-		if type(r.l) == "table" then
-			for i = 1, 20 do
-				local name = r.l[i]
-				if type(name) ~= "string" then break end
-				if Named(name) then list[#list + 1] = Store.Name(name) end
-			end
-		end
-		return { by = Store.Name(r.by), l = list }
-	end,
-})
-
-function Share.Friends(name)
-	local g = ns.G()
-	local r = g and g.friendsSet and g.friendsSet[name]
-	return r and r.l or {}
-end
-
--- Names typed with a comma between them. A few letters are enough for a guild member, as when a player is
--- put on a row; any other name is kept as typed.
-function Share.SetFriends(name, text)
-	local g, me = ns.G(), ns.Me()
-	if not g or not ns.IsOfficer(me) or not Named(name) then return false end
-	local list, seen = {}, {}
-	for part in tostring(text or ""):gmatch("[^,]+") do
-		part = part:gsub("^%s+", ""):gsub("%s+$", "")
-		if part ~= "" and #list < 20 then
-			local lower, found, count = part:lower(), nil, 0
-			for member in pairs(ns.roster) do
-				local l = member:lower()
-				if l == lower then found, count = member, 1 break end
-				if l:sub(1, #lower) == lower then found, count = member, count + 1 end
-			end
-			local friend = count == 1 and found or part
-			if friend ~= name and not seen[friend] then
-				seen[friend] = true
-				list[#list + 1] = friend
-			end
-		end
-	end
-	local have = Share.Friends(name)
-	if table.concat(have, ",") == table.concat(list, ",") then return list end
-	Put("F", name, { by = me, l = list })
-	return list
-end
-
 -- The spec the officers set for a player: the one of the player's place in a raid team, else the one kept by
 -- the player's name. Only an officer can change it.
 function Share.SpecOf(name)
@@ -931,18 +879,7 @@ Define({
 		local mask = type(r.om) == "string" and total and #r.om == total and not r.om:find("[^01]") and r.om or nil
 		-- ow: where the key is. 1 worn, 0 in a bag, 2 in the bank
 		local worn = r.ony == true and (r.ow == 1 or r.ow == 0 or r.ow == 2) and r.ow or nil
-		-- fr: the guildmates on the member's friend list, for the officers putting raid teams together
-		local friends
-		if type(r.fr) == "table" then
-			friends = {}
-			for i = 1, 60 do
-				local name = r.fr[i]
-				if type(name) ~= "string" then break end
-				if Named(name) then friends[#friends + 1] = Store.Name(name) end
-			end
-			if #friends == 0 then friends = nil end
-		end
-		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil, ow = worn, oq = done, ot = total, om = mask, fr = friends }
+		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil, ow = worn, oq = done, ot = total, om = mask }
 	end,
 })
 
@@ -1030,52 +967,10 @@ local function OnyxiaQuests()
 	return done, #chain, table.concat(mask)
 end
 
--- Guildmates on the character's friend list. A Battle.net friend is known by the character they play, so
--- each one seen in the guild is kept for a month, and a friend who logs another character stays a friend.
-local FRIEND_DAYS = 30
-local function OwnFriends()
-	local seen, out, me = {}, {}, ns.Me()
-	local function Add(name)
-		name = type(name) == "string" and ns.Short(name) or nil
-		if name and name ~= me and ns.roster[name] and not seen[name] then
-			seen[name] = true
-			out[#out + 1] = name
-		end
-	end
-	local list = C_FriendList
-	if list and list.GetNumFriends and list.GetFriendInfoByIndex then
-		local ok, n = pcall(list.GetNumFriends)
-		for i = 1, ok and tonumber(n) or 0 do
-			local got, info = pcall(list.GetFriendInfoByIndex, i)
-			if got and type(info) == "table" then Add(info.name) end
-		end
-	end
-	local ui = ns.db and ns.db.ui
-	if ui then
-		if type(ui.bnFriends) ~= "table" then ui.bnFriends = {} end
-		local kept, now = ui.bnFriends, ns.Now()
-		if BNGetNumFriends and C_BattleNet and C_BattleNet.GetFriendAccountInfo then
-			local ok, n = pcall(BNGetNumFriends)
-			for i = 1, ok and tonumber(n) or 0 do
-				local got, info = pcall(C_BattleNet.GetFriendAccountInfo, i)
-				local game = got and type(info) == "table" and info.gameAccountInfo
-				local name = type(game) == "table" and type(game.characterName) == "string" and ns.Short(game.characterName)
-				if name and ns.roster[name] then kept[name] = now end
-			end
-		end
-		for name, t in pairs(kept) do
-			if type(t) ~= "number" or t < now - FRIEND_DAYS * DAY then kept[name] = nil else Add(name) end
-		end
-	end
-	table.sort(out)
-	while #out > 60 do out[#out] = nil end
-	return out
-end
-
-local function Signature(skills, main, ony, oq, ot, om, ow, fr)
+local function Signature(skills, main, ony, oq, ot, om, ow)
 	local parts = {}
 	for i, entry in ipairs(skills) do parts[i] = entry[1] .. entry[2] end
-	return table.concat(parts, ",") .. "|" .. (main or "") .. "|" .. (ony and "1" or "0") .. (ow or "") .. "|" .. (oq or "") .. "/" .. (ot or "") .. "|" .. (om or "") .. "|" .. table.concat(fr or {}, ",")
+	return table.concat(parts, ",") .. "|" .. (main or "") .. "|" .. (ony and "1" or "0") .. (ow or "") .. "|" .. (oq or "") .. "/" .. (ot or "") .. "|" .. (om or "")
 end
 
 -- Sent only when something in it changed
@@ -1093,48 +988,58 @@ function Share.UpdateMe()
 	local oq, ot, om, ow
 	if ony then ow = WearsOnyxiaKey() else oq, ot, om = OnyxiaQuests() end
 	Share.keyAt = ow
-	-- Friends only once the guild's member list is there, so a friend is not taken for someone outside it
-	local fr = ns.rosterReady and OwnFriends() or (g.profiles and g.profiles[me] and g.profiles[me].fr)
-	if fr and #fr == 0 then fr = nil end
 	local have = g.profiles and g.profiles[me]
-	if have and Signature(have.p or {}, have.main, have.ony, have.oq, have.ot, have.om, have.ow, have.fr) == Signature(skills, main, ony, oq, ot, om, ow, fr) then return end
-	Put("P", me, { p = skills, main = main, ony = ony, ow = ow, oq = oq, ot = ot, om = om, fr = fr })
+	if have and Signature(have.p or {}, have.main, have.ony, have.oq, have.ot, have.om, have.ow) == Signature(skills, main, ony, oq, ot, om, ow) then return end
+	Put("P", me, { p = skills, main = main, ony = ony, ow = ow, oq = oq, ot = ot, om = om })
 end
 
--- Who is friends with whom: a friend either way round counts, as one of the two may not run the addon.
--- name -> { friend = true }. lists: only what the friend lists tell, not what the officers set.
-function Share.FriendMap(lists)
-	local g, out = ns.G(), {}
-	if not g then return out end
-	g.profiles = g.profiles or {}
+-- Friends ---------------------------------------------------------------------
+-- Who is friends with whom, as the officers set it. Kept with the officers' notes, so only officers' addons
+-- hold it and only officers see it. Either way round counts: a friend of A is a friend of B too.
+
+function Share.Friends(name)
+	return Store.NoteFriends(name)
+end
+
+-- Names typed with a comma between them. A few letters are enough for a guild member, as when a player is
+-- put on a row; any other name is kept as typed.
+function Share.SetFriends(name, text)
+	if not ns.IsOfficer(ns.Me()) or not Named(name) then return false end
+	local list, seen = {}, {}
+	for part in tostring(text or ""):gmatch("[^,]+") do
+		part = part:gsub("^%s+", ""):gsub("%s+$", "")
+		if part ~= "" and #list < 20 then
+			local lower, found, count = part:lower(), nil, 0
+			for member in pairs(ns.roster) do
+				local l = member:lower()
+				if l == lower then found, count = member, 1 break end
+				if l:sub(1, #lower) == lower then found, count = member, count + 1 end
+			end
+			local friend = count == 1 and found or part
+			if friend ~= name and not seen[friend] then
+				seen[friend] = true
+				list[#list + 1] = friend
+			end
+		end
+	end
+	if not Store.SetNoteFriends(name, list) then return false end
+	return list
+end
+
+-- name -> { friend = true }, both ways round
+function Share.FriendMap()
+	local out = {}
 	local function Link(a, b)
 		if a == b then return end
 		out[a] = out[a] or {}
 		out[b] = out[b] or {}
 		out[a][b], out[b][a] = true, true
 	end
-	for name, p in pairs(g.profiles) do
-		if type(p) == "table" and type(p.fr) == "table" then
-			for _, friend in ipairs(p.fr) do Link(name, friend) end
-		end
-	end
-	if not lists then
-		for name, r in pairs(type(g.friendsSet) == "table" and g.friendsSet or {}) do
-			if type(r) == "table" and type(r.l) == "table" then
-				for _, friend in ipairs(r.l) do Link(name, friend) end
-			end
-		end
+	for name, list in pairs(Store.AllNoteFriends()) do
+		for _, friend in ipairs(list) do Link(name, friend) end
 	end
 	return out
 end
-
--- A friend added or gone: told the guild a little later, once the list has settled
-local function FriendsChanged()
-	if not ns.rosterReady then return end
-	ns.Debounce("friends", 20, Share.UpdateMe)
-end
-ns.On("FRIENDLIST_UPDATE", FriendsChanged)
-ns.On("BN_FRIEND_INFO_CHANGED", FriendsChanged)
 
 function Share.Profile(name)
 	local g = ns.G()
