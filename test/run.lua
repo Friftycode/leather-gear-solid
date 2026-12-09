@@ -2430,7 +2430,7 @@ do
 		SO.View(nil)
 	end
 	check("place panel: the player's name stands beside the place's number", card.title:GetText() == "Row " .. a and card.who:GetText() == SO.Team().rows[a].p)
-	check("place panel: tells about the player and changes nothing", card.tools ~= nil and not card.tools:IsShown() and card.info.Row:GetText():find("row " .. a, 1, true) ~= nil and card.info.Rank:GetText() ~= "")
+	check("place panel: tells about the player and changes nothing", card.tools ~= nil and not card.tools:IsShown() and card.info.Row:GetText():find("row " .. a, 1, true) ~= nil and card.info.Rank:GetText() ~= "" and card.class:GetText() ~= "")
 	card.pick:Click() Run(1)
 	local list, seenSelf, placedAfter = card.members.list, false, true
 	for i, d in ipairs(list) do

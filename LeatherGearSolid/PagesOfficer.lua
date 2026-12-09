@@ -52,6 +52,22 @@ do
 	local benchShown = true
 	local Build, Paint
 
+	-- The game's own role icons, as in the group finder: tank, healer, damage
+	local ROLE_ICON = "|TInterface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES:14:14:0:0:64:64:%s|t"
+	local TANK_ICON, HEAL_ICON, DPS_ICON = ROLE_ICON:format("0:19:22:41"), ROLE_ICON:format("20:39:1:20"), ROLE_ICON:format("20:39:22:41")
+
+	-- Tanks, healers and damage among the players on rows first to last
+	local function Roles(rows, first, last)
+		local t, h, d = 0, 0, 0
+		for i = first, last do
+			local row = rows[i]
+			if row and row.p then
+				if row.r == "Tank" or row.r == "Off-tank" then t = t + 1 elseif row.r == "Healer" then h = h + 1 else d = d + 1 end
+			end
+		end
+		return ("%s %d  %s %d  %s %d"):format(TANK_ICON, t, HEAL_ICON, h, DPS_ICON, d)
+	end
+
 	local function Hex(color)
 		return ("|cff%02x%02x%02x"):format(math.floor(color[1] * 255), math.floor(color[2] * 255), math.floor(color[3] * 255))
 	end
@@ -363,7 +379,7 @@ do
 		used, usedLabels = 0, 0
 		friends = Share.FriendMap and Share.FriendMap() or {}
 		placedAt = {}
-		local teams, main = Store.Teams()
+		local teams = Store.Teams()
 		for _, team in ipairs(teams) do
 			for i, row in ipairs(team.rows) do
 				if row.p and not placedAt[row.p] then placedAt[row.p] = ("%s, row %d"):format(team.name, i) end
@@ -373,14 +389,14 @@ do
 		for _, team in ipairs(teams) do
 			local filled = 0
 			for _, row in ipairs(team.rows) do if row.p then filled = filled + 1 end end
-			Label(team.name .. (team.id == main and "  |cff948a78Main|r" or ""), 0, y, "title", C.accent)
-			Label(("%d / %d"):format(filled, #team.rows), INNER_W, y + 4, "small", C.muted, "RIGHT")
+			Label(team.name, 0, y, "title", C.accent)
+			Label(Roles(team.rows, 1, #team.rows) .. ("     %d / %d"):format(filled, #team.rows), INNER_W, y + 4, "body", C.sec, "RIGHT")
 			y = y + 26
 			local groups = math.ceil(#team.rows / 5)
 			for gi = 1, groups do
 				local x = ((gi - 1) % COLS) * (CARD_W + GAP)
 				local top = y + math.floor((gi - 1) / COLS) * GROUP_H
-				Label(("Group %d"):format(gi), x + CARD_W / 2, top, "bold", C.sec, "CENTER")
+				Label(("Group %d    "):format(gi) .. Roles(team.rows, (gi - 1) * 5 + 1, gi * 5), x + CARD_W / 2, top, "bold", C.sec, "CENTER")
 				for k = 1, 5 do
 					local at = (gi - 1) * 5 + k
 					local row = team.rows[at]
@@ -725,29 +741,28 @@ do
 			local profile = who and Share.Profile(who)
 			local spec = Store.RowSpec(row)
 			local class = m and m.class or row.pc
-			info.Class:SetText(who and ((class or "") .. (spec and ("  " .. spec) or "")) or ("Open, wants " .. (row.c[1] and table.concat(row.c, ", ") or "any class")))
-			if who then info.Class:SetTextColor(ns.ClassColor(who)) else info.Class:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
-			info.Row:SetText(("%s, %s row %d, group %d"):format(row.r, raid and raid.name or "", picked, math.ceil(picked / 5)))
-			info.Rank:SetText(m and (m.rank .. ((m.level or 0) > 0 and ("  level " .. m.level) or "")) or (who and "Not in the guild" or ""))
-			info.Status:SetText(m and (m.online and ("Online" .. (m.zone ~= "" and (", " .. m.zone) or "")) or (m.away and (m.away >= 48 and ("Offline, %d days"):format(math.floor(m.away / 24)) or ("Offline, %d hours"):format(math.max(1, math.floor(m.away)))) or "Offline")) or "")
-			info.Main:SetText(profile and profile.main and ("Alt of " .. profile.main) or (who and "Main" or ""))
-			local professions = who and Share.ProfessionText(who) or ""
-			info.Professions:SetText(professions ~= "" and professions or (who and "Not known" or ""))
+			card.class:SetText(who and ((class or "") .. (spec and (", " .. spec) or "")) or ("Open " .. row.r .. " row, wants " .. (row.c[1] and table.concat(row.c, ", ") or "any class")))
+			if who then card.class:SetTextColor(ns.ClassColor(who)) else card.class:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
+			info.Row:SetText(("%s, row %d"):format(raid and raid.name or "", picked))
+			info.Group:SetText(("Group %d, %s"):format(math.ceil(picked / 5), row.r))
+			info.Rank:SetText(m and m.rank or (who and "Not in the guild" or ""))
+			info.Level:SetText(m and (m.level or 0) > 0 and tostring(m.level) or "")
+			info.Status:SetText(m and (m.online and (m.zone ~= "" and m.zone or "Online") or (m.away and (m.away >= 48 and ("Away %d days"):format(math.floor(m.away / 24)) or ("Away %d hours"):format(math.max(1, math.floor(m.away)))) or "Offline")) or "")
+			if m and m.online then info.Status:SetTextColor(C.good[1], C.good[2], C.good[3]) else info.Status:SetTextColor(C.text[1], C.text[2], C.text[3]) end
+			info["Main or alt"]:SetText(profile and profile.main and ("Alt of " .. profile.main) or (who and "Main" or ""))
 			local came, taken = 0, 0
 			if who then came, taken = Share.Attendance(who) end
-			info.Attendance:SetText(who and (taken > 0 and ("%d of %d raid nights"):format(came, taken) or "No raid nights yet") or "")
+			info.Attendance:SetText(who and (taken > 0 and ("%d of %d nights"):format(came, taken) or "None yet") or "")
 			info["Onyxia key"]:SetText(who and Share.OnyxiaText(profile, "Yes", "Not known") or "")
+			info["Raid lead"]:SetText(who and (row.ld and "Yes" or "No") or "")
+			local professions = who and Share.ProfessionText(who) or ""
+			info.Professions:SetText(professions ~= "" and professions or "Not known")
 			local list = {}
 			for name in pairs(who and Share.FriendMap and Share.FriendMap()[who] or {}) do list[#list + 1] = name end
 			table.sort(list)
-			info.Friends:SetText(who and (#list > 0 and table.concat(list, ", ") or "None known") or "")
-			-- An open row has only what it wants and where it is
-			for i, key in ipairs(card.infoKeys) do
-				if i > 2 then
-					info[i]:SetShown(who ~= nil)
-					info[key]:SetShown(who ~= nil)
-				end
-			end
+			info.Friends:SetText(#list > 0 and table.concat(list, ", ") or "None known")
+			-- An open row has only where it is
+			for key, tile in pairs(card.tiles) do tile:SetShown(who ~= nil or key == "Row" or key == "Group") end
 			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
 			card.pickLabel:SetText(row.p and "Swap with another raider" or "Put a guild member here")
 			-- A place Add row put there over the team's size can be taken away again; no other can
@@ -1051,7 +1066,7 @@ do
 		local wants = UI.Text(tools, "bold", C.accent)
 		wants:SetPoint("TOPLEFT", 0, WANTS_Y)
 		wants:SetText("Selected row wants")
-		Field(body, "Role", ColX(1), WANTS_Y - 22)
+		Field(tools, "Role", ColX(1), WANTS_Y - 22)
 		card.role = UI.Dropdown(tools, COL_W, function(root)
 			for _, role in ipairs(ROLES) do
 				root:CreateRadio(role, function()
@@ -1074,7 +1089,7 @@ do
 				roleButtons[i] = b
 			end
 		end
-		Field(body, "Classes", ColX(2), WANTS_Y - 22)
+		Field(tools, "Classes", ColX(2), WANTS_Y - 22)
 		card.classes = UI.Dropdown(tools, COL_W, function(root)
 			for _, class in ipairs(CLASSES) do
 				root:CreateCheckbox(class, function()
@@ -1102,7 +1117,7 @@ do
 				classChips[i] = b
 			end
 		end
-		Field(body, "Spec", ColX(3), WANTS_Y - 22)
+		Field(tools, "Spec", ColX(3), WANTS_Y - 22)
 		card.spec = UI.Edit(tools, COL_W - 4, 22, "Holy, Ret ...")
 		card.spec:SetPoint("TOPLEFT", ColX(3) + 4, WANTS_Y - 38)
 		card.spec:SetMaxLetters(16)
@@ -1178,21 +1193,36 @@ do
 		-- What only officers and the guild master read about the player
 		-- Three rows in view; a longer note scrolls
 		card.note, card.noteBox = UI.NoteArea(body, RIGHT_W - 4, 3, nil, Store.NOTE_MAX)
-		card.noteBox:SetPoint("TOPLEFT", 0, -262)
-		-- About the player: one line each, the name of it on the left
-		card.info = {}
-		card.infoKeys = { "Class", "Row", "Rank", "Status", "Main", "Professions", "Attendance", "Onyxia key", "Friends" }
-		for i, key in ipairs(card.infoKeys) do
-			local name = UI.Text(body, "small", C.muted)
-			name:SetPoint("TOPLEFT", 0, -50 - (i - 1) * 21)
-			name:SetText(key)
-			local value = UI.Text(body, "body")
-			value:SetPoint("TOPLEFT", 96, -48 - (i - 1) * 21)
-			value:SetPoint("RIGHT", -4, 0)
-			value:SetWordWrap(false)
+		card.noteBox:SetPoint("TOPLEFT", 0, -372)
+		-- About the player: the class and spec under the name, then tiles of three across, then the two
+		-- that can be long the whole width
+		card.class = UI.Text(body, "bold")
+		card.class:SetPoint("TOPLEFT", 0, -44)
+		card.info, card.tiles = {}, {}
+		local TILE_GAP = 8
+		local TILE_W = math.floor((RIGHT_W - 4 - 2 * TILE_GAP) / 3)
+		local function Tile(key, x, y, w, h)
+			local tile = CreateFrame("Frame", nil, body)
+			tile:SetPoint("TOPLEFT", x, y)
+			tile:SetSize(w, h)
+			UI.Box(tile, { 1, 1, 1, 0.04 }, C.line)
+			local name = UI.Label(tile, key)
+			name:SetPoint("TOPLEFT", 8, -6)
+			local value = UI.Text(tile, "body")
+			value:SetPoint("TOPLEFT", 8, -22)
+			value:SetPoint("RIGHT", -8, 0)
+			value:SetJustifyV("TOP")
+			value:SetWordWrap(h > 44)
+			if h > 44 then value:SetHeight(h - 28) end
 			card.info[key] = value
-			card.info[i] = name
+			card.tiles[key] = tile
 		end
+		local grid = { "Row", "Group", "Rank", "Level", "Status", "Main or alt", "Attendance", "Onyxia key", "Raid lead" }
+		for i, key in ipairs(grid) do
+			Tile(key, ((i - 1) % 3) * (TILE_W + TILE_GAP), -70 - math.floor((i - 1) / 3) * (44 + TILE_GAP), TILE_W, 44)
+		end
+		Tile("Professions", 0, -226, RIGHT_W - 4, 54)
+		Tile("Friends", 0, -288, RIGHT_W - 4, 54)
 		-- Named above the box whatever is in it: a note with no name on it is taken for one of the game's two
 		local noteName = UI.Label(card.noteBox, UI.NOTE)
 		noteName:SetPoint("BOTTOMLEFT", card.noteBox, "TOPLEFT", 0, 4)
