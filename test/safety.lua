@@ -1,5 +1,5 @@
--- What a changed addon, an older version, a second character or an officer who was away can do to the guild's
--- data, and what the addon does about it. Run on its own (lua test/safety.lua) or at the end of test/run.lua.
+-- What a changed addon, an older version, a second character or an absent officer can do to the
+-- guild's data. Run alone (lua test/safety.lua) or at the end of test/run.lua.
 ROOT = ROOT or (arg and arg[0] and arg[0]:match("^(.*)test/[^/]+$")) or "./"
 dofile(ROOT .. "test/mock.lua")
 math.randomseed(SEED or 7)
@@ -17,7 +17,7 @@ local function boot(c)
 	Event(c, "GUILD_ROSTER_UPDATE")
 	return c
 end
--- The game closed: the character is heard no more and nothing of it runs
+-- The game closed: the character neither hears nor runs anything
 local function quit(c)
 	c.gone = true
 	for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
@@ -33,8 +33,8 @@ local function copy(v)
 end
 local function printed(c, text) local n = 0 for _, line in ipairs(c.printed) do if line:find(text, 1, true) then n = n + 1 end end return n end
 
--- A guild of its own for each part, so that none leans on what another left behind.
--- setup: what the game says to every client of this guild before the addon loads (ranks, whispers)
+-- A fresh guild for each part, so no part depends on what another left behind.
+-- setup: what the game tells each client before the addon loads (ranks, whispers)
 local function Guild(setup)
 	clients, timers = {}, {}
 	GUILD_SAID, OFFICER_SAID, WHISPERED, WHISPERS = nil, nil, nil, 0
@@ -54,7 +54,7 @@ local function Guild(setup)
 	return Join, roster
 end
 
--- Every whole message said on a channel, put together again as a receiver does: { from, to, m }
+-- Every whole message sent on a channel, reassembled as a receiver does: { from, to, m }
 local function Said(log, decode)
 	local parts, out = {}, {}
 	for _, said in ipairs(log or {}) do
@@ -78,7 +78,7 @@ local function Kinds(log, decode)
 end
 local function Text(c, name) return table.concat(c.ns.Store.List(name), ",") end
 
--- 1. A second character of the same account ------------------------------------------------------------
+-- 1. A second character of the same account
 do
 	local Join = Guild()
 	local O = Join("Olan Pike")
@@ -94,7 +94,7 @@ do
 	check("alt: logging in on another character of the account leaves the first one's wishlist alone", kept ~= nil and kept.items ~= nil and #kept.items == 3 and kept.salt ~= nil)
 	alt.ns.Store.Add(201)
 	Run(10)
-	-- An officer passes on what the guild holds of the first character's list: a hash, as of anyone's
+	-- An officer passes on the first character's list as a hash, as for anyone
 	O.ns.Comm.Send({ k = "W", n = "Mira Dale", t = now(O) + 5, h = ("ab"):rep(16), c = 3 })
 	Run(10)
 	kept = db.guilds[GUILD].wish["Mira Dale"]
@@ -106,7 +106,7 @@ do
 	check("alt: and the second character's own list is kept as well", #(db.guilds[GUILD].wish["Mira Alt"].items or {}) == 1)
 end
 
--- 2. A member with a changed addon ---------------------------------------------------------------------
+-- 2. A member with a changed addon
 do
 	local Join = Guild()
 	local O, M, P = Join("Olan Pike"), Join("Mira Dale"), Join("Pell Voss")
@@ -144,7 +144,7 @@ do
 	check("changed addon: a row of made-up groups is one line in chat, not six", printed(M, "is forming a group") - lines == 1, printed(M, "is forming a group") - lines)
 end
 
--- 3. Someone outside the guild with an officer's name ---------------------------------------------------
+-- 3. Someone outside the guild with an officer's name
 do
 	local Join = Guild()
 	local O, M = Join("Olan Pike"), Join("Mira Dale")
@@ -154,7 +154,7 @@ do
 	O.ns.Store.SetLock(true)
 	Run(30)
 	check("impostor: the lists are locked and the officer holds the member's", #O.ns.Store.List("Mira Dale") == 2)
-	-- The same first name and surname, on another server: the game lets anyone whisper anyone
+	-- Same name on another server: the game lets anyone whisper anyone
 	local X = boot(NewClient("Olan", "Pike", "Other Guild", 0, { { "Olan Pike", 0, "Rogue" } }))
 	X.realm = "99"
 	Run(30)
@@ -164,7 +164,7 @@ do
 	check("impostor: a whisper from outside the guild under an officer's name changes no list", #mine == 2 and mine[1] == 101, #mine)
 end
 
--- 4. An officer who was away when the lists were locked --------------------------------------------------
+-- 4. An officer who was away when the lists were locked
 do
 	local Join = Guild()
 	local O, M = Join("Olan Pike"), Join("Mira Dale")
@@ -180,7 +180,7 @@ do
 	Run(200)
 	check("away officer: the lists locked by themselves and the officer who was on holds the member's list", O.ns.Store.Locked() and #O.ns.Store.List("Mira Dale") == 2)
 	local sealed = G(O).seal.at
-	-- The member logs off: from here on her list is only where an officer holds it
+	-- The member logs off: only an officer holds her list now
 	quit(M)
 	-- Six times over, each time knowing only what she knew when she left
 	for round = 1, 6 do
@@ -196,7 +196,7 @@ do
 	check("away officer: she is handed the same seal and the list", G(late).seal.at == sealed and #late.ns.Store.List("Mira Dale") == 2)
 end
 
--- 5. A list changed while no officer could hear of it ----------------------------------------------------
+-- 5. A list changed while no officer could hear of it
 do
 	local Join = Guild()
 	local O, M, P = Join("Olan Pike"), Join("Mira Dale"), Join("Pell Voss")
@@ -259,7 +259,7 @@ do
 	check("unheard list: on both computers", Text(O, "Mira Dale") == "101,102" and Text(M, "Mira Dale") == "101,102" and (M.ns.Store.Delivery()) == "changed")
 end
 
--- 6. A list left by an officer, and a member who lost their saved data -------------------------------------
+-- 6. A list left by an officer, and a member who lost their saved data
 do
 	local Join = Guild()
 	local O, M, P = Join("Olan Pike"), Join("Mira Dale"), Join("Pell Voss")
@@ -284,7 +284,7 @@ do
 	P.ns.Store.Hello() O.ns.Store.Hello()
 	Run(60)
 	check("left list: and it is not asked for again", O.ns.Store.Late()["Pell Voss"] == nil and (Kinds(GUILD_SAID, O.ns.Comm.Decode).LQ or 0) == asked)
-	-- Her saved data are gone: a new computer, or the game installed again
+	-- Her saved data are gone (new computer or reinstall)
 	quit(M)
 	M = Join("Mira Dale")
 	Run(120)
@@ -299,7 +299,7 @@ do
 	check("lost data: what is handed back has to give the sealed hash", Text(M, "Mira Dale") ~= "999")
 end
 
--- 7. Two officers who each locked the lists ---------------------------------------------------------------
+-- 7. Two officers who each locked the lists
 do
 	local Join = Guild()
 	local O, D, M, P = Join("Olan Pike"), Join("Odda Rune"), Join("Mira Dale"), Join("Pell Voss")
@@ -316,7 +316,8 @@ do
 	local first = G(O).seal.at
 	local odb = O.env.LeatherGearSolidDB
 	quit(O) quit(M) quit(P)
-	-- The second officer was away for all of it, meets nobody who can tell her, and locks the lists herself
+	-- The second officer was away throughout, meets nobody who can tell her, and locks the lists
+	-- herself
 	D = Join("Odda Rune", ddb)
 	Run(70)
 	D.ns.Store.SetLock(true)
@@ -329,9 +330,9 @@ do
 	check("two seals: and is passed on to the second officer, with the members still away", Text(D, "Mira Dale") == "101,102" and Text(D, "Pell Voss") == "301,303")
 end
 
--- 8. Officer chat read further down the ranks than the officers ---------------------------------------------
+-- 8. Officer chat read further down the ranks than the officers
 do
-	-- Rank 3 reads officer chat without being an officer: what is said on the officers' channel reaches it
+	-- Rank 3 reads officer chat without being an officer, so it hears the officers' channel
 	local Join = Guild(function(c, rank)
 		c.readsOfficerChat = function(index) return index <= 1 or index == 3 end
 		c.officerChat = rank <= 1 or rank == 3
@@ -367,7 +368,7 @@ do
 	check("wide officer chat: the lists went by whisper", whispered > 0, whispered)
 end
 
--- 9. Where the officers' channel is theirs alone, it is used ------------------------------------------------
+-- 9. Where the officers' channel is theirs alone, it is used
 do
 	local Join = Guild()
 	local O, M = Join("Olan Pike"), Join("Mira Dale")
@@ -383,7 +384,7 @@ do
 	check("officers' channel: private by the guild's ranks, it carries the lists between officers", O.ns.OfficerChannelPrivate() == true and Text(D, "Mira Dale") == "101" and (officers.WL or 0) > 0)
 end
 
--- 10. Whether the game carries whispers between addons ----------------------------------------------------
+-- 10. Whether the game carries whispers between addons
 do
 	local Join = Guild()
 	local O = Join("Olan Pike")
@@ -406,7 +407,7 @@ do
 	check("whisper test: three tries and no more", WHISPERS == 3, WHISPERS)
 end
 
--- 11. The options the officers set for the guild -----------------------------------------------------------
+-- 11. The options the officers set for the guild
 do
 	local Join = Guild()
 	local O, M, P = Join("Olan Pike"), Join("Mira Dale"), Join("Pell Voss")
@@ -461,7 +462,7 @@ do
 	check("rules: taken away again, they are as the addon has them", M.ns.Store.Opt("first") == true and M.ns.Store.Opt("tie") == "roll" and M.ns.Store.Prio("Mira Dale", 102) == 2)
 end
 
--- 12. The lock time and an addon of before -----------------------------------------------------------------
+-- 12. The lock time and an older addon
 do
 	local Join = Guild()
 	local O, D, M = Join("Olan Pike"), Join("Odda Rune"), Join("Mira Dale")
@@ -479,7 +480,7 @@ do
 		end
 	end
 	check("lock time: said under a name an addon of before does not read, so that it cannot lock the lists its own way", old == 0 and new > 0 and M.ns.Store.LockAt() == at)
-	-- An officer on an addon of before sets one: it is taken, and said again the new way by an officer here
+	-- An officer on an older addon sets one: taken, and restated the new way by an officer here
 	local later = at + 1800
 	D.ns.Comm.Send({ k = "S", t = now(D) + 1, by = "Odda Rune", lock = false, la = later })
 	Run(10)
@@ -492,7 +493,7 @@ do
 	end
 	check("lock time: and is said again the new way by the next officer's hello", last ~= nil and last.lt == later and last.la == nil and M.ns.Store.LockAt() == later)
 
-	-- An officer on an addon of before locks the lists: a lock and no seal
+	-- An officer on an older addon locks the lists: a lock and no seal
 	D.ns.Comm.Send({ k = "S", t = now(D) + 2, by = "Odda Rune", lock = true })
 	Run(30)
 	check("old lock: locked by an addon of before, the lists are locked and nothing is sealed", M.ns.Store.Locked() and O.ns.Store.SealInfo() == nil and Text(O, "Mira Dale") == "")
@@ -500,7 +501,7 @@ do
 	check("old lock: an officer's addon here seals them, and the lists are shown to the officers", O.ns.Store.SealInfo() ~= nil and Text(O, "Mira Dale") == "101" and Text(D, "Mira Dale") == "101", Text(O, "Mira Dale"))
 end
 
--- 13. Who keeps the shown lists ------------------------------------------------------------------------------
+-- 13. Who keeps the shown lists
 do
 	local Join, roster = Guild()
 	local O, M = Join("Olan Pike"), Join("Mira Dale")
@@ -557,7 +558,7 @@ do
 	check("slow ranks: and once it has, the officer reads them again", R.ns.RankKnown() and Text(R, "Mira Dale") == "101")
 end
 
--- 14. The lists locking by themselves -------------------------------------------------------------------
+-- 14. The lists locking by themselves
 do
 	local Join = Guild()
 	local G1, O, D, M = Join("Gina Marsh"), Join("Olan Pike"), Join("Odda Rune"), Join("Mira Dale")
@@ -579,7 +580,7 @@ do
 	check("auto lock: after the lock time the member can change nothing", M.ns.Store.Add(103) == false)
 end
 do
-	-- Nobody online at the lock time: the first officer to log in afterwards locks, once the guild has answered
+	-- Nobody online at the lock time: the first officer to log in later locks, once the guild answered
 	local Join = Guild()
 	local O, M = Join("Olan Pike"), Join("Mira Dale")
 	Run(60)
@@ -626,7 +627,7 @@ do
 	check("newer lock: and then the lists lock", G(O).settings.lock == true and O.ns.Store.SealInfo() ~= nil)
 end
 
--- 15. Alerts ------------------------------------------------------------------------------------------------
+-- 15. Alerts
 do
 	local Join = Guild()
 	local O, M, P = Join("Olan Pike"), Join("Mira Dale"), Join("Pell Voss")
@@ -757,7 +758,7 @@ do
 	check("no whispers: and the lock line on the officers' page says so", O.ns.lockRows.lock.note.text:find("No list can arrive", 1, true) ~= nil, O.ns.lockRows.lock.note.text)
 end
 
--- 16. The pages ----------------------------------------------------------------------------------------------
+-- 16. The pages
 do
 	local Join = Guild()
 	local O, M, P = Join("Olan Pike"), Join("Mira Dale"), Join("Pell Voss")
@@ -821,7 +822,7 @@ do
 	check("pages: alerts can be turned off under Settings", settings ~= nil and M.ns.Alerts.On() == true)
 end
 
--- 17. The wishlist number an item was handed out on --------------------------------------------------------
+-- 17. The wishlist number an item was handed out on
 do
 	local Join = Guild()
 	local O, D, M, P = Join("Olan Pike"), Join("Odda Rune"), Join("Mira Dale"), Join("Pell Voss")
@@ -848,7 +849,6 @@ do
 	check("award number: the other officer holds it and counts the same", G(D).prio ~= nil and G(D).prio[id] ~= nil and G(D).prio[id].p == 1 and D.ns.Store.UsedFirst("Mira Dale")
 		and D.ns.Store.Prio("Mira Dale", 102) == 2 and D.ns.Store.AwardNumber(G(D).awards[id]) == 1)
 	check("award number: a member counts nothing of another's from it", not P.ns.Store.UsedFirst("Mira Dale"))
-	-- The pages
 	O.ns.UI.Open("history") Run(1)
 	M.ns.UI.Open("history") Run(1)
 	local officerRow, memberRow = O.ns.lootHistory().list[1], M.ns.lootHistory().list[1]
@@ -872,7 +872,7 @@ do
 	local won = 0
 	for _ in pairs(G(P).won or {}) do won = won + 1 end
 	check("award number: she is told both of her own when she is back", won == 2 and P.ns.Store.UsedFirst("Pell Voss"), won)
-	-- An officer on an addon of before says the number with the award, to everyone
+	-- An officer on an older addon announces the number with the award, to everyone
 	local now1 = now(D)
 	D.ns.Comm.Send({ k = "A", r = { { id = now1 .. "-102-Mira Dale", t = now1, at = now1, item = 102, to = "Mira Dale", by = "Odda Rune", p = 2 } } })
 	Run(10)
@@ -880,7 +880,7 @@ do
 	check("award number: said to the whole guild by an officer's addon of before, it is taken off the award on a member's computer", G(P).awards[old] ~= nil and G(P).awards[old].p == nil
 		and (G(P).won or {})[old] == nil and G(P).prio == nil)
 	check("award number: and kept by the officers, apart from the award", G(O).awards[old].p == nil and G(O).prio[old] ~= nil and G(O).prio[old].p == 2)
-	-- What an addon of before left in the saved data
+	-- What an older addon left in the saved data
 	local g = G(P)
 	g.awards[old].p = 2
 	g.awards["1-5-Pell Voss"] = { id = "1-5-Pell Voss", t = 1, at = 1, item = 5, to = "Pell Voss", by = "Olan Pike", p = 3 }
@@ -890,7 +890,7 @@ do
 		and g.won["1-5-Pell Voss"] == 3 and g.won[old] == nil and g.prio == nil)
 end
 do
-	-- Officer chat read further down the ranks: the numbers go by whisper as the lists do
+	-- Officer chat read lower down the ranks: the numbers go by whisper, as the lists do
 	local Join = Guild(function(c, rank)
 		c.readsOfficerChat = function(index) return index <= 1 or index == 3 end
 		c.officerChat = rank <= 1 or rank == 3
@@ -932,8 +932,8 @@ do
 	check("award number: stepped down, they are gone from it", odb.guilds[GUILD].prio == nil)
 end
 
--- 18. Votes and answers in another member's name -----------------------------------------------------------
--- The X records of a kind that went over the guild channel after the first `from` messages: { from, r }
+-- 18. Votes and answers in another member's name
+-- The X records of a kind sent on the guild channel after the first `from` messages: { from, r }
 local function Records(c, kind, from)
 	local out, n = {}, 0
 	for _, said in ipairs(GUILD_SAID or {}) do
@@ -965,8 +965,8 @@ do
 	Run(15)
 	M.ns.Share.Vote(poll, 1) M.ns.Share.Sign(night, "yes")
 	Run(15)
-	-- Pell's changed addon: a vote and an answer for Rook, who does not run the addon, and a vote and an answer
-	-- for Mira that say something else than her own
+	-- Pell's changed addon: a vote and an answer for Rook, who does not run the addon, and for
+	-- Mira, contradicting her own
 	local t, asked, planned = now(P) + 5, G(P).polls[poll].at, G(P).events[night].at
 	P.ns.Comm.Send({ k = "X", c = "Y", r = { { id = poll .. "/Rook Tarn", t = t, n = "Rook Tarn", e = poll, c = 2, at = asked }, { id = poll .. "/Mira Dale", t = t, n = "Mira Dale", e = poll, c = 2, at = asked } } })
 	P.ns.Comm.Send({ k = "X", c = "G", r = { { id = night .. "/Rook Tarn", t = t, n = "Rook Tarn", e = night, s = "no", at = planned }, { id = night .. "/Mira Dale", t = t, n = "Mira Dale", e = night, s = "no", at = planned } } })
@@ -1000,14 +1000,14 @@ do
 	counts, total, unsure = O.ns.Share.Tally(poll)
 	check("another's name: a vote under an id that is not its own poll and name is taken by nobody", total == 1 and counts[1] == 1 and unsure == 1 and G(O).votes["any/thing"] == nil
 		and ((G(O).maybe or {}).Y or {})["any/thing"] == nil and G(N).votes[poll .. "/Mira Dale"].n == "Mira Dale" and G(N).votes[poll .. "/Mira Dale"].c == 1 and count(G(O).votes) == count(before), total)
-	-- One that an older version took: it is held, and counts for nothing
+	-- One an older version accepted: held, and counts for nothing
 	G(N).votes["old/stuffed"] = { id = "old/stuffed", t = now(N) - 50, n = "Pell Voss", e = poll, c = 2, at = asked }
 	G(N).signups["old/stuffed"] = { id = "old/stuffed", t = now(N) - 50, n = "Pell Voss", e = night, s = "no", at = planned }
 	counts, total = N.ns.Share.Tally(poll)
 	check("another's name: a second vote of one member that an older version took is not counted", total == 1 and counts[2] == 0 and N.ns.Counts(night).no == 0, total)
 	G(N).votes["old/stuffed"], G(N).signups["old/stuffed"] = nil, nil
 
-	-- What goes over the guild channel: an officer's addon says of each vote it passes on that it counts
+	-- An officer's addon marks each vote it passes on over the guild channel as counting
 	local mark = #GUILD_SAID
 	O.ns.Share.Vote(poll, 2)
 	Run(10)
@@ -1043,8 +1043,8 @@ do
 	Run(40)
 	check("own name: a vote in a member's own name that her addon did not write is not hers", M.ns.Share.MyVote(poll) == nil and G(M).votes[poll .. "/Mira Dale"] == nil
 		and select(2, M.ns.Share.Tally(poll)) == 0 and select(3, M.ns.Share.Tally(poll)) == 2, select(3, M.ns.Share.Tally(poll)))
-	-- She logs out and Pell too. On her other character, with an officer who holds nothing of it, hers is the only
-	-- addon that can pass the two on: from the very character one of them names.
+	-- Both log out. On her alt, with an officer who holds none of it, only her addon can pass the two
+	-- on, from the very character one of them names.
 	local mdb = M.env.LeatherGearSolidDB
 	quit(M) quit(P)
 	local A = Join("Mira Alt", mdb)
@@ -1141,8 +1141,8 @@ do
 	local counts, total, unsure = O.ns.Share.Tally(poll)
 	check("officer logs in: with the member online her vote and her answer count at once", total == 1 and counts[1] == 1 and unsure == 0 and O.ns.Counts(night).maybe == 1 and O.ns.Counts(night).unsure == 0, total .. " " .. unsure)
 
-	-- The officer holds her vote only as a guildmate passed it, and she is on: nothing differs between what the
-	-- two hold, so the officer's addon asks for it by name, once, and she says it
+	-- The officer holds her vote only as passed on by a guildmate and she is on: nothing differs, so
+	-- the officer's addon asks for it by name, once, and she says it
 	quit(O)
 	Run(30)
 	local stale = copy(odb)
@@ -1163,7 +1163,7 @@ do
 	check("officer logs in: no lua errors", not ERRORS)
 end
 do
-	-- Two members hold a vote as passed on, and an officer who counts it logs in: one of them asks, both hear
+	-- Two members hold a vote as passed on and a counting officer logs in: one asks, both hear
 	local Join = Guild()
 	local O, M, P = Join("Olan Pike"), Join("Mira Dale"), Join("Pell Voss")
 	Run(60)
@@ -1188,7 +1188,8 @@ do
 	check("one asks: no lua errors", not ERRORS)
 end
 do
-	-- A changed answer, passed on while its member is away: the one that counts stays until she says the new one
+	-- A changed answer passed on while its member is away: the counted one stays until she says
+	-- the new one
 	local Join = Guild()
 	local O, M, P, N = Join("Olan Pike"), Join("Mira Dale"), Join("Pell Voss"), Join("Mira Alt")
 	Run(60)
@@ -1218,7 +1219,7 @@ do
 	check("changed answer: no lua errors", not ERRORS)
 end
 do
-	-- What nobody can say so that it counts is asked for a few times and then left alone, and a later hello
+	-- What nobody can say so that it counts is asked for a few times, then left alone; a later hello
 	-- between two who hold the same sends nothing
 	local Join = Guild()
 	local O, M, P = Join("Olan Pike"), Join("Mira Dale"), Join("Pell Voss")
@@ -1250,8 +1251,8 @@ do
 end
 
 do
-	-- A member's addon that says of a vote that it counts is not believed, and a computer that lost what it
-	-- held is given its own vote back by an officer
+	-- A member's addon claiming a vote counts is not believed; an officer gives a computer that lost
+	-- its data its own vote back
 	local Join = Guild()
 	local O, M, P = Join("Olan Pike"), Join("Mira Dale"), Join("Pell Voss")
 	Run(60)
@@ -1273,7 +1274,7 @@ do
 	check("member's word: no lua errors", not ERRORS)
 end
 do
-	-- Thirty answers passed on while no officer was on: the officer who counts them all says each once when
+	-- Thirty answers passed on while no officer was on: the counting officer says each once when
 	-- asked by name, and a member who then logs in again is sent nothing
 	local Join, roster = Guild()
 	for i = 1, 30 do roster[#roster + 1] = { "Raider N" .. i, 4, "Warrior" } end
@@ -1320,8 +1321,8 @@ do
 	check("asked by name: no lua errors", not ERRORS)
 end
 
--- 19. A guild where some still run the version of before ----------------------------------------------------
--- Run with LGS_OLD set to a folder that holds that version's files (git archive of the last release).
+-- 19. A guild where some still run the previous version
+-- Run with LGS_OLD set to a folder holding that version's files (git archive of the last release).
 local OLD = os and os.getenv and os.getenv("LGS_OLD")
 if OLD and OLD ~= "" then
 	local Join = Guild()
@@ -1384,8 +1385,8 @@ if OLD and OLD ~= "" then
 	check("mixed: and what nobody can say is asked for a few times only", asks <= 6, asks)
 	counts, total, unsure = N.ns.Share.Tally(poll)
 	check("mixed: and all still hold the same", total == 3 and unsure == 1 and select(2, PM.ns.Share.Tally(poll)) == 4 and select(2, O.ns.Share.Tally(poll)) == 3, total .. " " .. unsure)
-	-- With no new officer on, a new member is passed the votes by older versions: those of the members who
-	-- are on count when their own addon says them, the rest when the new officer is back
+	-- With no new officer on, older versions pass a new member the votes: those of online members
+	-- count when their own addon says them, the rest when the new officer is back
 	local odb = O.env.LeatherGearSolidDB
 	quit(O) quit(M)
 	Run(30)

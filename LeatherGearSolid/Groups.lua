@@ -4,8 +4,8 @@ local Comm = ns.Comm
 local Groups = {}
 ns.Groups = Groups
 
--- The guild's own group finder. A member says what they are forming and which roles are missing; guildmates
--- answer with one click and the leader invites them. Nothing is kept: a group lives while its leader says so.
+-- Guild group finder: post a group and its missing roles, guildmates answer, the leader invites.
+-- Nothing is saved: a group lives only while its leader keeps announcing it.
 
 local REPEAT, EXPIRE, MAX_AGE = 120, 400, 2 * 3600
 local ROLES = { Tank = "T", Healer = "H", DPS = "D" }
@@ -13,7 +13,7 @@ local LETTER = { T = "Tank", H = "Healer", D = "DPS" }
 Groups.ROLES = { "Tank", "Healer", "DPS" }
 
 local list, answers, noticed, noticedAt = {}, {}, {}, {}
--- A chat line for a guildmate's new group, and not another for that guildmate within the minute
+-- At most one chat notice per guildmate per minute
 local NOTICE_EVERY = 60
 local mine
 
@@ -21,7 +21,7 @@ function Groups.MyRole()
 	local role = ns.db and ns.db.ui.role
 	if ROLES[role] then return role end
 	role = ns.G() and ns.Store.TeamRoles()[ns.Me()]
-	-- A group is formed of tanks, healers and damage: the raid team's off-tank is a tank here
+	-- Groups only know Tank, Healer and DPS, so a raid off-tank counts as Tank
 	if role == "Off-tank" then role = "Tank" end
 	return ROLES[role] and role or "DPS"
 end
@@ -64,7 +64,6 @@ function Groups.Mine()
 	return mine
 end
 
--- Tell a leader you will come; they see it at once and can invite you
 function Groups.Join(leader)
 	if not list[leader] or leader == ns.Me() then return false end
 	list[leader].asked = GetTime()
@@ -73,7 +72,6 @@ function Groups.Join(leader)
 	return true
 end
 
--- Open groups, my own first, then the newest
 function Groups.List()
 	local out = {}
 	for leader, group in pairs(list) do
@@ -106,7 +104,7 @@ ns.Store.handlers.F = function(_, m, sender)
 	local need = type(m.n) == "string" and m.n:gsub("[^THD]", ""):sub(1, 3) or ""
 	local old = list[sender]
 	list[sender] = { what = what, need = need, role = LETTER[m.r] or "DPS", t = GetTime(), at = old and old.what == what and old.at or GetTime(), asked = old and old.asked }
-	-- Said once per group, not at every repeat
+	-- Notice once per group, not at every repeat
 	if noticed[sender] ~= what and ns.db and ns.db.ui.groupNotice ~= false and GetTime() - (noticedAt[sender] or -NOTICE_EVERY) >= NOTICE_EVERY then
 		noticed[sender], noticedAt[sender] = what, GetTime()
 		ns.Print(("%s is forming a group: %s. Needs: %s. Open Guild, Groups to answer."):format(sender, what, Groups.NeedText(need)))
@@ -122,7 +120,7 @@ ns.Store.handlers.J = function(_, m, sender)
 	ns.Fire("GROUPS")
 end
 
--- Someone who just logged in hears about an open group without waiting for the next repeat
+-- Tell someone who just logged in without waiting for the next repeat
 ns.Listen("HELLO", function()
 	if mine then ns.Debounce("groupHello", 3 + math.random() * 3, Announce) end
 end)
@@ -141,8 +139,8 @@ C_Timer.NewTicker(30, function()
 	end
 	for leader, group in pairs(list) do
 		local m = ns.roster[leader]
-		-- Gone offline, by a guild list read after the leader last said the group stands: a list read before
-		-- that is the older word, and would take away the group of whoever logged in since
+		-- Offline only by a roster read after the leader's last announce; an older read would drop
+		-- the group of a leader who logged in since
 		local away = ns.rosterReady and (not m or not m.online) and leader ~= ns.Me() and group.t < (ns.rosterAt or 0)
 		if now - group.t > EXPIRE or away then
 			list[leader], noticed[leader] = nil, nil

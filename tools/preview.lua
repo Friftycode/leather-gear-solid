@@ -1,5 +1,5 @@
--- Fills an invented guild through the addon's own functions, as its members' addons would, and writes each
--- page of the window for tools/preview.py to draw. lua5.1 tools/preview.lua <out folder>
+-- Fills an invented guild through the addon's own functions and writes each page for
+-- tools/preview.py to draw. Usage: lua5.1 tools/preview.lua <out folder>
 ROOT = arg[0]:match("^(.*)tools/[^/]+$") or "./"
 RECORD = true
 dofile(ROOT .. "test/mock.lua")
@@ -10,7 +10,7 @@ if not ok then ITEMS = {} end
 
 ASKED = {}
 local RANKS = { [0] = "Guild Master", "Officer", "Raider", "Member", "Initiate" }
--- name, rank, class, level, zone, online, hours away, has the addon
+-- Name, rank, class, level, zone, online, hours away, has the addon
 local MEMBERS = {
 	{ "Maren Coldwater", 0, "Mage", 60, "Ironforge", true, 0, true },
 	{ "Odric Fallowmere", 1, "Paladin", 60, "Stormwind City", true, 0, true },
@@ -112,7 +112,6 @@ for _, c in pairs(C) do
 end
 Run(60)
 
--- Professions, as each character's skill list has them
 local SKILLS = {
 	["Maren Coldwater"] = { { "Enchanting", 300 }, { "Tailoring", 300 }, { "Cooking", 285 }, { "First Aid", 300 } },
 	["Odric Fallowmere"] = { { "Blacksmithing", 300 }, { "Mining", 300 }, { "First Aid", 300 } },

@@ -17,7 +17,7 @@ local function Note(parent, text)
 	return fs
 end
 
--- Take the item out of a box holding a link or an item number; anything else stays as a search text
+-- A link or item number is taken out of the box; any other text stays as a search
 local function ReadItem(edit)
 	local id = ns.ItemID(edit:GetText())
 	if id then
@@ -27,12 +27,11 @@ local function ReadItem(edit)
 	return id
 end
 
--- A wishlist with its tools: my own under Raids, and any member's for the officers ---------------
+-- Wishlist page: my own under Raids, and any member's for the officers
 
--- The raids loot is known from, as the item list is filtered by them
 ns.WISH_RAIDS = { "All raids", "Barrow Deeps", "Hyjal Summit", "Onyxia's Lair", "Tier 1 sets", "Added by hand" }
 
--- Which of those a known item's source is: the name of the raid it fell in, or its label
+-- The raid a known item drops in, or its label
 function ns.RaidOf(source)
 	local s = (source or ""):lower()
 	if s:find("barrow", 1, true) then return "Barrow Deeps" end
@@ -50,7 +49,7 @@ function ns.wishRaid()
 	return nil
 end
 
--- Where a member's own list stands under the lock, in a line. short: a few words, for a tile.
+-- Where a member's own list stands under the lock: { line, a few words for a tile }
 local DELIVERY = {
 	held = { "the officers have it.", "with the officers" },
 	waiting = { "not with an officer yet. It is sent by itself when one is online with you.", "not sent yet" },
@@ -73,10 +72,8 @@ end
 -- extra: a block over the list, on the officers' page: { height, build(page), refresh() }
 local function WishPage(officers, extra)
 	local list, known, edit, foot, addButton, pick, popup, names, search, raidPick, raidCycle
-	-- Whose list the page shows now, and whether it may be changed here
 	local target, canChange = nil, false
 
-	-- Whose list the page holds: mine, or on the officers' page the member picked there
 	local function Who()
 		if not officers then return ns.Me() end
 		local name = ns.wishTarget
@@ -103,7 +100,7 @@ local function WishPage(officers, extra)
 		for place, id in ipairs(who and Store.List(who) or {}) do
 			onList[id] = true
 			local got = Store.Got(who, id)
-			-- A number stays with its item: the one of an item that was received is used up
+			-- A received item keeps its number: that place stays used up
 			rows[#rows + 1] = {
 				id = id, tip = id, prio = place, icon = Icon(id), item = ns.ItemText(id),
 				itemSub = got and "Received" or ns.ItemSub(id),
@@ -112,10 +109,9 @@ local function WishPage(officers, extra)
 		end
 		target, canChange = who, open
 		list:SetData(rows)
-		-- Another member's list is not shown before the lock: only how long it is
+		-- Another member's list is hidden before the lock; only its length is known
 		local hidden = who and #rows == 0 and Store.Count(who) or 0
 		local count = (who and #rows > 0) and ("%d of %d items"):format(#rows, ns.MAX_WISH) or ""
-		-- On a member's own page: where the list stands under the lock
 		local stands = not officers and ns.DeliveryText() or nil
 		foot:SetText(hidden > 0 and ("%d item%s, %s"):format(hidden, hidden == 1 and "" or "s", Store.SealInfo() and "not received yet: sent when this member is online" or "shown when the wishlists are locked")
 			or stands and ((count ~= "" and (count .. ". ") or "") .. stands) or count)
@@ -160,7 +156,7 @@ local function WishPage(officers, extra)
 
 	local function Add(id)
 		if not id then return end
-		-- With no member picked there is no list to add to: without a name it would go on the officer's own
+		-- Without a picked member, Store.Add would put the item on the officer's own list
 		if officers and not target then return ns.Print("Pick a member first.") end
 		local ok, why = Store.Add(id, target)
 		if not ok and why then ns.Print(why) end
@@ -179,7 +175,7 @@ local function WishPage(officers, extra)
 				PH = H - extra.height
 			end
 			local bar = officers and 34 or 0
-			-- What others want is the officers' to see: a member's own list shows no competition
+			-- Competition is for officers only; a member's own list never shows it
 			local cols = {
 				{ key = "prio", title = "Prio", w = 30, align = "RIGHT", font = "rank", color = C.amber },
 				{ key = "icon", w = 26, icon = true },
@@ -241,7 +237,6 @@ local function WishPage(officers, extra)
 				local id = ReadItem(edit)
 				if id then Add(id) else ns.Print("Shift-click an item into the box, or type its item number.") end
 			end)
-			-- Which raid's loot: the three that are open, the tier sets, or what was added by hand
 			raidPick = UI.Dropdown(side, SIDE_W - 24, function(root)
 				for _, choice in ipairs(ns.WISH_RAIDS) do
 					root:CreateRadio(choice, function() return (ns.wishRaid() or "All raids") == choice end, function()
@@ -280,7 +275,6 @@ local function WishPage(officers, extra)
 			if not officers then ns.knownLoot = known end
 
 			if not officers then return end
-			-- Whose list: a button that opens the guild's members to pick from
 			local label2 = UI.Label(page, "Member")
 			label2:SetPoint("TOPLEFT", 12, -11)
 			pick = UI.Button(page, "Pick a member", 220, 22)
@@ -322,8 +316,8 @@ end
 ns.Pages[#ns.Pages + 1] = WishPage(false)
 ns.WishPage = WishPage
 
--- The rolls on the announced drop, written into the lines of those who want it: what each of those on the
--- same number rolled and who of them wins, and a line of its own for every roll that should not have been made
+-- Marks the rolls on the announced drop: who of those tied on the top number wins, and a line
+-- for each roll that should not have been made
 local function Rolls(picked, list)
 	local rolls = ns.rolls
 	if not rolls or rolls.item ~= picked then return end
@@ -372,13 +366,12 @@ local function Rolls(picked, list)
 	end
 end
 
--- Raid drops, the officers' own: the drops on the left, who wants the picked one on the right
+-- Raid drops board, officers only
 
 local function Board(mode)
 	local items, people, picked, head, headSub, headIcon, announce, edit
 	local raid = mode == "raid"
 
-	-- In a raid the first in line wins the drop; on the guild's wishlists it only says who stands first
 	local WHY = raid and { winner = "Winner", tie = "Same number: /roll 100", away = "Not in the raid" }
 		or { winner = "First in line", tie = "Same number", away = "Not in your group" }
 
@@ -422,7 +415,7 @@ local function Board(mode)
 			end
 			if raid then Rolls(picked, list) end
 		end
-		-- Who wants a drop is the officers' to see
+		-- Who wants a drop is for officers only
 		people.officer = officer
 		people:SetData(officer and list or {})
 		people.empty:SetText(officer and "Nobody is waiting for this item." or "")
@@ -439,8 +432,8 @@ local function Board(mode)
 		local _, link = ns.Item(picked)
 		local first = list[1]
 		if not first or not first.here then return ns.Print("Nobody in the raid has this on a wishlist.") end
-		-- Only what the raid has to know is said: who gets it, or who rolls for it. No numbers, nobody else.
-		-- A chat line holds 255 letters: the names that fit are said whole, never one cut in half
+		-- Say only who gets it or who rolls: no numbers, nobody else.
+		-- A chat line holds 255 characters; names that would not fit whole are left out
 		local text
 		if first.tie then
 			local said = 0
@@ -452,7 +445,6 @@ local function Board(mode)
 		else
 			text = (link or ns.Item(picked)) .. " goes to " .. first.name
 		end
-		-- From now on the rolls in the group are kept for this drop
 		ns.StartRolls(picked)
 		UI.Refresh()
 		local channel = IsInRaid() and "RAID" or IsInGroup() and "PARTY"
@@ -529,7 +521,6 @@ local function Board(mode)
 				empty = "",
 				build = function(row)
 					if not raid then
-						-- An officer goes from a name here straight to that member's list
 						row.award = UI.Button(row, "Edit", 76, 22)
 						row.award:SetPoint("RIGHT", -12, 0)
 						row.award:SetScript("OnClick", function()
@@ -564,10 +555,10 @@ local function Board(mode)
 	}
 end
 
--- Listed with the officers' pages, after the guild's wishlists
+-- Not added to ns.Pages here: listed with the officers' pages, after the guild's wishlists
 ns.RaidBoard = Board("raid")
 
--- Loot history -----------------------------------------------------------------
+-- Loot history
 
 do
 	local list
@@ -581,7 +572,7 @@ do
 						to = a.to, by = a.by }
 				end
 			end
-			-- Passed on by a member while no officer was on: shown, and counted for nothing yet
+			-- Passed on by a member while no officer was online: shown, but counts for nothing yet
 			for id, a in pairs(Store.Unconfirmed()) do
 				if not a.x and not g.awards[id] then
 					rows[#rows + 1] = { id = a.id, tip = a.item, at = a.at, when = date("%d.%m %H:%M", a.at), icon = Icon(a.item), item = ns.ItemText(a.item),
@@ -624,15 +615,14 @@ do
 	}
 end
 
--- How loot works -----------------------------------------------------------------
--- The rules as the officers have set them, and one made-up raid that shows each of them at work. What the
--- officers can change, the same number, is told the way the guild has it now.
+-- How loot works
+-- The officers' rules shown on one made-up raid, with the guild's current settings
 
 do
 	local rules, lock, lists, drops
 	local PAD = 16
 	local GOLD, GREY, END = "|cffffd100", "|cff948a78", "|r"
-	-- Four wishlists, a number each item: the place it was put in
+	-- An item's number is the place it was put in
 	local LISTS = {
 		{ "Aldra", { "Cloak", "Ring", "Boots" } },
 		{ "Borin", { "Boots", "Ring", "Cloak" } },
@@ -687,7 +677,6 @@ do
 		local intro = Note(example, "Four players have made their wishlists. The number is the place each item was put in.")
 		intro:SetPoint("TOPLEFT", 0, -26)
 		intro:SetWidth(inner)
-		-- The four lists side by side, as small cards
 		local colW = math.floor((inner - 3 * 10) / 4)
 		lists = {}
 		for i, def in ipairs(LISTS) do
@@ -726,15 +715,14 @@ do
 	}
 end
 
--- Raid guide ---------------------------------------------------------------------
--- In this file and not one of its own: the game only finds a new file of an addon when it starts, so a member
--- who updates while the game runs and reloads would be without it.
+-- Raid guide
+-- Kept in this file: the game finds a new addon file only at startup, so a member who updates
+-- and reloads while the game runs would be without it.
 do
 	local Guide = ns.Guide
 	local PAD = 12
 	local ROLE_OF = { Tank = "tk", ["Off-tank"] = "tk", Healer = "hl", DPS = "dp" }
 
-	-- A map of the game's own drawn into the page, from its tiles, with pins on it at map coordinates
 	local function MapView(parent, w, h)
 		local v = CreateFrame("Frame", nil, parent)
 		v:SetSize(w, h)
@@ -768,7 +756,7 @@ do
 			return pin
 		end
 
-		-- pins: { { x, y, label } } in map coordinates of 0 to 100
+		-- pins: { { x, y, label } }, coordinates 0 to 100
 		function v.Draw(_, map, list)
 			for _, t in ipairs(tiles) do t:Hide() end
 			for _, p in ipairs(pins) do p:Hide() end
@@ -810,7 +798,6 @@ do
 		return v
 	end
 
-	-- A boss in three dimensions: drag to turn it, the wheel to come closer
 	local function ModelView(parent, w, h)
 		local ok, m = pcall(CreateFrame, "PlayerModel", nil, parent)
 		if not ok or not m then return nil end
@@ -818,7 +805,7 @@ do
 		local facing, zoom = 0, 1
 		m:EnableMouse(true)
 		m:EnableMouseWheel(true)
-		-- Turned only while the mouse holds it: nothing runs every frame otherwise
+		-- Turned only while the mouse holds it, so nothing runs every frame otherwise
 		local function Turn(self)
 			local x = GetCursorPosition()
 			facing = facing + (x - self.dragX) * 0.012
@@ -839,7 +826,7 @@ do
 			zoom = math.max(0.4, math.min(2.5, zoom - delta * 0.1))
 			pcall(self.SetCamDistanceScale, self, zoom)
 		end)
-		-- What it shows, kept so a boss the game has not loaded yet is shown once it has
+		-- Kept so a boss the game has not loaded yet is shown once it has
 		function m:Show3D(boss)
 			local key = boss and ((boss.d and ("d" .. boss.d)) or (boss.npc and ("n" .. boss.npc))) or nil
 			self:SetShown(key ~= nil)
@@ -853,8 +840,8 @@ do
 				facing, zoom = 0, 1
 				pcall(self.ClearModel, self)
 			end
-			-- Set again only while nothing has loaded: setting it anew starts it over, and the page is drawn
-			-- again at every chat line and every roster change
+			-- Set again only while nothing has loaded: setting it restarts the model, and the page redraws
+			-- on every chat line and roster change
 			local okFile, file = true, nil
 			if self.GetModelFileID then okFile, file = pcall(self.GetModelFileID, self) end
 			if fresh or not (okFile and file) then
@@ -866,9 +853,7 @@ do
 		return m
 	end
 
-	-- Instances ------------------------------------------------------------------
-	-- Pick a raid. Its bosses on the left; the picked one on the right, turning in 3D, with what tanks, healers
-	-- and damage dealers should know. Entrance shows where the way in is on the zone's map, Map the raid's own.
+	-- Instances
 
 	do
 		local pick, bosses, detail, model, roleChips, roleText, entranceView, mapView, viewChips, spotChips, floorPick, worldButton
@@ -890,7 +875,6 @@ do
 			return raids[1], raids
 		end
 
-		-- The role the player has on the raid team, else the one picked last, else Tank
 		local function Role()
 			if Ui().role then return Ui().role end
 			local me = ns.Me()
@@ -913,8 +897,8 @@ do
 			UI.Refresh()
 		end
 
-		-- A text as high as it is with its lines wrapped, measured with room to spare: one put into a height
-		-- it does not fit is cut there and then says the height it was cut to
+		-- Measured with room to spare: a text put into a height it does not fit is cut, and then
+		-- reports the cut height
 		local function Fit(text, value)
 			text:SetHeight(1000)
 			text:SetText(value or "")
@@ -922,7 +906,6 @@ do
 			text:SetHeight(math.max(1, high))
 		end
 
-		-- A heading and its text under what came before, or nothing when there is nothing to say
 		local function Part(head, text, value, after)
 			local has = value ~= nil and value ~= ""
 			head:SetShown(has)
@@ -976,7 +959,7 @@ do
 					chip:SetOn(picked[key] ~= nil)
 				end
 				Fit(roleText, picked[role])
-				-- An item with a version for each faction, as the Head of Onyxia, is named once
+				-- Items with a version per faction (Head of Onyxia) are named once
 				local names, named = {}, {}
 				for _, id in ipairs(picked.it or {}) do
 					local name, _, quality = ns.Item(id)
@@ -986,9 +969,8 @@ do
 						names[#names + 1] = (color and color.hex or "") .. name .. (color and color.hex and "|r" or "")
 					end
 				end
-				-- Each part right under the one before, and a part with nothing to say not at all
 				local last = Part(detail.abilitiesHead, detail.abilities, picked.ab, roleText)
-				-- The loot as far as the page goes, and how many more under it: nothing runs off the bottom
+				-- Loot is listed as far as the page goes, with a count of the rest
 				local function High(text) return text:IsShown() and (tonumber((text:GetHeight())) or 14) or 0 end
 				local used = 64 + High(roleText) + (detail.abilities:IsShown() and (32 + High(detail.abilities)) or 0) + 32
 				local high = tonumber((detail:GetHeight()))
@@ -1082,7 +1064,6 @@ do
 			end
 			local top = 40
 
-			-- Bosses: the list, and the picked one
 			local listW = 220
 			bosses = UI.Table(page, listW, H - top, {
 				{ key = "num", title = "", w = 18, align = "RIGHT", color = C.muted },
@@ -1126,7 +1107,6 @@ do
 			roleText:SetJustifyH("LEFT")
 			roleText:SetJustifyV("TOP")
 			if roleText.SetSpacing then roleText:SetSpacing(3) end
-			-- Under it what the files hold of the boss: its spells, and the items tied to it
 			local function Section(title, anchor)
 				local head = UI.Text(detail, "bold", C.accent)
 				head:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -14)
@@ -1141,7 +1121,6 @@ do
 			end
 			detail.abilitiesHead, detail.abilities = Section("Abilities", roleText)
 			detail.lootHead, detail.loot = Section("Loot", detail.abilities)
-			-- Entrance and Map: a map over the page, its picker above it, and the way to the world map under it
 			local mapH = H - top - 34
 			entranceView = MapView(page, W - PAD * 2, mapH)
 			entranceView:SetPoint("TOPLEFT", PAD, -top)

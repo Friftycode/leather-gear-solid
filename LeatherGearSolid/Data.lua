@@ -1,9 +1,8 @@
 local _, ns = ...
 
--- Loot we know before anyone has seen it drop. Forever keeps the boss loot of Barrow Deeps and Hyjal Summit out
--- of the client until they open, so theirs is learned from drops, by the raid it fell in.
--- A fourth field marks an item the item database does not list for Forever's Onyxia: it dropped there in
--- Classic, and whether it still does is not known until the raid has been done.
+-- Loot known before it drops. Forever keeps Barrow Deeps and Hyjal Summit loot out of the client
+-- until they open, so theirs is learned from drops. Fourth field: the item database does not list
+-- it for Forever's Onyxia; it dropped there in Classic and stays unconfirmed until the raid is done.
 ns.SEED_VERSION = 5
 ns.SEED = {
 	{ 17966, "Onyxia Hide Backpack", "Onyxia's Lair" },
@@ -142,8 +141,7 @@ ns.SEED = {
 	{ 280991, "Grovekeeper Gauntlets", "Tier 1 set" },
 	{ 280989, "Grovekeeper Leggings", "Tier 1 set" },
 	{ 280990, "Grovekeeper Treads", "Tier 1 set" },
-	-- Hyjal Summit: items the game files hold for the raid, before any has dropped. Which boss drops each is
-	-- not known, but for the two the files tie to The Wild King and Tracker Stillwind.
+	-- Hyjal Summit items from the game files; which boss drops most of them is not known.
 	{ 268967, "Token of the Wild King", "Hyjal Summit", true },
 	{ 278488, "Crown of the Wild King", "Hyjal Summit", true },
 	{ 254679, "Stillwind String", "Hyjal Summit", true },
@@ -156,12 +154,10 @@ ns.SEED = {
 	{ 280207, "Split", "Hyjal Summit", true },
 }
 
--- The tier pieces from the first raids are not in the client until one has dropped: the game then knows
--- neither their icon nor their slot, and its tooltip only says it is fetching the item. What is known of
--- them is kept here: the class and armor of each set, the slot each name is for, and the icon, which is in
--- the client because the crafted pieces of the same sets use it.
+-- Tier pieces are not in the client until one drops, so the game knows neither slot nor icon.
+-- The icons are in the client because the crafted pieces of the same sets use them.
 ns.TIER_SETS = {
-	-- part of the name, class, armor, the icon's word for the chest and for the shoulders
+	-- Name part, class, armor, the icon's word for the chest and for the shoulders
 	{ "Grimstitch", "Rogue", "Leather", "robe", "shoulder" },
 	{ "Demonheart", "Warlock", "Cloth", "chest", "shoulder" },
 	{ "Wildstalker", "Hunter", "Mail", "chest", "shoulder_l" },
@@ -173,7 +169,7 @@ ns.TIER_SETS = {
 	{ "Grovekeeper", "Druid", "Leather", "robe", "shoulder" },
 }
 ns.TIER_SLOTS = {
-	-- the slot, the icon's word for it, and the names the pieces of that slot go by
+	-- Slot, the icon's word for it, and the names its pieces go by
 	{ "Head", "helm", { "Mask", "Skullcap", "Helm", "Greathelm", "Halo", "Crown", "Headpiece", "Helmet", "Headdress", "Cover", "head" } },
 	{ "Shoulder", false, { "Spaulders", "Shoulders", "Pauldrons", "Mantle", "Epaulets", "Shoulderpads" } },
 	{ "Chest", true, { "Chestpiece", "Robes", "Breastplate", "Chestguard", "Garb", "Tunic", "Armor", "Embrace", "chest" } },

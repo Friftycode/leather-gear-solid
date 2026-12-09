@@ -18,7 +18,7 @@ Run(30)
 local function check(what, ok) print((ok and "PASS  " or "FAIL  ") .. what) if not ok then FAILS = (FAILS or 0) + 1 end end
 local SA, SB, SX = A.ns.Store, B.ns.Store, X.ns.Store
 check("officer A, member B", A.ns.IsOfficer("Alda Stonefield") and not B.ns.IsOfficer("Brom Ashdown"))
--- wishlists
+-- Wishlists
 check("add", SA.Add(280883) and SA.Add(17067) and SA.Add(280887))
 check("no duplicate", SA.Add(280883) == false)
 SB.Add(280883) SB.Add(18813)
@@ -39,7 +39,7 @@ check("locked: a member is shown no list but their own, and holds no other", #SB
 check("locked: A sees B's list", #SA.List("Brom Ashdown") == 2 and SA.List("Brom Ashdown")[1] == 280883)
 local w = SA.Wanters(280883)
 check("tie on robes when both rank it first after reorder? A=2,B=1", w[1].name == "Brom Ashdown" and w[1].prio == 1 and w[1].winner and w[2].prio == 3)
--- awards
+-- Awards
 check("member cannot award", SB.Award(280883, "Brom Ashdown", 1) == false)
 check("officer awards", SA.Award(280883, "Brom Ashdown", 1) == true)
 Run(10)
@@ -47,7 +47,7 @@ check("award reaches B", SB.Got("Brom Ashdown", 280883) and SB.GotCount("Brom As
 check("B got his number 1, so his next item is number 2: number 1 is won once", SB.Prio("Brom Ashdown", 18813) == 2 and SB.Prio("Brom Ashdown", 280883) == nil and SB.UsedFirst("Brom Ashdown"))
 w = SA.Wanters(280883)
 check("only A still wants robes", #w == 1 and w[1].name == "Alda Stonefield" and w[1].prio == 3)
--- lock
+-- Lock
 SA.SetLock(true)
 Run(10)
 check("lock reaches B", SB.Locked() and SB.Add(17068) == false)
@@ -55,18 +55,18 @@ SB.SetLock(false)
 check("member cannot unlock", SB.Locked())
 SA.SetLock(false) Run(10)
 check("unlock reaches B", not SB.Locked())
--- forged award from a member is refused
+-- Forged award from a member is refused
 B.ns.Comm.Send({ k = "A", r = { { id = "x-1", t = 1796109999, item = 17067, to = "Brom Ashdown", by = "Brom Ashdown" } } })
 Run(10)
 check("forged award refused", not SA.Got("Brom Ashdown", 17067))
--- late joiner catches up from a guildmate while the author is offline
+-- Late joiner catches up from a guildmate while the author is offline
 local D = NewClient("Cira", "Vale", "Leather Gear Solid", 2, roster)
 for i, c in ipairs(clients) do if c == A then table.remove(clients, i) break end end
 boot(D)
 Run(40)
 local SD = D.ns.Store
 check("a member does not pass on another's wishlist: a late joiner learns nothing of A's from B", D.ns.G().wish["Alda Stonefield"] == nil)
--- a member's forged copy of another's list is refused, by members and officers alike
+-- A member's forged copy of another's list is refused by members and officers
 B.ns.Comm.Send({ k = "W", n = "Alda Stonefield", t = D.env.GetServerTime() + 5, h = ("ab"):rep(16), c = 1 }) Run(10)
 check("a forged wishlist from a member is refused", D.ns.G().wish["Alda Stonefield"] == nil)
 check("a late joiner does not take a member's word for what an officer did", not SD.Got("Brom Ashdown", 280883))
@@ -92,7 +92,7 @@ do
 end
 for i, c in ipairs(clients) do if c == A then table.remove(clients, i) break end end
 check("catalog seeded and shared", D.ns.G().catalog[280883] ~= nil and D.ns.G().catalog[17067] ~= nil)
--- lockdown holds messages and sends them later
+-- Lockdown holds messages and sends them later
 B.lockdown = true
 SB.Add(17075)
 Run(10)
@@ -100,11 +100,11 @@ check("held during lockdown", SD.Count("Brom Ashdown") == 2 and B.ns.Comm.Waitin
 B.lockdown = false
 Run(10)
 check("sent after lockdown", SD.Count("Brom Ashdown") == 3)
--- long message chunks
+-- Long message chunks
 for id = 300001, 300030 do SD.Add(id) end
 Run(30)
 check("a list of thirty is told as one short hash", SB.Count("Cira Vale") == 30 and #SB.List("Cira Vale") == 0)
--- drops and UI
+-- Drops and UI
 B.inRaid = true
 Event(B, "CHAT_MSG_LOOT", "Someone receives loot: |cffa335ee|Hitem:18813::::::::60:::::|h[Ring of Binding]|h|r.")
 check("drop tracked", B.ns.drops[1] and B.ns.drops[1].item == 18813)
@@ -112,7 +112,7 @@ for _, c in ipairs({ B, D }) do
 	c.ns.UI.Open("wish")
 	for _, p in ipairs(c.ns.Pages) do c.ns.UI.Open(p.key) Run(1) end
 end
--- known loot by raid
+-- Known loot by raid
 check("known loot: Onyxia's quest rewards and both heads are there", B.ns.G().catalog[18403] ~= nil and B.ns.G().catalog[18404] ~= nil and B.ns.G().catalog[18406] ~= nil and B.ns.G().catalog[18422] ~= nil)
 check("known loot: every source sorts into one of the raids", B.ns.RaidOf("The Barrow Deeps") == "Barrow Deeps" and B.ns.RaidOf("Hyjal Summit") == "Hyjal Summit"
 	and B.ns.RaidOf("Onyxia's Lair") == "Onyxia's Lair" and B.ns.RaidOf("Tier set, first raids") == "Tier 1 sets" and B.ns.RaidOf("Tier 1 set") == "Tier 1 sets" and B.ns.RaidOf("Added by hand") == "Added by hand")
@@ -146,13 +146,13 @@ B.env.SlashCmdList.LEATHERGEARSOLID()
 check("decode rejects junk", B.ns.Comm.Decode("{s3:ab") == nil and B.ns.Comm.Decode("zzz") == nil)
 check("no lua errors", not ERRORS)
 print("messages sent", sent, "fails", FAILS or 0)
--- tie: B and D both have 18813 as their top remaining item with different loot counts, then equal
+-- Tie: B and D share top item 18813 with different loot counts, then equal
 SD.Remove(280883)
 local DS = D.ns.Store
 for _, id in ipairs(DS.List("Cira Vale")) do if id ~= 300001 then end end
 D.ns.G().wish["Cira Vale"].items = { 18813 } D.ns.G().wish["Cira Vale"].t = D.ns.G().wish["Cira Vale"].t + 5
 B.ns.G().wish["Cira Vale"] = { t = D.ns.G().wish["Cira Vale"].t, items = { 18813 } }
--- as under a lock, on an officer's computer, with both lists shown
+-- As under a lock, on an officer's computer, with both lists shown
 do
 	local g = A.ns.G()
 	local keep = { lock = g.settings.lock, seal = g.seal, shown = g.shown }
@@ -171,12 +171,12 @@ B.ns.G().settings.lock = false
 B.ns.G().seal = { t = 5, on = false, at = 5, by = "Alda Stonefield" }
 B.ns.G().awards = {} B.ns.Fire("AWARDS")
 B.ns.G().awards["k"] = nil
--- rebuild index by awarding nothing: undo path
+-- Rebuild index by awarding nothing: undo path
 local SBn = B.ns.Store
 B.ns.G().awards["z"] = { id = "z", t = 5, at = 5, item = 1, to = "Nobody", by = "Dunn Harrow", p = 0, x = true }
--- force index rebuild through a harmless message
+-- Force index rebuild through a harmless message
 A.ns.Store.Hello()
--- raid roster: officers import and edit, members receive, members cannot change it
+-- Raid roster: officers import and edit, members receive and cannot change it
 clients[#clients + 1] = A
 A.env.ForeverRecruiterDB = { raidName = "Hyjal Summit", roster = {
 	{ role = "Tank", classes = { "Paladin" }, filled = true, player = "Dunn Harrow", playerClass = "Paladin", playerLevel = 60 },
@@ -213,7 +213,7 @@ check("add row returns the new row", count == 4)
 A.ns.Store.RaidRemove(2) A.ns.Store.RaidName(" Hyjal Summit ") Run(15)
 check("move, add, remove and rename sync", #RB().rows == 3 and RB().rows[1].p == "Brom Ashdown" and RB().name == "Hyjal Summit" and D.ns.G().raid.name == "Hyjal Summit")
 check("other guild never sees the roster", X.ns.G().raid == nil)
--- notices
+-- Notices
 local ShA, ShB, ShD = A.ns.Share, B.ns.Share, D.ns.Share
 check("member cannot post a notice", ShB.PostNotice("Hi", "x") == false)
 check("officer posts a notice", ShA.PostNotice("Raid Wednesday", "Be on time") == true)
@@ -222,7 +222,7 @@ check("notice reaches members", #ShB.Notices() == 1 and ShB.Notices()[1].title =
 check("other guild sees no notice", #X.ns.Share.Notices() == 0)
 ShA.RemoveNotice(ShB.Notices()[1].id) Run(15)
 check("removed notice is gone for members", #ShB.Notices() == 0)
--- raid nights and answers
+-- Raid nights and answers
 local at = A.ns.Now() + 3 * 86400
 local id = ShA.SaveEvent(nil, at, "Barrow Deeps", "Invites 19:45")
 check("officer plans a raid night, a member cannot", id ~= nil and ShB.SaveEvent(nil, at, "x") == nil)
@@ -237,7 +237,7 @@ check("a changed answer wins", ShA.Answer(id, "Brom Ashdown") == "maybe")
 ShA.SaveEvent(id, at + 3600, "Barrow Deeps", "Moved one hour") Run(15)
 check("changed raid night syncs and keeps answers", ShB.Events()[1].at == at + 3600 and ShB.Answer(id, "Brom Ashdown") == "maybe")
 do
-	-- a raid night with an end and without sign-ups: it is told, and nobody answers
+	-- A raid night with an end and no sign-ups: it is told, and nobody answers
 	local quiet = ShA.SaveEvent(nil, at + 86400, "Hyjal Summit", "Sign up on Discord", at + 86400 + 3 * 3600, true) Run(15)
 	local got = ShB.Event(quiet)
 	check("raid night: its end and no sign-ups reach members", got ~= nil and got.to == at + 86400 + 3 * 3600 and got.ns == true)
@@ -260,7 +260,7 @@ check("attendance syncs", came == 1 and taken == 1 and select(1, ShB.Attendance(
 A.env.GetNumGroupMembers = function() return 0 end
 A.env.IsInRaid = function() return false end
 A.ns.groupDirty = true
--- member profiles
+-- Member profiles
 B.env.GetNumSkillLines = function() return 3 end
 B.env.GetSkillLineInfo = function(i) local t = { { "Professions", true, true }, { "Tailoring", false, false, 144 }, { "Swords", false, false, 300 } } return unpack(t[i]) end
 ShB.UpdateMe() Run(15)
@@ -273,12 +273,12 @@ before = sent
 ShB.UpdateMe() Run(5)
 check("unchanged profile is not sent again", sent == before)
 check("skills list for the professions page", #ShA.Skills() == 1 and ShA.Skills()[1].prof == "Tailoring")
--- someone who logs in later gets all of it
+-- Someone who logs in later gets all of it
 local E = NewClient("Dunn", "Harrow", "Leather Gear Solid", 0, roster)
 boot(E) Run(90)
 check("late joiner gets raid nights, answers and profiles", #E.ns.Share.Events() == 1 and E.ns.Share.Answer(id, "Brom Ashdown") == "maybe" and E.ns.Share.Profile("Brom Ashdown") ~= nil)
 check("late joiner does not get the removed notice back", #E.ns.Share.Notices() == 0)
--- officer rank from the guild's own rank flags
+-- Officer rank from the guild's own rank flags
 A.env.GuildControlGetNumRanks = function() return 5 end
 local gameGuildInfo = A.env.C_GuildInfo
 A.env.C_GuildInfo = { GuildControlGetRankFlags = function(order) return { true, true, order <= 3 } end }
@@ -290,7 +290,7 @@ A.ns.autoRank = nil
 check("everyone reading officer chat makes nobody an officer by it", A.ns.OfficerRank() == 1)
 A.env.C_GuildInfo = gameGuildInfo
 A.ns.autoRank = nil
--- guild news from the member list
+-- Guild news from the member list
 local gA = A.ns.G()
 check("first look at the guild makes no news", #(gA.news or {}) == 0 and gA.seen["Brom Ashdown"] ~= nil)
 roster[#roster + 1] = { "New Recruit", 4, "Mage" }
@@ -300,7 +300,7 @@ table.remove(roster)
 Event(A, "GUILD_ROSTER_UPDATE") Run(3)
 check("a leave is news", gA.news[1].k == "left" and gA.news[1].n == "New Recruit")
 
--- polls
+-- Polls
 check("a member cannot make a poll", ShB.CreatePoll("Q?", { "a", "b" }, 3) == nil)
 check("a poll needs two answers", ShA.CreatePoll("Q?", { "only" }, 3) == nil)
 local poll = ShA.CreatePoll("Which night?", { "Wednesday", "Sunday", "" }, 3)
@@ -317,7 +317,7 @@ check("other guild sees no poll", #X.ns.Share.Polls() == 0)
 ShA.RemovePoll(poll) Run(15)
 check("a removed poll is gone", #ShB.Polls() == 0)
 
--- tier pieces the client does not have yet: our own list gives their icon, slot and tooltip
+-- Tier pieces the client lacks: our own list gives their icon, slot and tooltip
 do
 	local _, _, quality, icon = A.ns.Item(280883)
 	check("hidden tier piece: the icon comes from our list", icon == "Interface\\Icons\\inv_chest_cloth_raidwarlockhyjalc60_d_01" and quality == 4, tostring(icon))
@@ -347,7 +347,7 @@ do
 	check("an item outside that list keeps the game's tooltip", tip.link == "item:17068")
 end
 
--- guild bank: recorded by whoever opens it, read by everyone
+-- Guild bank: recorded by whoever opens it, read by everyone
 local bank = { [1] = { name = "Consumables", slots = { [1] = { 13444, 20 }, [2] = { 13444, 5 }, [7] = { 13446, 3 } } }, [2] = { name = "Officers", slots = {}, hidden = true }, [3] = { name = "Cloth", slots = { [4] = { 14047, 20 } } } }
 local queried = {}
 B.env.GetNumGuildBankTabs = function() return 3 end
@@ -382,7 +382,7 @@ Event(B, "GUILDBANKBAGSLOTS_CHANGED") Run(15)
 check("nothing is read once the bank is closed", #A.ns.Bank.Tabs()[1].items == 1)
 check("other guild sees no bank", #X.ns.Bank.Tabs() == 0)
 
--- the bank's log: read by whoever opens the bank, shown to everyone
+-- Bank log: read by whoever opens the bank, shown to everyone
 do
 	local asked = {}
 	local tabLog = {
@@ -422,7 +422,7 @@ do
 	B.env.QueryGuildBankLog = nil
 end
 
--- gear
+-- Gear
 local worn = { [1] = "item:16929:0:", [5] = "item:16931:1892:", [15] = "item:17102::", [16] = "item:18873:2504:" }
 B.env.GetInventoryItemLink = function(_, slot) return worn[slot] and ("|cffa335ee|H" .. worn[slot] .. ":::|h[x]|h|r") end
 B.env.GetDetailedItemLevelInfo = function() return 66 end
@@ -434,7 +434,7 @@ check("empty slots are counted, off hand and ranged left out", sheet and #A.ns.G
 before = sent
 B.ns.Gear.UpdateMe() Run(5)
 check("unchanged gear is not sent again", sent == before)
--- right after login the game can name the item in a slot before it has its link
+-- Right after login the game can name a slot's item before it has its link
 B.env.GetInventoryItemID = function(_, slot) return slot == 2 and 19377 or nil end
 worn[1] = "item:16930:0:"
 before = sent
@@ -445,7 +445,7 @@ B.ns.Gear.UpdateMe() Run(15)
 check("gear: once the link is there the sheet goes out whole", A.ns.Gear.Of("Brom Ashdown").items[2] == 19377 and A.ns.Gear.Of("Brom Ashdown").items[1] == 16930)
 B.env.GetInventoryItemID = nil
 
--- group finder
+-- Group finder
 local GrA, GrB, GrD = A.ns.Groups, B.ns.Groups, D.ns.Groups
 check("a group needs a name", GrB.Post("  ", { Tank = true }) == false)
 check("a member starts a group", GrB.Post("Stratholme live", { Tank = true, Healer = true }) == true)
@@ -472,7 +472,7 @@ D.ns.Comm.Send = function() end
 Run(900)
 check("a group whose leader went silent expires", #GrA.List() == 0)
 
--- guildmates on the map
+-- Guildmates on the map
 local function Place(c, map, x, y)
 	c.env.C_Map = { GetBestMapForUnit = function() return map end, GetPlayerMapPosition = function() return { GetXY = function() return x, y end } end }
 end
@@ -493,7 +493,7 @@ B.ns.db.ui.map = true
 Run(60)
 check("switched on again it is shared again", A.ns.Map.Places()["Brom Ashdown"] ~= nil)
 
--- what the game's own guild window knows: the crown after a name, and the main professions
+-- The game's guild window: the crown after a name, and the main professions
 local LEADER, ASSISTANT = "Interface\\GroupFrame\\UI-Group-LeaderIcon", "Interface\\GroupFrame\\UI-Group-AssistantIcon"
 local function Club(c)
 	Event(c, "CLUB_MEMBER_UPDATED") Run(5)
@@ -524,8 +524,8 @@ A.lockdown = false
 A.club["Cira Vale"] = { role = 4, p1 = "Mining", r1 = 1, p2 = "Blacksmithing", r2 = 1 }
 Club(A)
 
--- WoW: Forever takes a rank, a note, an invite or the message of the day only from the game's own guild
--- window: the addon never makes those calls, and offers the way to that window to those whose rank may
+-- WoW: Forever accepts rank, note, invite and MOTD changes only from its own guild window,
+-- so the addon never makes those calls and only offers the way to that window
 local function Button(c, text)
 	for _, f in ipairs(c.frames) do
 		local label = rawget(f, "text")
@@ -579,7 +579,7 @@ check("a rank that may change the message of the day gets Edit, another does not
 Button(A, "Edit").handlers.OnClick() Run(1)
 check("Edit opens the game's guild window", opened == 2)
 
--- the guild key and guild chat are the game's: the window opens from the minimap button or /lgs
+-- The guild key and guild chat are the game's: the window opens from the minimap button or /lgs
 check("there is no chat page", (function()
 	for _, page in ipairs(A.ns.Pages) do
 		if page.key == "chat" then return false end
@@ -591,12 +591,12 @@ A.env.LeatherGearSolidFrame:Hide()
 A.env.SlashCmdList.LEATHERGEARSOLID() Run(1)
 check("/lgs opens the window", rawget(A.env.LeatherGearSolidFrame, "shown") == true)
 
--- nothing on any page reaches outside its page
+-- Nothing on any page reaches outside its page
 A.ns.UI.Open("home") Run(1)
 local window = A.env.LeatherGearSolidFrame
 check("the window has its size", rawget(window, "w") == 960 and rawget(window, "h") == 594)
 
--- laid out as the profession window: name tabs on top, the pages of the picked tab listed on the left
+-- Laid out as the profession window: name tabs on top, the picked tab's pages on the left
 local function Listed()
 	local n, marked = 0, nil
 	for _, sub in ipairs(rawget(window, "subs")) do
@@ -674,7 +674,7 @@ end
 check("everything on every page sits inside its page (" .. placed .. " placed)", #outside == 0 and placed > 1500)
 for i = 1, math.min(#outside, 25) do print("  outside " .. outside[i]) end
 
--- every page opens, and every button on it can be pressed, for an officer and for a member
+-- Every page opens and every button can be pressed, for an officer and for a member
 local function Visible(f)
 	while type(f) == "table" do
 		if rawget(f, "shown") == false then return false end
@@ -694,7 +694,7 @@ for _, c in ipairs({ A, B }) do
 					local ok, err = xpcall(function() f.handlers.OnClick(f, pass == 1 and "LeftButton" or "RightButton") end, debug.traceback)
 					pressed = pressed + 1
 					if not ok and not broken then broken = page.key .. ": " .. tostring(err) end
-					-- A press may have closed the window or gone to another page: come back for the next one
+					-- A press may have closed the window or changed page: come back for the next one
 					c.ns.UI.Open(page.key) Run(0.2)
 				end
 			end
@@ -704,7 +704,7 @@ for _, c in ipairs({ A, B }) do
 end
 check("every button on every page works (" .. pressed .. " presses)", not broken)
 if broken then print(broken) end
--- a plain member gets none of the officers' tools, on screen or underneath
+-- A plain member gets none of the officers' tools, on screen or underneath
 check("the member in these tests is not an officer", B.ns.IsOfficer(B.ns.Me()) == false and A.ns.IsOfficer(A.ns.Me()) == true)
 local memberWindow = B.env.LeatherGearSolidFrame
 local function ShownPage(c, w)
@@ -779,7 +779,7 @@ check("every art file the addon names ships with it", (function()
 		for name in text:gmatch("([%w_]+%.tga)") do
 			local art = io.open("LeatherGearSolid/Art/" .. name, "rb")
 			if not art then return false end
-			-- Uncompressed, 32 bit, sides a power of two: the only kind the game is sure to draw
+			-- Uncompressed, 32 bit, power-of-two sides: the only kind the game is sure to draw
 			local head = art:read(18)
 			art:close()
 			local w, hgt = head:byte(13) + head:byte(14) * 256, head:byte(15) + head:byte(16) * 256
@@ -789,7 +789,7 @@ check("every art file the addon names ships with it", (function()
 	end
 	return seen >= 3
 end)())
--- a second guild for what the quality pass found: a guild master, an officer and two members
+-- A second guild for the quality pass: a guild master, an officer and two members
 local qa = { { "Gina Marsh", 0, "Mage" }, { "Olaf Reed", 1, "Warrior" }, { "Mira Dale", 3, "Priest" }, { "Nils Voss", 3, "Rogue" }, { "Pia Holt", 3, "Druid" } }
 local G = NewClient("Gina", "Marsh", "Quality Guild", 0, qa)
 local O = NewClient("Olaf", "Reed", "Quality Guild", 1, qa)
@@ -912,10 +912,10 @@ end)())
 check("several answering the same question share the list instead of each sending all of it", (function()
 	local before = sent
 	M.ns.Comm.Send({ k = "Q", c = 6999 }) Run(600)
-	-- The list is some 230 messages long; four guildmates each sending all of it would be over 900
+	-- The list is some 230 messages; four guildmates each sending it would be over 900
 	return sent - before < 450
 end)())
--- dragging a line of the wishlist to another place
+-- Dragging a line of the wishlist to another place
 local function WishTable(c, key)
 	c.ns.UI.Open(key) Run(1)
 	for _, f in ipairs(c.frames) do
@@ -929,18 +929,16 @@ check("a wishlist line dragged to another place lands there, for everyone", (fun
 	Run(5)
 	local t, rows = WishTable(M, "wish")
 	if not t then return false end
-	-- The fourth line let go above the first
 	t.DragSlot = function() return 0, 0 end
 	rows[4].handlers.OnDragStart(rows[4])
 	rows[4].handlers.OnDragStop(rows[4]) Run(1)
 	local first = S.List("Mira Dale")[1] == 17078 and S.List("Mira Dale")[2] == 17064
-	-- The first line let go under the third
 	t.DragSlot = function() return 3, 3 end
 	rows[1].handlers.OnDragStart(rows[1])
 	rows[1].handlers.OnDragStop(rows[1]) Run(1)
 	local list = S.List("Mira Dale")
 	local third = list[1] == 17064 and list[2] == 17068 and list[3] == 17078 and list[4] == 17075
-	-- Let go outside the list, or right where it was: nothing moves
+	-- Let go outside the list, or where it was: nothing moves
 	t.DragSlot = function() return nil end
 	rows[2].handlers.OnDragStart(rows[2])
 	rows[2].handlers.OnDragStop(rows[2]) Run(1)
@@ -983,7 +981,7 @@ check("under the lock an officer changes a member's wishlist, and the member's o
 	end
 	local under = added and Same(O) and Same(M) and Same(G) and M.ns.G().wish["Mira Dale"].by == "Olaf Reed"
 	G.ns.Store.SetLock(false) Run(15)
-	-- open again, the list is hers as the officer left it, and nobody else's to read
+	-- Open again, the list is hers as the officer left it, and nobody else's to read
 	return under and Same(M) and #S.List("Mira Dale") == 0 and O.ns.G().wish["Mira Dale"].items == nil
 end)())
 check("the member can still change the list afterwards, and that is what the next lock shows", (function()
@@ -1016,7 +1014,7 @@ check("a member cannot change another member's wishlist, by the addon or by a me
 	G.ns.Store.SetLock(false) Run(15)
 	return refused and hers and sealed
 end)())
--- Locked for a raid: the officers hold the lists that count, and nothing a member's addon says changes them
+-- Locked for a raid: the officers hold the lists that count, and no member's addon changes them
 do
 	local SG, SOf, SMi = G.ns.Store, O.ns.Store, M.ns.Store
 	local Pia = clients[#clients]
@@ -1034,13 +1032,13 @@ do
 		and Pia.ns.G().wish["Mira Dale"].items == nil and M.ns.G().wish["Pia Holt"].items == nil and #Pia.ns.Store.Wanters(17067) == 1 and (WHISPERS or 0) > 0)
 	check("locked: a member's own addon refuses a change", SMi.Add(17969) == false and not SMi.Remove(17067) and Text(M, "Mira Dale") == mira)
 
-	-- Mira sends another list anyway: in the open as an old addon would, as a new hash stamped before the lock,
-	-- and shown with a salt of her choosing
+	-- Mira sends another list anyway: in the open as an old addon would, as a hash stamped
+	-- before the lock, and shown with a salt of her choosing
 	local lockT, now = M.ns.G().settings.t, G.env.GetServerTime()
 	M.ns.Comm.Send({ k = "W", n = "Mira Dale", t = now + 30, i = { 18813, 17067 } }) Run(5)
 	M.ns.Comm.Send({ k = "W", n = "Mira Dale", t = now + 31, h = SMi.HashOf("Mira Dale", { 18813 }, "mysalt"), c = 1 }) Run(5)
 	M.ns.Comm.Send({ k = "W", n = "Mira Dale", t = now + 32, i = { 18813 }, x = "mysalt", h = SMi.HashOf("Mira Dale", { 18813 }, "mysalt") }) Run(5)
-	-- and whispers an officer another list of her own, and one in Pia's name
+	-- And whispers an officer another list of her own, and one in Pia's name
 	local sealAt = O.ns.G().seal.at
 	M.ns.Comm.Send({ k = "WL", at = sealAt, n = "Mira Dale", t = now + 33, i = { 18813 }, x = "mysalt" }, nil, "WHISPER", "Olaf Reed-77") Run(5)
 	M.ns.Comm.Send({ k = "WL", at = sealAt, n = "Pia Holt", t = now + 34, i = { 18813 }, x = "mysalt" }, nil, "WHISPER", "Olaf Reed-77") Run(5)
@@ -1053,7 +1051,7 @@ do
 		and Text(O, "Pia Holt") == pia and Text(G, "Pia Holt") == pia
 		and SOf.Prio("Mira Dale", 18813) == nil and Wants(O, 18813, "Mira Dale") == nil and Wants(G, 17067, "Mira Dale") == SG.Prio("Mira Dale", 17067) and SOf.SealInfo().code == sealO.code)
 
-	-- in an officer's name: an unlock, an opened seal, a seal with other lists, an award, a change to a rival's list
+	-- In an officer's name: unlock, opened seal, seal with other lists, award, change to a rival's list
 	M.ns.Comm.Send({ k = "S", t = now + 5, by = "Olaf Reed", lock = false }) Run(5)
 	M.ns.Comm.Send({ k = "Z", t = now + 5, by = "Olaf Reed", on = false, at = now }) Run(5)
 	M.ns.Comm.Send({ k = "ZS", t = now + 5, by = "Olaf Reed", on = false, at = now }) Run(5)
@@ -1084,7 +1082,6 @@ do
 		and Text(M, "Mira Dale") ~= "" and Text(O, "Mira Dale") == "" and O.ns.G().wish["Mira Dale"].items == nil and G.ns.G().wish["Pia Holt"].items == nil and SMi.Add(17969) == true)
 	SMi.Remove(17969) SMi.Remove(17971) Run(10)
 
-	-- A lock time
 	local now = G.env.GetServerTime()
 	local at = now + 120
 	check("lock time: a member cannot set one, an officer cannot set one that has passed", SMi.SetLockAt(at) == false and SOf.SetLockAt(now - 5) == false and SOf.LockAt() == nil)
@@ -1097,7 +1094,7 @@ do
 	Run(5)
 	mira = Text(M, "Mira Dale")
 	local hashAtPia = Pia.ns.G().wish["Mira Dale"].h
-	-- no officer's addon is there when the time comes
+	-- No officer's addon is there when the time comes
 	local gOff, oOff = G.ns.IsOfficer, O.ns.IsOfficer
 	G.ns.IsOfficer, O.ns.IsOfficer = function() return false end, function() return false end
 	Run(at - G.env.GetServerTime() + 20)
@@ -1125,7 +1122,7 @@ do
 		and Text(M, "Mira Dale") ~= "" and SMi.Add(18813) == false)
 	SOf.SetLock(false) Run(15)
 
-	-- A member whose addon is from before the hashes: the list goes around in the open
+	-- A member whose addon predates the hashes: the list goes around in the open
 	local Nils
 	for i, c in ipairs(clients) do if c.ns.Me() == "Nils Voss" then Nils = table.remove(clients, i) break end end
 	Nils.ns.Comm.Send({ k = "W", n = "Nils Voss", t = G.env.GetServerTime(), i = { 17075, 17067 } }) Run(10)
@@ -1210,7 +1207,7 @@ do
 	A.ns.rolls = { list = {} }
 	g.settings.lock, g.seal, g.shown = keep.lock, keep.seal, keep.shown
 end
--- The lists themselves go to the officers alone: by whisper from their owners, and among officers on their channel
+-- Lists go to the officers alone: by whisper from their owners, and among officers on their channel
 do
 	local function Text(c, name) return table.concat(c.ns.Store.List(name), ",") end
 	local function Out(c) for i, x in ipairs(clients) do if x == c then table.remove(clients, i) return end end end
@@ -1218,7 +1215,7 @@ do
 	for _, c in ipairs(clients) do if c.guild == "Quality Guild" and c.name == "Pia Holt" then Pia = c end end
 	Pia.ns.Store.Add(17075) Run(10)
 	local mira = Text(M, "Mira Dale")
-	-- An officer who is away at the lock, and members who log off before that officer is back
+	-- An officer away at the lock, and members who log off before that officer is back
 	Out(O)
 	G.ns.Store.SetLock(true) Run(30)
 	local held = mira ~= "" and Text(G, "Mira Dale") == mira and Text(G, "Pia Holt") == "17075"
@@ -1226,7 +1223,7 @@ do
 	clients[#clients + 1] = O
 	O.ns.Store.Hello() Run(60)
 	check("an officer away at the lock is passed the lists by another officer, on the officers' channel, with their owners offline", held and Text(O, "Mira Dale") == mira and Text(O, "Pia Holt") == "17075")
-	-- An officer changes the list of a member who is offline: it waits for her
+	-- An officer changes an offline member's list: it waits for her
 	local ok = O.ns.Store.Add(17969, "Mira Dale") Run(15)
 	local waiting = ok and Text(G, "Mira Dale") == mira .. ",17969" and Text(M, "Mira Dale") == mira
 	clients[#clients + 1] = M
@@ -1234,7 +1231,7 @@ do
 	M.ns.Store.Hello() Run(40)
 	check("an officer's change to the list of a member who was offline is handed to her when she is back, and to nobody else", waiting and Text(M, "Mira Dale") == mira .. ",17969"
 		and M.ns.G().wish["Mira Dale"].by == "Olaf Reed" and Text(Pia, "Mira Dale") == "" and Pia.ns.G().wish["Mira Dale"].items == nil)
-	-- What an addon of before left on a member's computer
+	-- What an older addon version left on a member's computer
 	local pg = Pia.ns.G()
 	pg.wish["Mira Dale"].items, pg.wish["Mira Dale"].salt = { 17067 }, "old"
 	pg.seal.l = { ["Mira Dale"] = { 17067 } }
@@ -1297,7 +1294,7 @@ check("a raid lead marked in the Recruiter follows to the whole guild, and shows
 	source.roster[5].lead = true
 	Run(30)
 	local theirs = M.ns.G().raid.rows
-	-- row 5 is open: nobody there to lead
+	-- Row 5 is open: nobody there to lead
 	if not (O.ns.G().raid.rows[4].ld == true and theirs[4].ld == true and theirs[5].ld == nil and theirs[2].ld == nil) then return false end
 	M.ns.UI.Open("roster") Run(1)
 	local leads, levels = 0, 0
@@ -1363,7 +1360,7 @@ check("a member's Recruiter roster changes nothing", (function()
 	M.env.ForeverRecruiterDB = nil
 	return ok
 end)())
--- raid teams: ten, twenty, forty and a second forty
+-- Raid teams: ten, twenty, forty and a second forty
 do
 	local SO, SM = O.ns.Store, M.ns.Store
 	local function Roster(n, tag)
@@ -1419,7 +1416,7 @@ do
 		return #list == 4 and main == 1 and #M.ns.G().raid.rows == 10
 	end)())
 	SO.TeamMain(2) Run(30)
-	-- a guildmate on a version from before there were teams changes the one team that version knows
+	-- A guildmate on a version from before teams changes the one team that version knows
 	check("teams: a change from an older version lands on the main team", (function()
 		local g = M.ns.G()
 		local rows = {}
@@ -1443,7 +1440,7 @@ do
 	check("teams: a half shows twenty places", #SM.ViewRows(SM.Team()) == 20 and SM.ViewRows(SM.Team())[20] == SM.Team(3).rows[20])
 	SM.View(nil)
 	check("teams: the whole team again when nothing is picked", #SM.ViewRows(SM.Team()) == #SM.Team().rows)
-	-- the dropdown picks a team; the whole of it and its groups of ten are chips on the page
+	-- The dropdown picks a team; the whole of it and its groups of ten are chips on the page
 	M.ns.UI.Open("roster") Run(1)
 	local chips = M.ns.raidPartChips
 	local function Chips()
@@ -1464,7 +1461,7 @@ do
 	SM.View(1) Run(1)
 	check("parts: a ten has nothing to pick", Chips() == "")
 	SM.View(nil) Run(1)
-	-- recipes: each member's own addon tells which it knows, and the guild sees who can make what
+	-- Recipes: each member's own addon tells which it knows, and the guild sees who can make what
 	do
 		local ShM, ShO, ShG = M.ns.Share, O.ns.Share, G.ns.Share
 		local spells = { 18560, 12092, 3915, 2385, 18401 }
@@ -1493,7 +1490,7 @@ do
 		end
 		check("recipes: the guild sees who knows a recipe", Names(ShG, "Tailoring", 18560) == "Mira Dale,Olaf Reed" and Names(ShG, "Tailoring", 12092) == "Mira Dale" and Names(ShO, "Enchanting", 7418) == "Mira Dale")
 		check("recipes: a recipe nobody knows has nobody", ShG.Crafters("Tailoring")[18401] == nil and next(ShG.Crafters("Alchemy")) == nil)
-		-- What the member sends: the rest of the guild's addons go on with their own talk meanwhile
+		-- The rest of the guild's addons keep talking meanwhile
 		local before = M.sentCount or 0
 		ShM.UpdateRecipes() Run(10)
 		check("recipes: nothing is sent again while nothing changed", (M.sentCount or 0) == before)
@@ -1533,11 +1530,10 @@ do
 		Event(O, "SPELL_UPDATE_COOLDOWN") Run(40)
 		check("cooldowns: the game answering ready before its time does not wipe a cooldown written down", ShG.ReadyAt("Olaf Reed", 18560) > G.env.GetServerTime() + 3 * 86400 and O.ns.G().recipes["Olaf Reed"].t == stampBefore)
 		do
-			-- Each addon counts down by itself from the time it was told: nothing more is sent as time passes
+			-- Each addon counts down from the time it was told: nothing more is sent as time passes
 			local told = ShG.ReadyAt("Olaf Reed", 18560)
 			Run(3600)
 			check("cooldowns: the time ready is what is told, and every addon counts down from it", ShG.ReadyAt("Olaf Reed", 18560) == told and told - G.env.GetServerTime() < 4 * 86400 - 3600 and O.ns.G().recipes["Olaf Reed"].t == stampBefore)
-			-- Its time come, it is ready, with the game saying so too
 			local passed = O.env.GetServerTime() - 5
 			O.ns.G().recipes["Olaf Reed"].cd[18560], G.ns.G().recipes["Olaf Reed"].cd[18560] = passed, passed
 			Event(O, "SPELL_UPDATE_COOLDOWN") Run(40)
@@ -1562,7 +1558,7 @@ do
 		M.spells[18401] = true
 		Event(M, "NEW_RECIPE_LEARNED") Run(60)
 		check("recipes: a recipe learned reaches the guild by itself", Names(ShG, "Tailoring", 18401) == "Mira Dale")
-		-- a made-up record: a profession that is none, a book of the wrong letters
+		-- A made-up record: a profession that is none, a book of the wrong letters
 		M.ns.Comm.Send({ k = "X", c = "C", r = { { id = "Nils Voss", t = G.env.GetServerTime(), r = { { "Tailoring", "bad book!" } } }, { id = "Pia Holt", t = G.env.GetServerTime(), r = { { "Juggling", "AB" } } } } })
 		Run(10)
 		check("recipes: a book that is no book is not taken", next(G.ns.G().recipes["Nils Voss"].r) == nil and next(G.ns.G().recipes["Pia Holt"].r) == nil and Names(ShG, "Tailoring", 18560) == "Mira Dale,Olaf Reed")
@@ -1625,7 +1621,7 @@ do
 		G.ns.db.ui.recipes = nil
 		G.ns.UI.Refresh() Run(1)
 		check("recipes page: with nothing picked, the profession the guild knows most of", page.list.list[1] ~= nil and page.list.list[1].recipe == "Bolt of Runecloth")
-		-- a member's own recipes in a window, from a click on the crafters list
+		-- A member's own recipes in a window, from a click on the crafters list
 		G.ns.UI.Open("professions") Run(1)
 		local crafters = G.ns.craftersList
 		do
@@ -1669,7 +1665,7 @@ do
 	local N = NewClient("Nora", "Finch", "Quality Guild", 3, qa)
 	boot(N) Run(90)
 	check("teams: someone who logs in later gets every team", Names(N) == "10 man:10,20 man:20,40 man:40,40 man (2):40" and N.ns.Store.Team(3).rows[2].p == "Forty Second", Names(N))
-	-- a forty of two teams of twenty, and places moved between groups and teams
+	-- A forty of two teams of twenty, and places moved between groups and teams
 	do
 		SO.TeamRemove(4) Run(30)
 		local a = SO.TeamAdd(20)
@@ -1703,7 +1699,7 @@ do
 		local ok, why = SO.RaidToTeam(4, b)
 		check("team: with no open place of its role there nothing moves, and the officer is told why", ok == false and type(why) == "string" and A()[4].p == "Alpha Number4")
 
-		-- the forty: a member ticks two teams of twenty
+		-- The forty: a member ticks two teams of twenty
 		M.ns.UI.Open("roster") Run(1)
 		SM.FortyPick(a)
 		check("forty: one team ticked is no forty yet", SM.view ~= SM.FORTY)
@@ -1758,7 +1754,7 @@ do
 				card.note:SetText("Brings flasks") card.note.handlers.OnEditFocusLost(card.note) Run(1)
 				check("place card: the officers' note of the player is written there", O.ns.Store.Note(who) == "Brings flasks" and card.noteBox:IsShown(), who)
 				check("place card: the member list says it swaps", card.pickLabel:GetText():find("^Swap ") ~= nil)
-				-- the note is a box of three rows that takes a long text and scrolls
+				-- The note is a three-row box that takes a long text and scrolls
 				local long = ("word "):rep(100):sub(1, 480)
 				card.note:SetFocus() card.note:SetText(long) card.note:ClearFocus() Run(1)
 				check("place card: a long officers' note is kept whole", O.ns.Store.Note(who) == long:match("^(.-)%s*$") and #O.ns.Store.Note(who) > 400, #(O.ns.Store.Note(who) or ""))
@@ -1772,7 +1768,7 @@ do
 		end
 		SM.FortyPick(a) Run(1)
 		check("forty: ticked off again, a team is looked at", SM.view ~= SM.FORTY and SM.Team().id ~= SM.FORTY)
-		-- deleting a team asks first, in a window of its own
+		-- Deleting a team asks first, in a window of its own
 		SO.View(b) Run(1)
 		O.ns.UI.Open("team") Run(1)
 		local del
@@ -1810,18 +1806,18 @@ do
 	A.ns.G().notes["Cira Vale"] = nil
 	SA.NotesHello() Run(60)
 	check("officers' note: an officer who missed one gets it on hello", SA.Note("Cira Vale") == "Has Onyxia key")
-	-- a note written by an officer who has since left still reaches an officer who lacks it
+	-- A note by an officer who has since left still reaches an officer who lacks it
 	E.ns.G().notes["Dag Moen"] = { t = E.ns.Now() - 50, by = "Gone Officer", text = "Good tank, written by one who left" }
 	SA.NotesHello() Run(60)
 	check("officers' note: one written by a former officer is still handed on by an officer", SA.Note("Dag Moen") == "Good tank, written by one who left")
 	E.ns.G().notes["Dag Moen"], A.ns.G().notes["Dag Moen"] = nil, nil
-	-- a text is cut between letters, never through one
+	-- A text is cut between letters, never through one
 	local long = ("a"):rep(199) .. "\195\165\195\165"
 	check("text: a cut at the limit never leaves half a letter", SA.Trim(long, 200) == ("a"):rep(199) and SA.Trim(("a"):rep(198) .. "\195\165x", 200) == ("a"):rep(198) .. "\195\165"
 		and SA.Trim("\226\130\172\226\130\172", 5) == "\226\130\172" and SA.Trim("plain", 3) == "pla")
 	check("officers' note: the Recruiter reads it", A.env.LeatherGearSolidNotes.CanSee() and A.env.LeatherGearSolidNotes.Get("Cira Vale") == "Has Onyxia key")
 	check("officers' note: nothing for the Recruiter of a member", not B.env.LeatherGearSolidNotes.CanSee() and B.env.LeatherGearSolidNotes.Get("Cira Vale") == nil)
-	-- Hovering a player's line on a list shows the note to an officer, and nothing to a member
+	-- Hovering a player's line shows the note to an officer, and nothing to a member
 	local function Hover(C, key)
 		C.ns.UI.Open(key) Run(1)
 		local said = {}
@@ -1852,7 +1848,6 @@ do
 	boot(Late) Run(60)
 	check("remembered: a late joiner gets an offline member's " .. kind .. " from whoever is on", held ~= nil and Late.ns.G()[kind]["Mira Dale"] ~= nil and Late.ns.G()[kind]["Mira Dale"].t == held.t)
 	clients[#clients + 1] = M
-	-- Back on, the owner's guild list has the newcomer too
 	Event(M, "GUILD_ROSTER_UPDATE") Run(3)
 	-- A made-up copy of someone's own record is answered by its owner
 	local mine = M.ns.G()[kind]["Mira Dale"]
@@ -1862,7 +1857,7 @@ do
 	check("remembered: a made-up copy of a member's own record is put right by its owner", M.ns.G()[kind]["Mira Dale"] == mine and now.t > mine.t - 1 and now.main ~= "Made Up"
 		and (kind ~= "recipes" or #now.r == #mine.r), now.t)
 
-	-- What an officer wrote reaches a late joiner from a member, marked unconfirmed until an officer says it
+	-- An officer's text reaches a late joiner from a member, unconfirmed until an officer says it
 	local function Title(C, text)
 		for _, n in ipairs(C.ns.Share.Notices()) do
 			if n.title:find(text, 1, true) then return n.title, n.unsure end
@@ -1897,7 +1892,7 @@ do
 	check("send queue: a message the game keeps refusing is given up, and the rest still goes out", Title(M, "After the stall") == "After the stall" and O.ns.Comm.Waiting() == 0, O.ns.Comm.Waiting())
 	O.env.C_ChatInfo.SendAddonMessage = send
 
-	-- A made-up award stamped ahead of time must not keep an officer from handing over a real one
+	-- A made-up award stamped ahead of time must not block an officer's real one
 	local now = G.env.GetServerTime()
 	M.ns.Comm.Send({ k = "A", r = { { id = "ahead", t = now + 800, item = 17067, to = "Mira Dale", by = "Olaf Reed" } } }) Run(10)
 	for i, c in ipairs(clients) do if c == Late then table.remove(clients, i) break end end
@@ -1908,14 +1903,14 @@ do
 		Late.ns.Store.Unconfirmed()["ahead"] ~= nil and Late.ns.G().awards["real-1"] ~= nil)
 end
 do
-	-- one listener that fails does not keep the others from hearing
+	-- One listener that fails does not keep the others from hearing
 	local heard, had = 0, ERRORS
 	O.ns.Listen("TEST_SIGNAL", function() error("a listener that fails") end)
 	O.ns.Listen("TEST_SIGNAL", function() heard = heard + 1 end)
 	O.ns.Fire("TEST_SIGNAL")
 	check("signals: a failing listener is reported and the next one still hears", heard == 1 and (ERRORS or 0) == (had or 0) + 1)
 	ERRORS = had
-	-- The addon keeps its own errors, so they can be read after the game hid them, and still hands them on
+	-- The addon keeps its own errors, so they can be read after the game hid them, and hands them on
 	local handle = O.env.geterrorhandler()
 	handle("Interface/AddOns/LeatherGearSolid/UI.lua:10: boom") handle("Interface/AddOns/LeatherGearSolid/UI.lua:10: boom")
 	handle("Interface/AddOns/OtherAddon/Other.lua:1: not ours")
@@ -1925,7 +1920,7 @@ do
 	ERRORS = had
 
 	do
-		-- the raid night form: a day from the month, an end, and sign-ups or not
+		-- The raid night form: a day from the month, an end, and sign-ups or not
 		O.ns.UI.Open("plan") Run(1)
 		local function Find(label)
 			for _, f in ipairs(O.frames) do
@@ -1959,7 +1954,7 @@ do
 	end
 
 	do
-		-- the Recruiter's place wanted a priest and holds a druid: the guild's place says druid
+		-- The Recruiter's place wanted a priest and holds a druid: the guild's place says druid
 		local kept = O.env.ForeverRecruiterDB
 		O.env.ForeverRecruiterDB = { mainTeam = 1, teams = { { id = 1, name = "Team 1", raid = "Hyjal Summit", roster = {
 			{ role = "Healer", classes = { "Priest" }, specs = { Priest = "Discipline" }, player = "Pia Holt", playerClass = "Druid", playerLevel = 60, filled = true },
@@ -1975,7 +1970,7 @@ do
 		check("import: a player of another class than the place wanted makes the place theirs", ok and rows[1].c[1] == "Druid" and #rows[1].c == 1 and O.ns.Store.RowSpec(rows[1]) == nil
 			and rows[2].c[1] == "Shaman" and O.ns.Store.RowSpec(rows[2]) == "Restoration", ok and (tostring(rows[1].c[1]) .. " " .. tostring(O.ns.Store.RowSpec(rows[1])) .. " " .. tostring(rows[2].c[1]) .. " " .. tostring(O.ns.Store.RowSpec(rows[2]))))
 		check("import: a player of a class the place wanted, and an open place, stay as they were", ok and #rows[3].c == 2 and O.ns.Store.RowSpec(rows[3]) == "Arcane" and rows[4].c[1] == "Rogue" and O.ns.Store.RowSpec(rows[4]) == "Combat")
-		-- the guild's teams are this addon's: a change in the Recruiter comes over only when asked for
+		-- The guild's teams are this addon's: a Recruiter change comes over only when asked for
 		O.byHand = true
 		O.env.ForeverRecruiterDB.teams[1].roster[4].player, O.env.ForeverRecruiterDB.teams[1].roster[4].playerClass = "Dunn Harrow", "Rogue"
 		Run(30)
@@ -2003,7 +1998,7 @@ do
 		check("home: a field is the way to its page", O.ns.db.ui.page == "wish", tostring(O.ns.db.ui.page))
 	end
 	do
-		-- a raid night made one without sign-ups: the answers given before are not shown
+		-- A raid night made one without sign-ups: earlier answers are not shown
 		local at = O.ns.Now() + 3600
 		local id = O.ns.Share.SaveEvent(nil, at, "Quiet Night", "") Run(15)
 		M.ns.Share.Sign(id, "yes") Run(15)
@@ -2015,7 +2010,7 @@ do
 		O.ns.Share.RemoveEvent(id) Run(120)
 	end
 	do
-		-- a fourth role: a place can be an off-tank's, and the guild sees it
+		-- A fourth role: a place can be an off-tank's, and the guild sees it
 		O.ns.Store.View(nil)
 		local team = O.ns.Store.Team()
 		local was = team.rows[3].r
@@ -2062,7 +2057,7 @@ do
 	card:Fill("Pia Holt")
 	local others = card.invite:IsShown() and card.whisper:IsShown()
 	do
-		-- a guildmate three days ahead: this addon says it is behind, once
+		-- A guildmate three days ahead: this addon says it is behind, once
 		local ns, kept = O.ns, O.ns.VERSION
 		local today = O.env.GetServerTime()
 		local function V(daysAgo, n) local d = os.date("*t", today - daysAgo * 86400) return ("%d.%d.%d.%d"):format(d.year, d.month, d.day, n) end
@@ -2111,7 +2106,7 @@ do
 	check("member card: and the next note goes to the member now shown", O.ns.Store.Note("Nils Berg") == "Late on Wednesdays" and O.ns.Store.Note("Pia Holt") == "Reliable healer")
 	O.ns.Store.SetNote("Pia Holt", "") O.ns.Store.SetNote("Nils Berg", "") Run(1)
 
-	-- a team name being typed is never given to the team picked after it
+	-- A team name being typed is never given to the team picked after it
 	local SO = O.ns.Store
 	local teams = SO.Teams()
 	if #teams >= 2 then
@@ -2131,7 +2126,7 @@ do
 		SO.TeamName(teams[2].id, second) Run(1)
 	end
 
-	-- cooldown text: whole minutes first, then split
+	-- Cooldown text: whole minutes first, then split
 	local old = O.ns.Share.ReadyAt
 	O.ns.Share.ReadyAt = function() return O.ns.Now() + 7170 end
 	check("cooldown: 1 h 59 m 30 s reads 2h 0m", O.ns.RecipeCooldown("x", 1):find("2h 0m", 1, true) ~= nil, O.ns.RecipeCooldown("x", 1))
@@ -2141,14 +2136,14 @@ do
 	check("cooldown: days and hours", O.ns.RecipeCooldown("x", 1):find("2d 3h", 1, true) ~= nil, O.ns.RecipeCooldown("x", 1))
 	O.ns.Share.ReadyAt = old
 
-	-- the same time of day some days on
+	-- The same time of day some days on
 	local at = os.time({ year = 2027, month = 3, day = 26, hour = 20, min = 0, sec = 0 })
 	local same = true
 	for days = -3, 9 do same = same and os.date("%H:%M", O.ns.AddDays(at, days)) == "20:00" end
 	check("days: a raid at 20:00 stays at 20:00 whatever day it is moved to", same and os.date("%d", O.ns.AddDays(at, 7)) == "02")
 end
 do
-	-- the Onyxia key: checked by each member's own addon, told with the profile, shown on the gear check
+	-- The Onyxia key: checked by each member's addon, told with the profile, shown on the gear check
 	local roles = O.ns.Store.TeamRoles()
 	local who, client
 	for _, c in ipairs(clients) do
@@ -2165,7 +2160,7 @@ do
 		local row
 		for _, d in ipairs(O.ns.gearList.list) do if d.name == who then row = d end end
 		check("gear check: a member with the Onyxia key says so, and the column shows it", O.ns.Share.Profile(who) ~= nil and O.ns.Share.Profile(who).ony == true and row ~= nil and row.ony == "Yes", who)
-		-- the amulet opens the raid round the neck: worn or only in the bags
+		-- The amulet opens the raid round the neck: worn or only in the bags
 		local hadSlot = rawget(client.env, "GetInventoryItemID")
 		client.env.GetInventoryItemID = function(_, slot) return slot == 2 and 1234 or nil end
 		client.ns.Share.UpdateMe() Run(30)
@@ -2282,7 +2277,7 @@ do
 	end
 end
 do
-	-- raid lockouts: each member's addon reads its own, sends them with the profile, and they end at the reset
+	-- Raid lockouts: each addon reads its own, sends them with the profile; they end at the reset
 	local SO = O.ns.Store
 	SO.View(nil)
 	local saved = {}
@@ -2345,7 +2340,7 @@ do
 	end
 end
 do
-	-- the place panel: the name beside the place, and a picker of everyone that changes two places
+	-- The place panel: the name beside the place, and a picker that swaps two places
 	local SO = O.ns.Store
 	SO.View(nil)
 	local team = SO.Team()
@@ -2472,7 +2467,7 @@ do
 		SO.View(view) Run(1)
 	end
 	do
-		-- Add row, every way round: a team over its size still works, and only the added place can go
+		-- Add row: a team over its size still works, and only the added place can go
 		local size = #SO.Team().rows
 		check("places: a whole team has no place to take away", SO.Extra() == 0 and not card.extra:IsShown())
 		local n = SO.RaidAdd() Run(1)
@@ -2513,7 +2508,7 @@ do
 	Run(1)
 	check("place panel: a click on a member puts them in the place and closes the picker", SO.Team().rows[a].p == pickedName and not card.popup:IsShown(), pickedName)
 end
--- what a whole read of the addon found: a third guild, with everything in it new
+-- What a whole read of the addon found: a third guild, with everything in it new
 do
 	local third = { { "Tova Lind", 0, "Mage" }, { "Odin Berg", 1, "Warrior" }, { "Mia Sand", 3, "Priest" }, { "Nora Vik", 3, "Rogue", offline = true }, { "Per Holm", 3, "Druid" } }
 	local T = NewClient("Tova", "Lind", "Third Guild", 0, third)
@@ -2526,7 +2521,7 @@ do
 		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
 	end
 
-	-- A wishlist whose owner's saved data is gone: another computer, or the addon put in again
+	-- A wishlist whose owner's saved data is gone: another computer, or the addon reinstalled
 	Mi.ns.Store.Add(280883) Mi.ns.Store.Add(18813) Run(20)
 	check("a lost list: before it, the officer knows the member's list by its length", Od.ns.Store.Count("Mia Sand") == 2)
 	Gone(Mi)
@@ -2549,8 +2544,8 @@ do
 	Mi2.ns.Store.Hello() Od.ns.Store.Hello() Run(40)
 	check("a lost list: and hellos after it raise no error", not ERRORS and Mi2.ns.Store.Count("Mia Sand") == 1)
 
-	-- The guild list goes old while the window is closed: the game says that it changed and leaves the asking
-	-- to whoever wants it. Nora was offline when everyone read the list, and logs in.
+	-- The game says the guild list changed but leaves the asking to whoever wants it.
+	-- Nora was offline when everyone read the list, and logs in.
 	local asks = Od.rosterAsks or 0
 	third[4].offline = nil
 	local No = NewClient("Nora", "Vik", "Third Guild", 3, third)
@@ -2565,7 +2560,6 @@ do
 	check("old list: their place on the map arrives", Od.ns.Map.Places()["Nora Vik"] ~= nil)
 	Run(25)
 	check("old list: and is not dropped by the list read before", Od.ns.Map.Places()["Nora Vik"] ~= nil)
-	-- The game answers when asked, and says when the list changed
 	Od.liveRoster = true
 	asks = Od.rosterAsks or 0
 	Run(15)
@@ -2622,7 +2616,7 @@ do
 	Run(3700)
 	check("raid night: past once its end has gone by", Has(SH.Events(true), long) and not Has(SH.Events(), long))
 
-	-- A notice box on Home is as high as its text, also when a longer notice takes the place of a shorter one
+	-- A Home notice box is as high as its text, also when a longer notice replaces a shorter one
 	Pe.ns.UI.Open("home") Run(1)
 	check("home: a short notice is posted", SH.PostNotice("Short", "Bring flasks.") == true)
 	Run(5)
@@ -2632,7 +2626,7 @@ do
 	Run(5)
 	check("home: the box grows with the longer notice that takes its place", box.title:GetText() == "Long" and rawget(box, "h") > low + 40, tostring(low) .. " -> " .. tostring(rawget(box, "h")))
 
-	-- A cooldown the game keeps to itself in a fight is read from what was written down before
+	-- A cooldown the game hides in combat is read from what was written down before
 	local at = Od.env.GetServerTime() + 7200
 	Od.spells[18560] = true
 	Od.ns.G().recipes = Od.ns.G().recipes or {}
@@ -2658,8 +2652,8 @@ do
 	-- A row of digits too long to be a number
 	check("a number too long to be one is refused whole", Od.ns.Comm.Decode("{s1:an" .. ("9"):rep(400) .. ";}") == nil and Od.ns.Comm.Decode("{s1:an12;}").a == 12)
 
-	-- A change made with nobody online is said again by whoever made it, a while after their next login: the
-	-- hello cannot see it once the guild holds something newer of the same kind
+	-- A change made with nobody online is said again by its maker after their next login:
+	-- the hello cannot see it once the guild holds something newer of the same kind
 	local function Copy(v)
 		if type(v) ~= "table" then return v end
 		local out = {}
@@ -2692,7 +2686,6 @@ do
 	local award = next(T.ns.G().awards)
 	check("said again: before it, a raid night, a profile and an award reach the guild", Pe.ns.Share.Event(night) ~= nil
 		and T.ns.Share.Profile("Per Holm").main == "Tova Lind" and award ~= nil and T.ns.Store.Got("Mia Sand", 280883))
-	-- Alone online, the officer changes the raid night and undoes the award; then the member, alone, their main
 	Offline(T) Offline(Mi2) Offline(Pe)
 	SH.SaveEvent(night, Od.env.GetServerTime() + 90000, "Changed night", "", nil, false)
 	SO.Undo(award) Run(10)
@@ -2700,7 +2693,6 @@ do
 	Online(Pe)
 	Pe.ns.Share.SetMain("Odin") Run(10)
 	Offline(Pe)
-	-- Then the others get something newer of each kind
 	Online(T) Online(Mi2)
 	T.ns.Share.SaveEvent(nil, T.env.GetServerTime() + 2 * 86400, "Second night", "", nil, false)
 	Mi2.ns.Share.SetMain("Tova")
@@ -2721,8 +2713,8 @@ do
 	Od2.ns.Comm.Send = say
 	check("said again: once a login, and not again", calls == 0 and Od2.ns.Store.saidAgain == true)
 
-	-- An answer by someone who has left the guild since is still a record: whoever lacks it takes it, so that
-	-- nobody holds one less than the rest and is sent every answer at every hello. It counts for nothing.
+	-- An answer by someone who has since left is still a record, so nobody holds one less and is
+	-- sent every answer at every hello. It counts for nothing.
 	check("left the guild: before it, a member answers for a raid night", Pe2.ns.Share.Sign(night, "yes") == true)
 	Run(10)
 	check("left the guild: and the answer counts", T.ns.Counts(night).yes == 1 and Mi2.ns.Share.Answer(night, "Per Holm") == "yes")
@@ -2742,8 +2734,8 @@ do
 	check("left the guild: and nobody is sent the answers again at the next hello", answers == 0, answers)
 	Gone(T) Gone(Od2) Gone(Mi3)
 end
--- a random item ("of Shadow Wrath") is its base item with a bonus number in its link: the sheet tells the
--- number, so the gear check names the item that is worn and not the plain one. A fourth guild.
+-- A random item ("of Shadow Wrath") is its base item with a bonus number in its link: the
+-- gear check names the item worn, not the plain one. A fourth guild.
 do
 	local fourth = { { "Runa Dahl", 1, "Warlock" }, { "Eskil Moe", 3, "Mage" }, { "Liv Aas", 3, "Priest" }, { "Tor Vik", 0, "Warrior" } }
 	local Ru = NewClient("Runa", "Dahl", "Fourth Guild", 1, fourth)
@@ -2752,7 +2744,7 @@ do
 	local To = NewClient("Tor", "Vik", "Fourth Guild", 0, fourth)
 	boot(Ru) boot(Es) boot(Li) boot(To)
 	Run(40)
-	-- Links as Forever writes them: a colour by name, and the count of bonus numbers in the thirteenth field
+	-- Links as Forever writes them: a colour by name, and the bonus number count in field 13
 	local links = {
 		[1] = "|cnIQ2:|Hitem:10097::::::::60:1490::1:1:12761:1:28:5248:::::|h[Councillor's Circlet of Shadow Wrath]|h|r",
 		[5] = "|cnIQ4:|Hitem:14153:1892:::::::60:1490:::::::::|h[Robe of the Void]|h|r",
@@ -2770,7 +2762,7 @@ do
 	Es.ns.Gear.UpdateMe() Run(5)
 	check("random item: unchanged, the sheet is not sent again", sent == before)
 
-	-- The officer's client has two of the three loaded: the game names a link with a bonus number by its own name
+	-- The officer's client has two of three loaded: it names a link with a bonus number by its own name
 	local names = { ["item:10097::::::::::::1:12761"] = "Councillor's Circlet of Shadow Wrath", ["item:14153:1892"] = "Robe of the Void", [10097] = "Councillor's Circlet" }
 	Ru.itemInfo = function(what) if names[what] then return names[what], nil, 2 end end
 	Ru.ns.UI.Open("gear") Run(1)
@@ -2796,8 +2788,8 @@ do
 	check("random item: and a plain item as before", tip == "item:14153:1892")
 	Ru.env.GameTooltip.SetHyperlink = nil
 
-	-- A guildmate on an older version keeps a sheet without its bonus numbers and passes that on. Whoever got it
-	-- so takes the whole sheet when its owner says it again, and a whole one is never traded for the other.
+	-- An older version keeps a sheet without bonus numbers and passes it on; the owner's whole
+	-- sheet then replaces it, and a whole one is never traded for the other
 	local held = Li.ns.G().gear["Eskil Moe"]
 	check("older version: before it, a guildmate holds the whole sheet", held ~= nil and held.bonus ~= nil and held.bonus[1] == "12761")
 	held.bonus = nil
@@ -2818,7 +2810,7 @@ do
 	check("random item: a link that counts more bonus numbers than it has tells none, without an error", not ERRORS and Ru.ns.Gear.Of("Eskil Moe").bonus[9] == nil
 		and Ru.ns.Gear.Of("Eskil Moe").items[9] == 14330)
 
-	-- What is sent as bonus numbers and is none is dropped, and the rest of the sheet kept
+	-- Bonus numbers that are none are dropped, and the rest of the sheet kept
 	Li.ns.Comm.Send({ k = "X", c = "K", r = { { id = "Liv Aas", t = Li.env.GetServerTime(), il = 580, items = { [1] = 10097, [2] = 5, [3] = 6, [5] = 7, [6] = 8 },
 		bonus = { [1] = "12761:7", [2] = "1::2", [3] = "x", [5] = 12, [6] = ("9"):rep(12), [7] = "5", [8] = "1:2:3:4:5" } } } }) Run(10)
 	local junk = Ru.ns.Gear.Of("Liv Aas")
@@ -2827,8 +2819,7 @@ do
 		and junk.bonus[7] == nil and junk.bonus[8] == nil)
 	check("random item: two bonus numbers make a link that counts two", junk ~= nil and Ru.ns.Gear.Link(junk, 1) == "item:10097::::::::::::2:12761:7")
 
-	-- The message of the day on the home page sits in the middle of its box, one line or two, clear of the
-	-- box round it. A line of text is twelve high.
+	-- The home MOTD sits in the middle of its box, one line or two. A line of text is twelve high.
 	Ru.env.GetGuildRosterMOTD = function() return "Raid on Wednesday." end
 	Ru.ns.UI.Open("home") Run(1)
 	local banner = Ru.ns.homeBanner
@@ -2846,7 +2837,7 @@ do
 	check("home: and one of two lines too", above >= 9 and math.abs(above - under) <= 1 and under >= 9)
 	Ru.env.GetGuildRosterMOTD = nil
 
-	-- Two officers change the raid teams in the same second: each holds its own, and neither is the newer
+	-- Two officers change the raid teams in the same second: each holds its own, neither is newer
 	Ru.ns.Store.TeamAdd(10) Run(20)
 	local function Raid(c) return (c.ns.Store.Teams())[1].raid end
 	check("same second: before it, the guild holds one raid team", Raid(Es) == Raid(Ru) and Raid(To) == Raid(Ru) and Es.ns.G().teams.t == Ru.ns.G().teams.t)
@@ -2863,8 +2854,7 @@ do
 		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
 	end
 end
--- the class and the spec of a raider are the raider's own and not the place's, and so is the officers' note:
--- a fifth guild
+-- A raider's class, spec and officers' note are the raider's own, not the place's: a fifth guild
 do
 	local fifth = { { "Hale Storm", 0, "Warrior" }, { "Ina Frost", 1, "Priest" }, { "Jon Pike", 3, "Hunter" }, { "Kai Voss", 3, "Rogue" },
 		{ "Liv Berg", 3, "Mage" }, { "Mats Dahl", 3, "Hunter" } }
@@ -2873,7 +2863,7 @@ do
 	local Jo = NewClient("Jon", "Pike", "Fifth Guild", 3, fifth)
 	boot(Ha) boot(In) boot(Jo)
 	Run(40)
-	-- Everything anyone says to the whole guild from here on, parts joined: no note may ever be in it
+	-- Everything said to the whole guild from here on, parts joined: no note may ever be in it
 	local toGuild = {}
 	for _, c in ipairs({ Ha, In, Jo }) do
 		local send = c.env.C_ChatInfo.SendAddonMessage
@@ -2899,14 +2889,13 @@ do
 		and In.ns.Share.Raider("Kai Voss") ~= nil and In.ns.Share.Raider("Kai Voss").sp == "Combat" and Jo.ns.Share.Raider("Jon Pike") ~= nil and Jo.ns.Share.Raider("Jon Pike").sp == "Survival")
 	check("raider: a guild member's class is the game's to tell, and is not kept", R("Jon Pike").c == nil)
 
-	-- Two raiders change places
 	check("swap: two raiders change places", S.RaidSwap(1, "Kai Voss") == true)
 	Run(15)
 	check("swap: each takes their class and spec along, and the role stays with the place", Is(Ha, 1, "Kai Voss", "Rogue", "Combat", "Tank") and Is(Ha, 2, "Jon Pike", "Hunter", "Survival", "DPS")
 		and Is(In, 1, "Kai Voss", "Rogue", "Combat", "Tank") and Is(Jo, 2, "Jon Pike", "Hunter", "Survival", "DPS"))
 	check("swap: the raid lead is the player, not the place", Place(In, 2).ld == true and Place(In, 1).ld == nil)
 
-	-- A raider goes to an open place that wanted something else: the wish stays in the team, where they left
+	-- A raider goes to an open place that wanted something else: the wish stays in the team
 	S.RaidClass(3, "Paladin") S.RaidClass(3, "Druid") S.RaidSpec(3, "Balance")
 	check("swap: a raider takes an open place", S.RaidSwap(3, "Jon Pike") == true)
 	Run(15)
@@ -2918,14 +2907,13 @@ do
 	check("raider: taken off a place, the place stays as it was wanted and the player keeps the spec", Place(Ha, 3).p == nil and Place(Ha, 3).c[1] == "Hunter" and R("Jon Pike").sp == "Survival")
 	check("raider: given a place again, the player has their spec", S.RaidSwap(5, "Jon Pike") == true and S.RowSpec(Place(Ha, 5)) == "Survival")
 
-	-- A member without a place takes a raider's: the place does not make the newcomer what the raider was
+	-- A member without a place takes a raider's: the place does not make them what the raider was
 	check("raider: a member without a place takes a raider's place", S.RaidSwap(1, "Liv Berg") == true)
 	check("raider: and is their own class with no spec yet, not the class and spec of who was there", Place(Ha, 1).c[1] == "Mage" and S.RowSpec(Place(Ha, 1)) == nil
 		and Place(Ha, 1).r == "Tank")
 	check("raider: who was there keeps their spec for the next place", R("Kai Voss").sp == "Combat" and S.RaidSwap(6, "Kai Voss") == true and S.RowSpec(Place(Ha, 6)) == "Combat")
 	check("raider: one of the same class does not get the spec of who was there either", S.RaidSwap(5, "Mats Dahl") == true and Place(Ha, 5).p == "Mats Dahl"
 		and S.RowSpec(Place(Ha, 5)) == nil and R("Jon Pike").sp == "Survival")
-	-- An officer who clears the spec clears it for the player
 	S.RaidSpec(6, "") Run(15)
 	check("raider: a spec cleared by an officer is cleared for the player, everywhere", R("Kai Voss") == nil and In.ns.Share.Raider("Kai Voss") == nil and Jo.ns.Share.Raider("Kai Voss") == nil)
 	-- A team deleted: its raiders keep what they were
@@ -2958,8 +2946,8 @@ do
 	check("member card: a member without a place shows the spec the officers set", CardLine(Jo, "Jon Pike", "Spec") == "Marksmanship" and CardLine(Jo, "Jon Pike", "Raid team") == nil)
 	check("member card: one with a place shows it with the place, once", CardLine(Jo, "Liv Berg", "Raid team") == "Tank" and CardLine(Jo, "Liv Berg", "Spec") == nil)
 
-	-- A guildmate on a version from before these records says nothing of them in its hello: it is sent none,
-	-- where one that knows the kind and holds none is sent them all
+	-- A guildmate on a version from before these records is sent none of them, while one that
+	-- knows the kind and holds none is sent them all
 	local hello
 	Ha.ns.Listen("MESSAGE", function(m) if m.k == "H" and type(m.x) == "table" then hello = m end end)
 	In.ns.Store.Hello() Run(30)
@@ -2975,7 +2963,7 @@ do
 		check("older version: one that knows the kind and holds none is sent it", offered > 0, offered)
 	end
 
-	-- The officers' note is the player's as well: by the player's name, wherever the player stands
+	-- The officers' note follows the player's name, wherever the player stands
 	check("note: an officer writes one about a raider", S.SetNote("Mats Dahl", "zq9 brings flasks") == true)
 	Ha.ns.UI.Open("team") Run(1)
 	local card, slots = Ha.ns.placeCard, Ha.ns.officerSlots
@@ -2987,7 +2975,7 @@ do
 	end
 	local at = Pick("Mats Dahl")
 	check("note: the place card shows the note of the player in the place", at == 5 and card.note:GetText() == "zq9 brings flasks")
-	-- Begun on one player and the place given to another meanwhile: it is saved for the player it was begun on
+	-- Begun on one player, the place given to another meanwhile: it is saved for the first player
 	card.note:SetFocus() card.note:SetText("zq9 typed for Mats")
 	check("note: the raider changes places with another while a note is being written", S.RaidSwap(5, "Liv Berg") == true)
 	Run(2)
@@ -3004,8 +2992,8 @@ do
 		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
 	end
 end
--- an enchant, an armor kit and the like are told with the sheet, so the gear check says what each item is
--- enchanted with: a sixth guild
+-- Enchants, armor kits and the like are told with the sheet, so the gear check shows them:
+-- a sixth guild
 do
 	local sixth = { { "Ask Lund", 1, "Warlock" }, { "Bo Hagen", 3, "Mage" }, { "Cy Moen", 3, "Priest" } }
 	local As = NewClient("Ask", "Lund", "Sixth Guild", 1, sixth)
@@ -3013,7 +3001,7 @@ do
 	local Cy = NewClient("Cy", "Moen", "Sixth Guild", 3, sixth)
 	boot(As) boot(Bo) boot(Cy)
 	Run(40)
-	-- Links as Forever writes them: an armor kit in the enchant field, and the maker of a crafted item last
+	-- Links as Forever writes them: an armor kit in the enchant field, a crafted item's maker last
 	local links = {
 		[1] = "|cnIQ2:|Hitem:10097:2543:::::::60:1490::1:1:12761:1:28:5248:::::|h[Councillor's Circlet of Shadow Wrath]|h|r",
 		[5] = "|cnIQ4:|Hitem:14153:8492:::::::60:1490::::::::Player-6947-001B6271:|h[Robe of the Void]|h|r",
@@ -3034,8 +3022,8 @@ do
 	Bo.ns.Gear.UpdateMe() Run(5)
 	check("enchant: unchanged, the sheet is not sent again", As.ns.Gear.Of("Bo Hagen").t == sheet.t and Bo.ns.G().gear["Bo Hagen"].t == sheet.t)
 
-	-- The officer's client reads the words from the game's tooltip of the item: with "Enchanted:" before them,
-	-- bare and coloured, or not at all for an item it has not loaded
+	-- The officer's client reads the words from the item tooltip: after "Enchanted:", bare and
+	-- coloured, or not at all for an item it has not loaded
 	As.env.Enum.TooltipDataLineType = { ItemEnchantmentPermanent = 15, ItemName = 22 }
 	As.env.ENCHANTED_TOOLTIP_LINE = "Enchanted: %s"
 	local words = { ["item:14153:8492"] = "Enchanted: Spell Power +6 and Armor +40", ["item:20538:8485"] = "|cff00ff00Spell Power +4 and Armor +24|r" }
@@ -3079,7 +3067,7 @@ do
 	check("enchant: words the game has given are not asked for again", asked == n)
 	check("enchant: a client that cannot read tooltips says enchanted, and no more", Cy.ns.Gear.Enchant(Cy.ns.Gear.Of("Bo Hagen"), 5) == "Enchanted"
 		and Cy.ns.Gear.Enchant(Cy.ns.Gear.Of("Bo Hagen"), 15) == nil)
-	-- A client whose tooltip does not say which line is the enchant: it is the line the item lacks without it
+	-- A client whose tooltip does not mark the enchant line: it is the line the item lacks without it
 	local plain = { { leftText = "Robe of the Void" }, { leftText = "Soulbound" }, { leftText = "71 Armor" }, { leftText = "Durability 80 / 80" } }
 	local worn = { { leftText = "Robe of the Void" }, { leftText = "Soulbound" }, { leftText = "111 Armor" }, { leftText = "Spell Power +6 and Armor +40" },
 		{ leftText = "Durability 80 / 80" } }
@@ -3089,7 +3077,7 @@ do
 	check("enchant: an item the game has not loaded tells nothing that way either", Cy.ns.Gear.Enchant(Cy.ns.Gear.Of("Bo Hagen"), 7) == "Enchanted")
 	Cy.env.C_TooltipInfo = nil
 
-	-- A guildmate on an older version keeps a sheet without its enchants and passes that on
+	-- A guildmate on an older version keeps a sheet without enchants and passes that on
 	local held = Cy.ns.G().gear["Bo Hagen"]
 	check("older version: before it, a guildmate holds the whole sheet", held ~= nil and held.ench ~= nil and held.ench[5] == 8492)
 	held.ench = nil
@@ -3109,7 +3097,7 @@ do
 	check("older version: the owner's own sheet from before the update goes out once more, with them", Bo.ns.G().gear["Bo Hagen"].ench ~= nil
 		and As.ns.Gear.Of("Bo Hagen").t > whole.t and As.ns.Gear.Of("Bo Hagen").ench[16] == 8217)
 
-	-- An enchant put on an item that is worn changes no slot
+	-- An enchant put on a worn item changes no slot
 	links[15] = "|cnIQ3:|Hitem:272411:8500:::::::60:1490::14:::::::|h[Arcanoweave Cloak]|h|r"
 	Event(Bo, "ENCHANT_SPELL_COMPLETED", true) Run(25)
 	check("enchant: one put on an item that is worn is told, the item never taken off", As.ns.Gear.Of("Bo Hagen").ench[15] == 8500 and #As.ns.Gear.Of("Bo Hagen").miss == 0)
@@ -3121,15 +3109,14 @@ do
 	Event(Bo, "UNIT_INVENTORY_CHANGED", "target") Run(25)
 	check("enchant: what someone else wears is no reason to look", Bo.ns.G().gear["Bo Hagen"].t == stamp and As.ns.Gear.Of("Bo Hagen").ench[16] == 8217)
 
-	-- What is sent as an enchant and is none is dropped, and the rest of the sheet kept
+	-- Enchants that are none are dropped, and the rest of the sheet kept
 	Cy.ns.Comm.Send({ k = "X", c = "K", r = { { id = "Cy Moen", t = Cy.env.GetServerTime(), il = 580, items = { [1] = 5, [2] = 6, [3] = 7, [5] = 8, [6] = 9, [7] = 10 },
 		ench = { [1] = "8492", [2] = "x", [3] = -4, [5] = 1.5, [6] = 2 ^ 31, [7] = 0, [8] = 77 } } } }) Run(10)
 	local junk = As.ns.Gear.Of("Cy Moen")
 	check("enchant: what is sent as an enchant and is none is dropped, the rest of the sheet kept", junk ~= nil and junk.items[2] == 6 and junk.il == 580
 		and junk.ench ~= nil and junk.ench[1] == 8492 and junk.ench[2] == nil and junk.ench[3] == nil and junk.ench[5] == nil and junk.ench[6] == nil
 		and junk.ench[7] == nil and junk.ench[8] == nil)
-	-- The neck, the legs and what is held in the off hand are slots a raider enchants as well. An empty off hand
-	-- lacks nothing.
+	-- Neck, legs and off hand are enchantable slots too. An empty off hand lacks nothing.
 	links = {
 		[2] = "|cnIQ3:|Hitem:279833::::::::60:1490::11:::::::|h[Courier's Clasp]|h|r", [5] = "|cnIQ4:|Hitem:14153::::::::60:1490:::::::::|h[Robe of the Void]|h|r",
 		[7] = "|cnIQ3:|Hitem:20538::::::::60:1490:::::::::|h[Runed Stygian Leggings]|h|r", [8] = "|cnIQ3:|Hitem:20537::::::::60:1490:::::::::|h[Runed Stygian Boots]|h|r",
@@ -3179,8 +3166,8 @@ do
 	end
 	check("enchant: no lua errors", not ERRORS)
 
-	-- Two teams, and a raider in the second: with no team picked, the addon shows each raider the team their
-	-- own place is in, so nobody looks at the main team and takes it they have no place
+	-- With no team picked, each raider sees the team their own place is in, so nobody looks at
+	-- the main team and thinks they have no place
 	local S = As.ns.Store
 	local first, second = S.TeamAdd(10), S.TeamAdd(10)
 	check("own team: an officer makes two teams, the first the main one", first == 1 and second == 2 and select(2, S.Teams()) == 1)
@@ -3208,7 +3195,7 @@ do
 	check("own team: the place cleared, the raider is shown the main team again", S.RaidClear(3) == true)
 	Run(30)
 	check("own team: as everyone without a place is", Bo.ns.Store.Team().id == 1 and Bo.ns.Store.view == nil)
-	-- The gear check finds a raider by a part of the name or by the role
+	-- The gear check finds a raider by part of the name or by the role
 	As.ns.UI.Open("gear") Run(1)
 	local function Listed()
 		local names = {}
@@ -3235,7 +3222,7 @@ do
 		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
 	end
 end
--- whoever leaves the guild leaves the raid team: an officer's addon opens the place. A seventh guild
+-- Whoever leaves the guild leaves the raid team: an officer's addon opens the place. A seventh guild
 do
 	local seventh = { { "Eva Lind", 0, "Mage" }, { "Finn Aas", 1, "Priest" }, { "Gro Vik", 3, "Rogue" }, { "Hal Moe", 3, "Warrior" }, { "Ivo Lie", 3, "Hunter" },
 		{ "Jan Dal", 3, "Druid" }, { "Ada One", 3, "Mage" }, { "Bea Two", 3, "Mage" }, { "Cai Tre", 3, "Mage" }, { "Dag Fir", 3, "Mage" }, { "Eli Fem", 3, "Mage" },
@@ -3251,7 +3238,7 @@ do
 	local function Leaves(name)
 		for i, row in ipairs(seventh) do if row[1] == name then return table.remove(seventh, i) end end
 	end
-	-- The game tells of a change in the guild: the member list is read anew
+	-- The game tells of a guild change: the member list is read anew
 	local function Reads(...)
 		for _, c in ipairs({ ... }) do Event(c, "GUILD_ROSTER_UPDATE") end
 	end
@@ -3288,8 +3275,8 @@ do
 		and Place(Gr, 2).p == nil and Stamp(Ev) == stamp + 2 and Stamp(Fi) == stamp + 2 and Stamp(Gr) == stamp + 2
 		and Ev.ns.G().teams.by == Fi.ns.G().teams.by and Gr.ns.G().teams.by == Ev.ns.G().teams.by)
 
-	-- An officer whose copy of the teams is not the guild's newest: what it opens does not undo what another
-	-- officer has changed since, and the place is opened in the newest copy once that has come
+	-- An officer with a stale copy of the teams does not undo another officer's later change;
+	-- the place is opened in the newest copy once that arrives
 	for i, other in ipairs(clients) do if other == Fi then table.remove(clients, i) break end end
 	check("stale copy: with an officer away, another puts a raider in a place", S.RaidPlayer(4, "Gro Vik") == true)
 	Run(20)
@@ -3313,7 +3300,7 @@ do
 	Reads(Ev, Fi, Gr) Run(15) Reads(Ev, Fi, Gr) Run(15)
 	check("leaver: back in the guild, the place stays open for an officer to give", Ev.ns.roster["Hal Moe"] ~= nil and Place(Ev, 1).p == nil and Stamp(Ev) == newest + 1)
 
-	-- More than a few gone at once is rather a member list read wrong: no place is opened
+	-- More than a few gone at once is rather a misread member list: no place is opened
 	local names = { "Ada One", "Bea Two", "Cai Tre", "Dag Fir", "Eli Fem", "Fia Sex" }
 	local placed = true
 	for i, name in ipairs(names) do placed = placed and S.RaidPlayer(i == 1 and 1 or 4 + i, name) == true end
@@ -3337,9 +3324,8 @@ do
 		for i, other in ipairs(clients) do if other == c then table.remove(clients, i) break end end
 	end
 end
--- someone who joins the guild while logged in: the addon says hello once the guild is there, and does not
--- wait a quarter of an hour for the next one. From logging in or joining and for as long as the guild's
--- answers come, the window says so, and an empty list says that instead of that there is nothing. An eighth guild
+-- Joining while logged in: the addon says hello once the guild is there, not 15 minutes later.
+-- While the guild's answers come the window says so, and an empty list says that. An eighth guild
 do
 	local eighth = { { "Ola Dahl", 0, "Mage" }, { "Pia Holm", 3, "Priest" } }
 	local Ol = NewClient("Ola", "Dahl", "Eighth Guild", 0, eighth)
@@ -3373,7 +3359,7 @@ do
 	Run(95)
 	check("newcomer: without a guild the addon says nothing", said == 0 and hellos == 0 and Ne.ns.G() == nil)
 	check("catching up: with the answers in and nothing more coming, it is over", not Ol.ns.Store.Receiving() and not Pi.ns.Store.Receiving())
-	-- Invited and joined: the game says the guild is there. The others' member lists do not have her yet.
+	-- Invited and joined: the game says the guild is there. The others' member lists lack her yet.
 	local function Join()
 		Ne.guild = "Eighth Guild"
 		Ne.env.IsInGuild = function() return true end
@@ -3398,11 +3384,11 @@ do
 	check("catching up: an empty list says so too, and not that there is nothing", #list.list == 0 and list.coming:IsShown() and not list.empty:IsShown()
 		and rawget(list.coming, "text") == "Receiving guild data ...")
 	check("catching up: a list of this computer's own waits for nobody", wall.empty:IsShown() and not wall.coming:IsShown())
-	-- They ask for the member list, as an addon does when it hears a name it does not know, and take the next
+	-- They ask for the member list, as an addon does on hearing an unknown name
 	Event(Ol, "GUILD_ROSTER_UPDATE") Event(Pi, "GUILD_ROSTER_UPDATE") Run(32)
 	check("newcomer: said again half a minute on, everyone knows she has the addon", hellos == 2 and Ol.ns.G().peers["Nea Ost"] ~= nil and Pi.ns.G().peers["Nea Ost"] ~= nil, hellos)
 	check("catching up: the guild answers, and it is still on", Ne.ns.Store.Receiving() == true and Strip():find("Receiving guild data ...", 1, true) ~= nil, Strip())
-	-- Where a guildmate is on the map is told all day long, and is no answer
+	-- Map positions are told all day long, and are no answer
 	for i = 1, 18 do
 		Ol.ns.Comm.Send({ k = "L", m = 1415, a = 5000 + i, b = 5000 })
 		Run(5)
@@ -3432,7 +3418,7 @@ do
 	Talk(3)
 	check("catching up: the hello of every quarter of an hour is said, and does not open it again", hellos == 3 and not Ne.ns.Store.Receiving()
 		and Strip():find("Receiving", 1, true) == nil, hellos .. " " .. Strip())
-	-- Out of the guild and in again: the hello is said again, not a quarter of an hour later
+	-- Out of the guild and in again: the hello is said again, not 15 minutes later
 	Ne.guild = nil
 	Ne.env.IsInGuild = function() return false end
 	Ne.env.GetGuildInfo = function() return nil end
@@ -3454,7 +3440,7 @@ do
 end
 check("nothing the game keeps for its own guild window was ever called", FORBIDDEN == nil)
 if FORBIDDEN then print("  called: " .. FORBIDDEN) end
--- Nothing of another's wishlist is on a member's computer, and no list was ever said to the whole guild
+-- Nothing of another's wishlist is on a member's computer, and no list was ever said to the guild
 do
 	local held, members = {}, 0
 	for _, c in ipairs(clients) do
@@ -3469,7 +3455,7 @@ do
 	end
 	check("no member's addon holds another member's wishlist (" .. members .. " members)", #held == 0 and members > 3)
 	for i = 1, math.min(#held, 10) do print("  held " .. held[i]) end
-	-- Every message said to the guild, put together again as a receiver does
+	-- Every message said to the guild, reassembled as a receiver does
 	local parts, lists, sealsWithLists, whole = {}, 0, 0, 0
 	for _, said in ipairs(GUILD_SAID or {}) do
 		local control, body, text = said.text:sub(1, 1), said.text:sub(2), nil
@@ -3518,7 +3504,7 @@ do
 	check("spec: what is no spec of the class stays as typed", S("Warlock", "Shadow") == "Shadow" and S("Paladin", "Offspec Tank") == "Offspec Tank" and S("Mage", "") == nil)
 	check("spec: a short text that fits two specs stays as typed", S(nil, "Re") == "Re")
 end
--- Home shows the player's class and the spec the officers set; only an officer can change the spec
+-- Home shows the player's class and the officer-set spec; only an officer can change the spec
 do
 	B.ns.UI.Open("home") Run(1)
 	local tiles = B.ns.homeTiles
@@ -3530,7 +3516,6 @@ do
 	local place = B.ns.Store.PlaceOf("Brom Ashdown")
 	local expect = place and B.ns.Store.RowSpec(place) or "Discipline"
 	check("home: the spec an officer sets shows on the member's Home, with the class under it", tiles.spec.value:GetText() == expect and tiles.spec.sub:GetText() == "Priest")
-	-- An officer puts the member in the second ten of a team of twenty, as Healer
 	local St = A.ns.Store
 	local id = St.TeamAdd(20)
 	St.View(id)
@@ -3542,7 +3527,7 @@ do
 		and tiles.place.value:GetText() == team.name .. ", Group 2" and tiles.place.sub:GetText() == "Healer")
 	St.TeamRemove(id) Run(10)
 end
--- The raid guide: the raids the addon comes with, and what the officers change and add for the whole guild
+-- The raid guide: the bundled raids, and what the officers change and add for the whole guild
 do
 	local Guide = B.ns.Guide
 	local raids = Guide.Raids()
@@ -3606,7 +3591,7 @@ do
 	for _, boss in ipairs(A.ns.Guide.Raid("hyjal").b) do if boss.n == "Fake boss" then fake = true end end
 	check("guide: a boss a member made up reaches no officer", not fake)
 end
--- Loot, How loot works: the rules as the officers have set them, and an example that follows them
+-- Loot, How loot works: the rules as the officers set them, and an example that follows them
 do
 	local function Page(c)
 		c.ns.UI.Open("lootrules") Run(1)
@@ -3628,7 +3613,7 @@ do
 		and p.drops:GetText():find("received one item each", 1, true) ~= nil)
 	A.ns.Store.SetOpt("tie", was) Run(5)
 end
--- Settings: the main picked from the guild's members or typed, and a key that opens and closes the window
+-- Settings: the main picked from the guild's members or typed, and a key that toggles the window
 do
 	local was = B.ns.db.ui.main
 	B.ns.UI.Open("settings") Run(1)
@@ -3650,7 +3635,7 @@ do
 	Run(10)
 	check("settings: a member picked is the main, and the guild hears it", B.ns.db.ui.main == "Cira Vale" and A.ns.Share.Profile("Brom Ashdown") ~= nil and A.ns.Share.Profile("Brom Ashdown").main == "Cira Vale")
 	check("settings: the dropdown says it, the box is out of the way", sp.mainPick:IsShown() and not sp.main:IsShown())
-	-- Typed instead: the box comes where the dropdown was, and a name from outside the guild stays as typed
+	-- Typed instead: a box replaces the dropdown, and a name from outside the guild stays as typed
 	for _, e in ipairs(entries) do if e.text == "Type a name ..." then e.pick() end end
 	Run(0.2)
 	check("settings: Type a name opens the box", sp.main:IsShown() and sp.main:HasFocus() and not sp.mainPick:IsShown())
@@ -3661,7 +3646,7 @@ do
 	check("settings: None makes this the main", B.ns.db.ui.main == nil)
 	B.ns.Share.SetMain(was or "") Run(5)
 
-	-- The key: the game binds it to a click on the addon's hidden button
+	-- The game binds the key to a click on the addon's hidden button
 	local env, bound = B.env, {}
 	env.GetBindingKey = function(action)
 		local keys = {}
@@ -3695,7 +3680,7 @@ do
 	B.env.LeatherGearSolidToggle:Click("LeftButton")
 	B.ns.UI.Toggle = toggle
 	check("settings: the button the key clicks opens and closes the window", toggled == 1)
-	-- Another key: the first is let go, and what the new key did before is told
+	-- Another key: the first is released, and what the new key did before is told
 	key:Click("LeftButton")
 	env.IsControlKeyDown = function() return true end
 	key.handlers.OnKeyDown(key, "B")
@@ -3716,7 +3701,7 @@ do
 	env.GetBindingKey, env.GetBindingAction, env.SetBinding, env.SetBindingClick, env.SaveBindings, env.GetCurrentBindingSet = nil, nil, nil, nil, nil, nil
 	B.ns.UI.Refresh() Run(1)
 end
--- Officers, Members: every guild member with the spec the officers set, picked from the member's own class
+-- Officers, Members: every member with the officer-set spec, picked from the member's own class
 do
 	local SA, SB = A.ns.Store, B.ns.Store
 	local function Rows(c)
@@ -3746,7 +3731,6 @@ do
 	for _, e in ipairs(menu or {}) do texts[#texts + 1] = e.text end
 	check("members tab: the specs to pick are the member's own class's, and No spec", menu ~= nil and table.concat(texts, ",") == "No spec,Balance,Feral,Offspec Tank,Restoration", table.concat(texts, ","))
 	check("members tab: a member cannot set a spec", SB.PlayerSpec("Cira Vale", "Feral") == false and B.ns.Share.SpecOf("Cira Vale") == nil)
-	-- Picked from the menu, as an officer does
 	for _, e in ipairs(menu or {}) do if e.text == "Restoration" then e.pick() end end
 	Run(10)
 	check("members tab: the spec picked reaches every member", A.ns.Share.SpecOf("Cira Vale") == "Restoration" and B.ns.Share.SpecOf("Cira Vale") == "Restoration")
@@ -3771,7 +3755,6 @@ do
 	end
 	check("members tab: a member with places in two teams is that spec in both, for everyone", places >= 2 and feral == places, places .. "/" .. feral)
 	check("members tab: and the raid team pages say it", B.ns.Share.SpecOf("Cira Vale") == "Feral" and Rows(A)["Cira Vale"].place ~= "")
-	-- Cleared, it is gone everywhere
 	SA.PlayerSpec("Cira Vale", "") Run(15)
 	local left = 0
 	for _, team in ipairs(B.ns.G().teams.list) do
@@ -3780,7 +3763,7 @@ do
 	check("members tab: No spec clears it everywhere", left == 0 and B.ns.Share.SpecOf("Cira Vale") == nil and A.ns.Share.SpecOf("Cira Vale") == nil)
 	SA.TeamRemove(second) SA.TeamRemove(first) SA.View(nil) Run(10)
 end
--- Every dropdown on every page, opened, and every choice in it picked, by an officer and by a member
+-- Every dropdown on every page opened and every choice picked, by an officer and by a member
 do
 	local function Root(entries)
 		local root = {}
@@ -3825,8 +3808,8 @@ do
 	if broken then print(broken) end
 end
 check("no lua errors at end", not ERRORS)
--- Then what a changed addon, an older version, a second character or an officer who was away can do, each in
--- a guild of its own
+-- Then a changed addon, an older version, a second character or an away officer, each in its
+-- own guild
 FROM_RUN = true
 dofile(ROOT .. "test/safety.lua")
 print("fails", FAILS or 0)

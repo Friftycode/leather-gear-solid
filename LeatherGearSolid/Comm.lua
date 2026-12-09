@@ -13,7 +13,7 @@ local function encode(v, out, depth)
 		v = v:gsub("%z", "")
 		out[#out + 1] = "s" .. #v .. ":" .. v
 	elseif t == "number" then
-		-- Not a number, or endless: nothing the other side could read back
+		-- NaN and infinity cannot be read back
 		if v ~= v or v == math.huge or v == -math.huge then v = 0 end
 		out[#out + 1] = (v == math.floor(v)) and ("n%.0f;"):format(v) or ("n%.4f;"):format(v)
 	elseif t == "boolean" then
@@ -43,8 +43,7 @@ local function decode(s, pos, depth)
 	elseif tag == "n" then
 		local num, after = s:match("^(%-?[%d%.]+);()", pos + 1)
 		num = tonumber(num)
-		-- A row of digits long enough reads as endless: no time, count or item is that, and nothing after
-		-- it could be compared with it
+		-- A long enough run of digits parses as infinity
 		if not num or num == math.huge or num == -math.huge or num ~= num then error("number") end
 		return num, after
 	elseif tag == "T" then
@@ -88,19 +87,19 @@ function Comm.Split(data)
 	return parts
 end
 
--- The server allows a burst of ten messages per prefix and then one a second; more than that is dropped silently
+-- The server allows a burst of ten messages per prefix, then one a second, and silently drops
+-- the rest
 local BURST, RETRY = 10, { [3] = true, [8] = true, [9] = true, [11] = true }
 local tokens, lastFill, ticker, failures, holdUntil = BURST, 0, nil, 0, 0
 local GIVE_UP = 3
 
--- Whether the game carries a whisper between addons at all: found out by whispering ourselves once after
--- logging in, and by every whisper a guildmate's addon gets through to us. state: true it does, false it does
--- not, nil not known yet. code: what the game answered the last whisper it would not take.
+-- Whether the game carries addon whispers: found by whispering ourselves after login, or by any
+-- guildmate's whisper that reaches us.
+-- state: true, false, or nil when not known. code: the game's result for the last refused whisper.
 local probe = { tries = 0 }
 
--- Three lines: what was just done, answers to a guildmate's question, and the long list of known loot. A
--- loot award must not wait minutes behind a list a newcomer asked for. A message is sent whole before the
--- next is chosen: the receiver joins parts by sender, and a second message begun in between would ruin both.
+-- Lines: 1 just done, 2 answers, 3 the known loot list, so an award never waits behind the list.
+-- A message is sent whole before the next starts: the receiver joins parts by sender.
 local LINES, LIMIT = 3, 400
 local lines, waiting, current = { {}, {}, {} }, { 0, 0, 0 }, nil
 
@@ -112,14 +111,14 @@ local function Parts(message, line, channel, target)
 	return parts
 end
 
--- A long answer waits as a function and is asked for its next message only when its turn has come, so that
--- it can leave out what a guildmate sent in the meantime. It is done when it returns nothing.
+-- A function is asked for its next message only when its turn comes, so it can skip what arrived
+-- meanwhile. It is done when it returns nothing.
 local function Next()
 	for line = 1, LINES do
 		local queue = lines[line]
 		while queue[1] do
 			if type(queue[1]) ~= "function" then return table.remove(queue, 1) end
-			-- Where it goes is the answer's own to say: nothing said is the guild
+			-- The function picks the channel; nil means the guild
 			local ok, message, channel, target = pcall(queue[1])
 			if ok and type(message) == "table" then return Parts(message, line, channel, target) end
 			table.remove(queue, 1)
@@ -140,13 +139,10 @@ local function Pump()
 		if not current then break end
 		local ok, result = pcall(C_ChatInfo.SendAddonMessage, ns.PREFIX, current[1], current.channel or "GUILD", current.target)
 		if not ok or RETRY[result] then
-			-- Held back by the game (throttle, boss fight, inside an instance): keep it and wait longer each time.
-			-- The record is saved either way, so the next hello carries it if we log out first.
+			-- Throttle, boss fight or instance: keep it and wait longer each time
 			failures = math.min(failures + 1, 30)
-			-- A throttle, a boss fight or an instance passes, and a guild message waits for that as long as it
-			-- takes. The officers' channel is different: where the game will not let us speak there the refusal
-			-- never passes, and everything behind that message would wait for ever. It is given up after a few
-			-- tries, and the notes go round again with the next hello.
+			-- A refusal on the officer or whisper channel never passes and would block the line, so give
+			-- up after a few tries; the next hello resends the notes
 			local refused = ok and type(result) == "number" and result ~= 3 and result ~= 8 and result ~= 11
 			current.tries = (current.channel and refused) and (current.tries or 0) + 1 or 0
 			if current.tries >= GIVE_UP then
@@ -161,7 +157,7 @@ local function Pump()
 		end
 		failures = 0
 		current.tries = 0
-		-- Taken off our hands and still not sent: the game says why with a number of its own
+		-- Accepted but not sent: the result code says why
 		if current.channel == "WHISPER" and type(result) == "number" and result ~= 0 then probe.code = result end
 		table.remove(current, 1)
 		waiting[current.line] = waiting[current.line] - 1
@@ -174,9 +170,8 @@ local function Pump()
 	end
 end
 
--- line: nil or 1 for something just done, 2 for an answer, 3 for the list of known loot. channel: nil for the
--- guild, "OFFICER" for what only those who read officer chat may see; the game itself keeps it from the rest,
--- "WHISPER" with a target for what one guildmate alone may see.
+-- line: nil or 1 just done, 2 answer, 3 known loot list. channel: nil for the guild, "OFFICER"
+-- (the game hides it from non-officers), or "WHISPER" with a target.
 function Comm.Send(message, line, channel, target)
 	if channel == "WHISPER" and (type(target) ~= "string" or target == "") then return end
 	if not IsInGuild() or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
@@ -196,8 +191,7 @@ function Comm.Waiting()
 	return waiting[1] + waiting[2] + waiting[3]
 end
 
--- A whisper to ourselves: it comes back if the game carries whispers between addons. Tried three times, a
--- while apart, before it is taken that it does not.
+-- A whisper to ourselves comes back if the game carries addon whispers
 local PROBE_WAIT, PROBE_TRIES = 25, 3
 function Comm.Probe()
 	local m = ns.roster[ns.Me()]
@@ -217,8 +211,6 @@ function Comm.Probe()
 	end)
 end
 
--- true: the game carries whispers between addons. false: it does not. nil: not known yet. With it the number
--- the game gave for the last whisper it refused, if it gave one.
 function Comm.Whispers()
 	return probe.state, probe.code
 end
@@ -229,7 +221,7 @@ local function Carried()
 	ns.Fire("WHISPERS")
 end
 
--- The same character: the same name, and the same server where both name one
+-- Servers are compared only when both names carry one
 local function SameName(a, b)
 	if a == b then return true end
 	local an, as = a:match("^([^%-]+)%-?(.*)$")
@@ -245,12 +237,12 @@ local function Receive(prefix, text, channel, sender)
 	local own = name == ns.Me()
 	if own and channel ~= "WHISPER" then return end
 	if channel == "WHISPER" then
-		-- Anyone in the game can whisper anyone. Only a guild member's whisper is read, and only under the very
-		-- name the member list has: the same first name and surname on another server is somebody else.
+		-- Anyone can whisper: accept only a guild member under the exact roster name, since the same
+		-- name on another server is someone else
 		local m = ns.roster[name]
 		if not m or type(m.full) ~= "string" or type(sender) ~= "string" or not SameName(m.full, sender) then return end
 	end
-	-- Parts of an officers' message and a guild message are joined apart
+	-- Officer, whisper and guild parts are joined separately
 	if channel == "OFFICER" then name = name .. "\0" elseif channel == "WHISPER" then name = name .. "\1" end
 	local control, body = text:sub(1, 1), text:sub(2)
 	local whole
@@ -273,7 +265,6 @@ local function Receive(prefix, text, channel, sender)
 	local message = Comm.Decode(whole)
 	if type(message) == "table" and message.p == ns.PROTOCOL and type(message.k) == "string" then
 		if own then
-			-- Our own whisper come back: the game carries them
 			if message.k == "PING" and message.x == probe.nonce then Carried() end
 			return
 		end

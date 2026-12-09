@@ -12,7 +12,7 @@ local NEWS = {
 local ANSWERS = { { "yes", "Coming", C.good }, { "maybe", "Maybe", C.amber }, { "no", "Can't", C.bad } }
 ns.ANSWERS = ANSWERS
 
--- A right of this player's rank, asked of the game; a client without the question means no
+-- A rank permission check; a client without that API means not allowed
 local function Allowed(check)
 	return type(check) == "function" and check() == true
 end
@@ -21,8 +21,7 @@ function ns.When(at, to)
 	return date("%a %d %b, %H:%M", at) .. (to and (" to " .. date("%H:%M", to)) or "")
 end
 
--- The same time of day some days on. A day is not always 86400 seconds: the night the clocks change it is
--- an hour more or less, and counting in seconds would move a 20:00 raid to 19:00 or 21:00.
+-- Not at + days * 86400: across a DST change that would move a 20:00 raid to 19:00 or 21:00
 function ns.AddDays(at, days)
 	local t = date("*t", at)
 	t.day, t.isdst = t.day + days, nil
@@ -31,27 +30,24 @@ end
 
 function ns.Counts(id)
 	local counts = { yes = 0, maybe = 0, no = 0, unsure = 0 }
-	-- An answer of someone who has left the guild since counts for nothing
+	-- Answers from members who have left the guild do not count
 	for _, r in pairs(Share.Counted("G")) do
 		if r.e == id and counts[r.s] then counts[r.s] = counts[r.s] + 1 end
 	end
-	-- Nor does one a guildmate passed on that neither its member nor an officer has said: it is told apart
+	-- Answers relayed by a guildmate, unconfirmed by the member or an officer, count as unsure
 	for _, r in pairs(Share.Unconfirmed("G")) do
 		if r.e == id then counts.unsure = counts.unsure + 1 end
 	end
 	return counts
 end
 
--- Home -----------------------------------------------------------------------
--- Four things and no more: what you still have to do, the next raid, what the officers want you to know,
--- and what changed in the guild.
+-- Home: what you still have to do, the next raid, officer notices and guild news
 
 do
 	local motd, todo, notices, news, banner, rightX, shownRaider
 	local tiles = {}
 	local BANNER_H, TILE_H = 56, 56
 
-	-- A member who does not raid has no raid fields along the top: the rest of the page moves up into their room
 	local function Layout(raider)
 		shownRaider = raider
 		for _, tile in pairs(tiles) do tile:SetShown(raider) end
@@ -71,7 +67,6 @@ do
 		text:SetTextColor(color[1], color[2], color[3])
 	end
 
-	-- A field's value in the large font, or a size smaller where it would not fit the field
 	local function Value(tile, text)
 		local value = tile.value
 		value:SetFontObject("GameFontNormalLarge")
@@ -80,7 +75,6 @@ do
 		if type(wide) == "number" and wide > tile:GetWidth() - 18 then value:SetFontObject("GameFontNormal") end
 	end
 
-	-- How long until a raid night, counted in days of the calendar
 	local function Until(at)
 		local now = ns.Now()
 		if at <= now then return "now" end
@@ -91,7 +85,7 @@ do
 		return days == 1 and "tomorrow" or ("in " .. days .. " days")
 	end
 
-	-- What this player still has to do, each with the page that settles it; the page shows the first four
+	-- Each item names the page that settles it; the page shows the first four
 	local function ForYou()
 		local g, me, out = ns.G(), ns.Me(), {}
 		if not g then return { { text = "You are not in a guild." } } end
@@ -137,8 +131,7 @@ do
 		local raider = ns.IsRaider(me)
 		if raider ~= shownRaider then Layout(raider) end
 		local text = ns.MOTD()
-		-- One line or two: the label and the text sit in the middle of the box, with the same room above and
-		-- under them. Measured with room to spare, as a text says the height it was cut to.
+		-- Measured at a large height: a FontString cut to a height reports that height
 		motd:SetHeight(1000)
 		motd:SetText(text ~= "" and text or "No message of the day.")
 		local high = (motd:GetStringHeight() or 24) > 18 and 24 or 12
@@ -161,11 +154,8 @@ do
 			end
 		end
 
-		-- Under the lines there are, so the guild news moves up when little is asked of the player
 		todo:SetHeight(24 + math.max(1, math.min(#items, #todo.lines)) * 24)
 
-		-- The five fields along the top: the next raid, the player's place, class and spec, the Onyxia key and
-		-- the wishlist
 		local event = Share.Events()[1]
 		Value(tiles.raid, event and date("%a %d %b", event.at) or "None planned")
 		Tone(tiles.raid.value, event and C.accent or C.muted)
@@ -173,11 +163,10 @@ do
 		tiles.raid.tip = event and { event.name, ns.When(event.at, event.to) .. ((event.note and event.note ~= "") and ("\n" .. event.note) or "") } or false
 		local row, team, at
 		if g then row, team, at = Store.PlaceOf(me) end
-		-- The team and which ten of it the place is in, and under it the role
 		Value(tiles.place, row and (team.name .. (#team.rows > 10 and (", Group " .. math.ceil(at / 10)) or "")) or "Not placed")
 		Tone(tiles.place.value, row and C.text or C.muted)
 		tiles.place.sub:SetText(row and (row.r .. (row.ld and ", raid lead" or "")) or "")
-		-- The class is the game's; the spec is what the officers set, and only they can change it
+		-- The spec is set by the officers, and only they can change it
 		local m = ns.roster[me]
 		local class = m and m.class or (UnitClass and UnitClass("player")) or ""
 		local spec = g and Share.SpecOf(me)
@@ -197,7 +186,6 @@ do
 		local lockAt = Store.LockAt()
 		tiles.wish.sub:SetText(Store.Locked() and (ns.DeliveryText and ns.DeliveryText(true) or "Locked") or lockAt and ("Locks " .. date("%d %b, %H:%M", lockAt)) or "")
 
-		-- Each notice as high as its text: the headline, who wrote it and when, then the text
 		local list = Share.Notices()
 		local y, floor = -26, -notices.height
 		for i, box in ipairs(notices.boxes) do
@@ -205,12 +193,12 @@ do
 			if n then
 				box.title:SetText(n.title)
 				box.meta:SetText(n.by .. ", " .. UI.Ago(n.at))
-				-- Measured with room to spare: a text put into a height it does not fit is cut there and then
-				-- says the height it was cut to, and the box would never grow past the notice it held before
+				-- Measured at a large height: a cut FontString reports the height it was cut to,
+				-- so the box would never grow past the notice it held before
 				box.text:SetHeight(1000)
 				box.text:SetText(n.text)
 				local height = 34 + math.max(14, math.ceil(box.text:GetStringHeight() or 14))
-				-- One that would run over the bottom is cut there, and the ones after it wait
+				-- A notice that would run past the bottom is cut, and the ones after it wait
 				local room = y - floor
 				if i > 1 and room < 60 then n = nil else
 					box.text:SetHeight(math.max(14, math.min(height, room) - 34))
@@ -235,7 +223,6 @@ do
 
 	local function Build(page)
 		local full = W - PAD * 2 - 8
-		-- The player's own standing first: five fields along the top, each the way to its page
 		local tileW, tileH = math.floor((full - 24) / 5), TILE_H
 		local function Tile(i, key, title, target)
 			local tile = CreateFrame("Button", nil, page)
@@ -277,7 +264,6 @@ do
 		tiles.key.sub:SetText("Drakefire Amulet")
 		ns.homeTiles = tiles
 
-		-- The message of the day stands out as a notice of its own: a lit box with the game's yellow mark
 		banner = CreateFrame("Frame", nil, page)
 		banner:SetSize(full, BANNER_H)
 		banner:SetPoint("TOPLEFT", PAD + 4, -8 - tileH - 8)
@@ -304,7 +290,6 @@ do
 		local leftW = full - gap - rightW
 		rightX = PAD + 4 + leftW + gap
 
-		-- The officers' notices have the wide column, with room to read them
 		local noticesH = H + top - 8
 		notices = UI.Section(page, "Notices", leftW, noticesH)
 		notices:SetPoint("TOPLEFT", PAD + 4, top)
@@ -352,7 +337,6 @@ do
 			todo.lines[i] = line
 		end
 
-		-- Under it: the latest of what happened in the guild; the whole list is on the Info page
 		local newsH = H + top - 120 - 14 - 8
 		local wall = UI.Section(page, "Guild news", rightW, newsH)
 		wall:SetPoint("TOPLEFT", todo, "BOTTOMLEFT", 0, -14)
@@ -375,15 +359,12 @@ do
 	}
 end
 
--- Info -----------------------------------------------------------------------
--- What the game's guild window has on its info page: the message of the day and the guild information,
--- and everything that happened in the guild.
+-- Info: the message of the day, guild information and guild news, as in the game's guild window
 
 do
 	local motd, info, news
 
-	-- A text, with an Edit button for those whose rank may change it. WoW: Forever takes the change only from
-	-- the game's own guild window, so Edit opens that.
+	-- WoW: Forever accepts these changes only from the game's own guild window, so Edit opens that
 	local function Text(page, title, x, y, width, height, empty, read, canEdit)
 		local section = UI.Section(page, title, width, height)
 		section:SetPoint("TOPLEFT", x, y)
@@ -392,7 +373,7 @@ do
 		text:SetWidth(width)
 		text:SetHeight(height - 26)
 		text:SetJustifyV("TOP")
-		-- A word wider than the text, a link or a long shout, breaks instead of ending the text there
+		-- Long links or words without spaces wrap instead of cutting the text off
 		if text.SetNonSpaceWrap then text:SetNonSpaceWrap(true) end
 		local edit = UI.Button(section, "Edit", 56, 18)
 		edit:SetPoint("TOPRIGHT", 0, 3)
@@ -449,23 +430,21 @@ do
 	}
 end
 
--- Member card -----------------------------------------------------------------
--- Everything about one member, on the Members page.
+-- Member card
 
 local CARD_LABEL_W = 78
 
--- Whether a member has the addon, and which version it last said it runs: the version, whether the addon is
--- known of at all, the days it is behind the newest heard of, and when it was last heard
+-- Returns the version, whether the addon is known at all, days behind the newest, last heard time
 local function Addon(g, name, newest)
 	local peer = g and g.peers[name]
 	local version = name == ns.Me() and ns.VERSION or peer and peer.v
 	local behind = version and ns.VersionDay(version) and ns.VersionDay(newest) and ns.VersionDay(newest) - ns.VersionDay(version) or 0
 	return version, version ~= nil or Share.Profile(name) ~= nil, behind, peer and peer.t
 end
--- Three days or more behind is old
+-- Days behind the newest version that count as old
 local OLD = 3
 
--- The member's place in the main team, or else in another team
+-- Prefers the place in the main team
 local function TeamSlot(g, name)
 	local list, main = Store.Teams()
 	local slot, found
@@ -477,8 +456,8 @@ local function TeamSlot(g, name)
 	return slot, found
 end
 
--- What this player's rank may change about a member. WoW: Forever lets no addon make the change, so the
--- card only offers the way to the game's own guild window (UI.GameGuildWindow) to those who could use it.
+-- WoW: Forever lets no addon change rank or notes, so the card only links to the game's guild
+-- window (UI.GameGuildWindow), and only for those whose rank could make the change
 local function SeesOfficerNote()
 	return Allowed(C_GuildInfo and C_GuildInfo.CanViewOfficerNote or CanViewOfficerNote)
 end
@@ -492,15 +471,13 @@ end
 
 local function FillCard(card, name)
 	local g = ns.G()
-	-- A note still being written belongs to the member it was begun on: it is saved there before the card
-	-- turns to someone else
+	-- A note being edited is saved to the member it was begun on before the card switches
 	if card.note.who and card.note.who ~= name and card.note:HasFocus() then card.note:ClearFocus() end
 	card.member = name
 	local m, lines = ns.roster[name], {}
 	card.name:SetText(name)
 	card.name:SetTextColor(ns.ClassColor(name))
 	card.crown:Set(m and name)
-	-- Whisper and Invite share the row with Manage when your rank may change something about this member
 	local manages = Manages(m, name)
 	local width = manages and math.floor((card.width - 40) / 3) or (card.width - 34) / 2
 	card.manage:SetShown(manages)
@@ -508,7 +485,6 @@ local function FillCard(card, name)
 	card.invite:SetWidth(width)
 	card.invite:ClearAllPoints()
 	card.invite:SetPoint("BOTTOMLEFT", 14 + width + 6, 10)
-	-- Nobody whispers or invites themselves
 	card.whisper:SetShown(name ~= ns.Me())
 	card.invite:SetShown(name ~= ns.Me())
 	if not m then
@@ -524,7 +500,6 @@ local function FillCard(card, name)
 	card.icon:SetShown(coords ~= nil)
 	if coords then card.icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4]) end
 
-	-- Grouped under headings, as the game's own detail panes are: a heading only shows when it has lines
 	local function Group(title, entries)
 		if #entries == 0 then return end
 		lines[#lines + 1] = { head = title }
@@ -544,7 +519,6 @@ local function FillCard(card, name)
 		guild[#guild + 1] = { "Alts", table.concat(alts, ", ") }
 	end
 	Group("Guild", guild)
-	-- A line a profession, its name where the other groups have theirs and the skill beside it
 	local skills = {}
 	for _, entry in ipairs(Share.ProfessionsOf(name)) do skills[#skills + 1] = { entry[1], entry[2] and tostring(entry[2]) or "" } end
 	Group("Professions", skills)
@@ -555,7 +529,6 @@ local function FillCard(card, name)
 		if slot then
 			raid[#raid + 1] = { "Raid team", row.r .. (spec and (", " .. spec) or "") }
 		elseif spec then
-			-- Without a place: the spec the officers last set for the player
 			raid[#raid + 1] = { "Spec", spec }
 		end
 		local came, taken = Share.Attendance(name)
@@ -566,7 +539,6 @@ local function FillCard(card, name)
 		if profile then raid[#raid + 1] = { "Onyxia key", Share.OnyxiaText(profile, "Has it", "Not yet") } end
 		Group("Raid and loot", raid)
 	end
-	-- An old version stands in red
 	local newest = ns.NewestVersion()
 	local version, known, behind, heard = Addon(g, name, newest)
 	local old = behind >= OLD
@@ -574,11 +546,11 @@ local function FillCard(card, name)
 	local color = old and C.bad or C.muted
 	card.addon.text:SetTextColor(color[1], color[2], color[3])
 	card.addon.tip = { version = version, newest = newest, behind = behind, old = old, heard = heard, known = known }
-	-- Officers write a note only they see, above the buttons
+	-- Only officers see the officer note
 	local officer = ns.IsOfficer(ns.Me())
 	card.note:SetShown(officer)
 	if officer and not card.note:HasFocus() then card.note:SetText(Store.Note(name) or "") end
-	-- What does not fit above the buttons is left out, so the least telling lines come last
+	-- Lines that do not fit above the buttons are dropped, so the least useful come last
 	card.addon:ClearAllPoints()
 	card.addon:SetPoint("BOTTOMLEFT", 14, officer and 86 or 38)
 	local y, floor = -58, -(card.height - (officer and 106 or 56))
@@ -617,7 +589,6 @@ end
 local function MemberCard(parent, width, height)
 	local card = UI.Card(parent, nil, width, height)
 	card.width, card.height = width, height
-	-- The class icon beside the name, as the profession window puts a recipe's icon beside its name
 	card.icon = card:CreateTexture(nil, "ARTWORK")
 	card.icon:SetSize(34, 34)
 	card.icon:SetPoint("TOPLEFT", 12, -10)
@@ -690,7 +661,7 @@ local function MemberCard(parent, width, height)
 	UI.Tip(card.manage, "Rank, notes and removal", "Opens the game's own guild window. WoW: Forever lets only that window change these.")
 	card.note = UI.Edit(card, width - 28, 22)
 	card.note:SetPoint("BOTTOMLEFT", 14, 38)
-	-- Named above the box whatever is in it: a note with no name on it is taken for one of the game's two
+	-- Always labelled: an unnamed note would be taken for one of the game's two guild notes
 	local noteName = UI.Label(card.note, UI.NOTE)
 	noteName:SetPoint("BOTTOMLEFT", card.note, "TOPLEFT", 0, 4)
 	card.note:SetMaxLetters(Store.NOTE_MAX)
@@ -706,9 +677,7 @@ local function MemberCard(parent, width, height)
 	return card
 end
 
--- Members --------------------------------------------------------------------
--- The list the game's guild window has, with the columns players look for there and whether each member
--- has the addon, and a card for the member you click with everything the addon knows about them.
+-- Members
 
 do
 	local list, card, search, foot
@@ -720,7 +689,7 @@ do
 		local find, newest = search:GetText():lower(), ns.NewestVersion()
 		for name, m in pairs(ns.roster) do
 			if m.online then on = on + 1 end
-			-- Not a column any more, and still searched: the professions are on the card and on their own tab
+			-- Professions are not a column but are still searched
 			local skills = Share.ProfessionText(name, true)
 			if (not toggles.online or m.online) and (not toggles.cap or m.level >= ns.LEVEL_CAP)
 				and (find == "" or name:lower():find(find, 1, true) or m.zone:lower():find(find, 1, true)
@@ -746,7 +715,6 @@ do
 	end
 
 	local function Build(page)
-		-- Search and Filter over the list, as the profession window has them over its recipes
 		search = UI.Edit(page, 190, 22, "Name, zone, rank, profession", "search")
 		search:SetPoint("TOPLEFT", PAD + 4, -9)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
@@ -817,11 +785,10 @@ do
 	}
 end
 
--- Professions ----------------------------------------------------------------
+-- Professions
 
 do
 	local list, search, foot, pick
-	-- Which professions are shown: any number of them, all to begin with
 	local chips, shown = {}, {}
 	for _, name in ipairs(Share.PROFESSIONS) do shown[name] = true end
 	local function Count()
@@ -839,14 +806,13 @@ do
 		local n, one = Count()
 		return n == #Share.PROFESSIONS and "All professions" or n == 0 and "No profession" or n == 1 and one or (n .. " professions")
 	end
-	-- A click in the menu leaves it open, where the game has a word for that
+	-- Keeps the menu open after a click, where the client supports it
 	local function Stay()
 		return MenuResponse and MenuResponse.Refresh or nil
 	end
 
 	local function Refresh()
 		local find, rows = search:GetText():lower(), {}
-		-- How many recipes of the profession the member's addon has told of
 		local books = {}
 		local function Known(name, prof)
 			books[name] = books[name] or Share.MemberRecipes(name)
@@ -876,8 +842,7 @@ do
 	end
 
 	local function Build(page)
-		-- The game's dropdown picks the professions, any number of them, with all and none at the top. Where
-		-- the client has none, one chip a profession.
+		-- Multi-select dropdown where the client has one, else one chip per profession
 		pick = UI.Dropdown(page, 180, function(root)
 			root:CreateButton("Select all", function()
 				SetAll(true)
@@ -962,15 +927,13 @@ do
 	}
 end
 
--- Recipes --------------------------------------------------------------------
--- One profession at a time: every recipe someone in the guild knows and who knows it, from what each member's
--- own addon tells. The recipes nobody knows yet are one click away.
+-- Recipes: per profession, every recipe someone in the guild knows and who knows it, as each
+-- member's own addon reports it
 
 do
 	local list, search, foot, pick, state
 	local chips, modes = {}, {}
 	local missing = false
-	-- How many lines are known and missing in the profession picked, for the Known / Missing dropdown
 	local counts = { 0, 0 }
 	local function StateText(isMissing)
 		return isMissing and ("Missing " .. counts[2]) or ("Known " .. counts[1])
@@ -984,7 +947,6 @@ do
 
 	local ALL = "All"
 
-	-- The profession looked at last, or the one the guild knows most of
 	local function Prof()
 		local saved = ns.db and ns.db.ui.recipes
 		if saved == ALL or saved and ns.Recipes.list[saved] then return saved end
@@ -1002,20 +964,18 @@ do
 		UI.Refresh()
 	end
 
-	-- A cooldown recipe: ready, or how long until it is
 	local function Cooldown(name, spell)
 		local at = spell and Share.ReadyAt(name, spell)
 		if not at then return "" end
 		local left = at - ns.Now()
 		if left <= 0 then return " |cff4ae04aready|r" end
-		-- Rounded up to whole minutes first and split after, so 1 h 59 m 30 s reads 2h 0m and never 1h 0m
+		-- Rounded up to whole minutes before splitting, so 1h 59m 30s reads 2h 0m, not 1h 0m
 		local minutes = math.ceil(left / 60)
 		local d, h, m = math.floor(minutes / 1440), math.floor(minutes % 1440 / 60), minutes % 60
 		return " " .. MUTED .. (d > 0 and ("%dd %dh"):format(d, h) or h > 0 and ("%dh %dm"):format(h, m) or ("%dm"):format(m)) .. "|r"
 	end
 	ns.RecipeCooldown = Cooldown
 
-	-- Whoever is online first, in their class colour; the rest quiet. A cooldown recipe says when each is ready.
 	local function Who(names, spell)
 		table.sort(names, function(a, b)
 			local ao, bo = Online(a), Online(b)
@@ -1052,7 +1012,6 @@ do
 		end
 	end
 
-	-- Everyone who can make it, online first, for the line's tooltip
 	local function TipLines(names, spell)
 		local lines = { ("|cffffd100Can make (%d)|r"):format(#names) }
 		for _, name in ipairs(names) do
@@ -1062,7 +1021,7 @@ do
 		return lines
 	end
 
-	-- One line an item: the recipes that make the same item are one, and whoever knows any of them can make it
+	-- One line per item: recipes that make the same item are merged
 	local function Lines(prof)
 		if prof == ALL then
 			local lines = {}
@@ -1136,7 +1095,7 @@ do
 	end
 
 	local function Build(page)
-		-- The game's dropdown picks the profession; where the client has none, one chip a profession
+		-- Dropdown where the client has one, else one chip per profession
 		local names = { ALL }
 		for _, name in ipairs(ns.Recipes.order) do names[#names + 1] = name end
 		pick = UI.Dropdown(page, 150, function(root)
@@ -1160,7 +1119,7 @@ do
 			end
 			x, y = PAD, y - 28
 		end
-		-- Known or Missing: a dropdown next to the profession's, Known first; chips where the client has none
+		-- Known / Missing dropdown, with chips where the client has no dropdown
 		state = pick and UI.Dropdown(page, 130, function(root)
 			for _, isMissing in ipairs({ false, true }) do
 				root:CreateRadio(StateText(isMissing), function() return missing == isMissing end, function()
@@ -1226,7 +1185,6 @@ do
 		build = Build, refresh = Refresh,
 	}
 
-	-- One member's recipes in a window over the page: a tab a profession they share recipes for
 	local box
 	local function BuildBox()
 		box = CreateFrame("Frame", "LeatherGearSolidRecipes", UIParent)
@@ -1287,7 +1245,6 @@ do
 			self.name:SetTextColor(r, g, b)
 			local m = ns.roster[self.who]
 			self.sub:SetText(m and (("Level %d %s%s"):format(m.level or 0, m.class or "", Online(self.who) and "" or ", offline")) or "")
-			-- The tabs, wrapped onto a second line when they do not fit
 			local x, y = 14, -52
 			for i, tab in ipairs(self.tabs) do
 				local prof = profs[i]
@@ -1321,7 +1278,6 @@ do
 			table.sort(rows, function(a, b) return a.recipe < b.recipe end)
 			self.list:SetData(rows)
 			self.count:SetText(self.prof and (#rows .. " recipes") or "")
-			-- The list keeps its height; the window grows by a line of tabs
 			self:SetHeight(-y + 30 + 30 + 330 + 10)
 		end
 	end

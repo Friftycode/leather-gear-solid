@@ -1,5 +1,5 @@
 local DIR = ROOT .. "LeatherGearSolid/"
--- The files as the addon's own list has them, in its order
+-- Lua files in the order the .toc lists them
 local function Files(dir)
 	local out = {}
 	for line in io.lines(dir .. "LeatherGearSolid.toc") do
@@ -12,7 +12,7 @@ clock, timers, clients, sent = 1000, {}, {}, 0
 OBJECTS = {}
 local BASE = 1796100000
 
--- Every frame, texture and text remembers its size and anchors, so a test can work out where it sits
+-- Frames, textures and texts record size and anchors so a test can work out where they sit
 local function Stub(parent)
 	local o = { handlers = {}, shown = true, text = "", parent = parent, points = {} }
 	local fixed = {
@@ -41,18 +41,18 @@ local function Stub(parent)
 		SetEnabled = function(self, v) self.disabled = not v end,
 		GetFontString = function(self) local fs = rawget(self, "fontString") if not fs then fs = Stub() fs.text = rawget(self, "text") rawset(self, "fontString", fs) end return fs end,
 		IsShown = function(self) return self.shown end, IsVisible = function(self) return self.shown end,
-		-- As the game does it: a text put into a height it does not fit is cut there, and then says the height
-		-- it was cut to. A text with no height set says nothing, as a client without the question.
+		-- Like the game: text in a height too small is cut there and reports the cut height.
+		-- With no height set it returns nil, like a client without the API.
 		GetStringHeight = function(self)
 			local h = rawget(self, "h")
 			if not rawget(self, "isText") or not h or h <= 0 then return nil end
-			-- About six wide a letter, so a wide text holds more of them in a line than a narrow one
+			-- About six pixels per letter, so wider text fits more letters per line
 			local per = math.max(10, math.floor((rawget(self, "w") or 360) / 6))
 			local lines = math.max(1, math.ceil(#tostring(rawget(self, "text") or "") / per))
 			return math.min(lines * 14, math.max(14, math.floor(h / 14) * 14))
 		end,
 		GetStringWidth = function(self)
-			-- For the preview pictures: about as wide as the game would draw it
+			-- For preview pictures: roughly the width the game would draw
 			if RECORD then
 				local text = tostring(rawget(self, "text") or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "xx")
 				return #text * ((rawget(self, "p_font") or ""):find("Small") and 5.0 or (rawget(self, "p_font") or ""):find("Large") and 8.0 or 5.9)
@@ -64,28 +64,27 @@ local function Stub(parent)
 		ClearFocus = function(self) local had = self.focus self.focus = false if had and self.handlers.OnEditFocusLost then self.handlers.OnEditFocusLost(self) end end, GetCenter = function() return 0, 0 end,
 		GetEffectiveScale = function() return 1 end, RegisterEvent = function(self, e) if e == "NOPE_EVENT" then error("x") end end,
 		Click = function(self, ...) if self.handlers.OnClick then self.handlers.OnClick(self, ...) end end,
-		-- The game's dropdown keeps what fills its menu: a test can open it and pick every choice
+		-- Keeps the menu builder so a test can open the dropdown and pick each choice
 		SetupMenu = function(self, fn) rawset(self, "menuSetup", fn) end,
 	}
 	OBJECTS[#OBJECTS + 1] = o
-	-- For the preview pictures every other call is kept with what it was given, so a page can be drawn from it
+	-- For preview pictures every other method call records its arguments, so a page can be drawn
 	return setmetatable(o, { __index = function(_, k)
 		if fixed[k] then return fixed[k] end
 		if RECORD then
-			-- As in the game: a method answers, a field never set is nil
+			-- As in the game: unknown methods answer, unset fields are nil
 			if type(k) == "string" and k:find("^[A-Z]") then
 				return function(self, ...) if type(self) == "table" then rawset(self, "c_" .. k, { ... }) end end
 			end
 			return nil
 		end
-		-- As in the game here too: a method answers, a field never set is nil
 		if not (type(k) == "string" and k:find("^[A-Z]")) then return nil end
 		return function() end
 	end })
 end
 
--- Where something sits, in the coordinates of whichever ancestor has a rect set by hand: left, top, right
--- and bottom, with y growing downward. nil when its anchors do not say.
+-- Rect relative to the nearest ancestor with a hand-set rect: l, t, r, b, with y growing
+-- downward. nil when the anchors do not determine it.
 function Rect(f, depth)
 	depth = depth or 0
 	if type(f) ~= "table" or depth > 40 then return nil end
@@ -113,11 +112,11 @@ function Rect(f, depth)
 	if l and t and r and b then return { l = l, t = t, r = r, b = b } end
 end
 
--- db: the saved data of an account that has played before, as another character of it left them
+-- db: saved data left by another character on the same account
 function NewClient(first, surname, guild, rankIndex, roster, db)
 	local env = setmetatable({}, { __index = _G })
 	local full = first .. " " .. surname
-	-- Rank 0 and 1 read officer chat, as the game's default ranks do
+	-- Ranks 0 and 1 read officer chat, like the game's default ranks
 	local c = { env = env, name = full, guild = guild, inbox = {}, officerChat = rankIndex <= 1 }
 	env._G = env
 	c.frames = {}
@@ -145,16 +144,15 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 	env.GetInstanceInfo = function() return "Barrow Deeps" end
 	env.GetNumLootItems = function() return 0 end
 	env.PlaySound = function() end
-	-- nothing is loaded, unless a test says what the client knows
+	-- Nothing is cached unless a test sets c.itemInfo
 	env.GetItemInfo = function(id) if c.itemInfo then return c.itemInfo(id) end return nil end
-	-- the recipes this character knows, by spell
+	-- Known recipes, by spell ID
 	c.spells = {}
 	env.IsPlayerSpell = function(id) return c.spells[id] == true end
 	env.GetItemInfoInstant = function(id) return id, "Armor", "Cloth", "INVTYPE_HEAD", 134400 end
 	env.INVTYPE_HEAD = "Head"
 	local version = ADDON_VERSION or "test"
 	env.GetAddOnMetadata = function() return version end
-	-- The game's error handler, which an addon may wrap with its own
 	local handler = function(e) print("LUA ERROR", e) ERRORS = (ERRORS or 0) + 1 end
 	env.geterrorhandler = function() return handler end
 	env.seterrorhandler = function(fn) handler = fn end
@@ -168,22 +166,21 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 		InChatMessagingLockdown = function() return c.lockdown end,
 		SendAddonMessage = function(prefix, text, channel, target)
 			assert(#text <= 255, "too long") assert(#prefix <= 16) assert(not text:find("%z"))
-			-- c.gone: the game was closed. Nothing of that character runs or is heard any more.
+			-- c.gone: the game was closed; that character no longer runs or hears anything
 			if c.gone then return 0 end
 			sent = sent + 1
-			-- And by this client alone, for a test of what one member sends while others go on talking
+			-- Per client too, to test what one member sends while others keep talking
 			c.sentCount = (c.sentCount or 0) + 1
-			-- Everything said to the whole guild is kept, for the test that no wishlist is ever among it
+			-- Every GUILD message is kept, to test that no wishlist is ever sent there
 			if channel == "GUILD" then
 				GUILD_SAID = GUILD_SAID or {}
 				GUILD_SAID[#GUILD_SAID + 1] = { from = full, text = text }
 			end
-			-- Names carry the server after a dash: 77 for everyone, unless a test puts a character elsewhere
+			-- Names carry the realm after a dash: 77 unless a test sets c.realm
 			local from = full .. "-" .. (c.realm or "77")
 			if channel == "WHISPER" then
-				-- One player alone, and only one who is online: the game delivers it to nobody else. A whisper to
-				-- oneself comes back, as in the game. c.whisperCode: the game refuses whispers and says so.
-				-- c.whispersLost: it takes them and delivers none.
+				-- Reaches only the named online player; a whisper to oneself comes back, as in the game.
+				-- c.whisperCode: the game refuses whispers with that code. c.whispersLost: none delivered.
 				assert(type(target) == "string" and target ~= "", "a whisper names who it is for")
 				if c.whisperCode then return c.whisperCode end
 				WHISPERS = (WHISPERS or 0) + 1
@@ -196,7 +193,7 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 				return 0
 			end
 			if channel == "OFFICER" then
-				-- Everything said on the officers' channel is kept, for the tests of who it reaches
+				-- Every OFFICER message is kept, to test who it reaches
 				OFFICER_SAID = OFFICER_SAID or {}
 				OFFICER_SAID[#OFFICER_SAID + 1] = { from = full, text = text }
 			end
@@ -206,7 +203,7 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 			return 0
 		end,
 	}
-	-- The game's own member list: a role and two professions for some members, as the guild window has them
+	-- The guild's club member list: role and two professions per member, as the guild window shows
 	c.club = {}
 	env.Enum = { ClubRoleIdentifier = { Owner = 1, Leader = 2, Moderator = 3, Member = 4 }, ClubStreamType = { Guild = 1, Officer = 2 } }
 	env.issecretvalue = function(v) return type(v) == "table" and rawget(v, "secret") == true end
@@ -226,19 +223,19 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 				profession2ID = extra.p2 and 165 or 0, profession2Name = extra.p2, profession2Rank = extra.r2 }
 		end,
 	}
-	-- What WoW: Forever refuses an addon. A call to any of them is a bug: the test notes it.
+	-- APIs WoW: Forever forbids addons. Any call is a bug; the test records it.
 	local function Forbidden(name) return function() FORBIDDEN = name end end
 	env.C_GuildInfo = {}
 	for _, name in ipairs({ "SetNote", "SetGuildRankOrder", "SetMOTD", "SetInfoText", "Invite", "Promote", "Demote", "Uninvite", "RemoveFromGuild" }) do
 		env.C_GuildInfo[name] = Forbidden("C_GuildInfo." .. name)
 	end
-	-- Asking for the guild list is counted; with c.liveRoster the game answers it, as the game does
+	-- Roster requests are counted; with c.liveRoster the game answers with GUILD_ROSTER_UPDATE
 	env.C_GuildInfo.GuildRoster = function()
 		c.rosterAsks = (c.rosterAsks or 0) + 1
 		if c.liveRoster then timers[#timers + 1] = { at = clock + 0.3, f = function() Event(c, "GUILD_ROSTER_UPDATE", false) end } end
 	end
-	-- The guild's ranks as the game sets a new guild up: five of them, the first two read and speak in officer
-	-- chat. c.officerRanks moves that line; c.officerChat is who the game then lets hear the officers' channel.
+	-- A new guild's default ranks: five, the first two read officer chat. c.officerRanks moves
+	-- that line; c.officerChat decides who hears the officers' channel.
 	env.GuildControlGetNumRanks = function() return c.ranks or 5 end
 	env.GuildControlGetRankName = function(order) return c.rankNames and c.rankNames[order] or ("Rank" .. (order - 1)) end
 	env.C_GuildInfo.GuildControlGetRankFlags = function(order)
@@ -253,18 +250,18 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 	env.SendChatMessage = function(text, kind) c.said = { text, kind } end
 	env.SetOverrideBindingClick = function() KEYS = true end
 	env.SetOverrideBinding = env.SetOverrideBindingClick
-	-- The preview pictures give the game more to say before the addon loads
+	-- Preview pictures can set up more game state before the addon loads
 	if PREPARE then PREPARE(c) end
 	local ns = {}
 	c.ns = ns
 	for _, file in ipairs(Files(ADDON_DIR or DIR)) do
-		-- ADDON_DIR: another copy of the addon, for a client that runs an older version
+		-- ADDON_DIR: another copy of the addon, for a client running an older version
 		local chunk = assert(loadfile((ADDON_DIR or DIR) .. file))
 		setfenv(chunk, env)
 		chunk("LeatherGearSolid", ns)
 	end
-	-- The tests were written when the Recruiter's teams came over by themselves. They still do here, by the
-	-- call an officer's click makes, unless a test turns it off with c.byHand.
+	-- Imports the Recruiter's teams as an officer's click would, since older tests expect them
+	-- to arrive by themselves. c.byHand turns it off.
 	local function Sign(v)
 		if type(v) ~= "table" then return tostring(v) end
 		local keys = {}
@@ -290,7 +287,7 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 	return c
 end
 
--- Game events reach the addon through the first frame Core made; find it by its OnEvent handler
+-- Events reach the addon through its first frame, the one Core made
 function Event(c, event, ...)
 	c.eventFrame.handlers.OnEvent(c.eventFrame, event, ...)
 end

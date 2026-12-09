@@ -1,11 +1,11 @@
 local _, ns = ...
 
--- SHA-256. A wishlist is sealed with it before anyone may see it: the guild is told the hash only, and the
--- list shown later has to give that same hash, so it cannot be changed in between.
+-- SHA-256. The guild sees only a wishlist's hash until it is shown, and the shown list must match
+-- that hash, so it cannot be changed in between.
 
 local band, bxor
 if bit and bit.band and bit.bxor then
-	-- Whatever the game's own gives for the top bit, the sum below needs it as a plain number
+	-- The game's bit library may return negative numbers; the sums below need unsigned ones
 	band = function(a, b) return bit.band(a, b) % 4294967296 end
 	bxor = function(a, b, c)
 		local x = bit.bxor(a, b)

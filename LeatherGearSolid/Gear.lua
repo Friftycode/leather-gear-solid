@@ -4,9 +4,8 @@ local Share = ns.Share
 local Gear = {}
 ns.Gear = Gear
 
--- Every member's addon tells the guild what that character wears: the item in each slot and what it is
--- enchanted with, the average item level, and which slots lack an enchant. Officers see at a glance who is
--- ready for a raid.
+-- Each member shares what their character wears: items, enchants, average item level and slots
+-- missing an enchant, so officers see who is ready for a raid.
 
 local SLOTS = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }
 Gear.SLOTS = SLOTS
@@ -14,13 +13,13 @@ Gear.NAMES = {
 	[1] = "Head", [2] = "Neck", [3] = "Shoulder", [5] = "Chest", [6] = "Waist", [7] = "Legs", [8] = "Feet", [9] = "Wrist", [10] = "Hands",
 	[11] = "Ring", [12] = "Ring", [13] = "Trinket", [14] = "Trinket", [15] = "Back", [16] = "Main hand", [17] = "Off hand", [18] = "Ranged",
 }
--- The slots a raider enchants. An off hand counts once something is held in it; it and the ranged slot may
--- rightly be empty.
+-- Slots a raider enchants (the off hand only when something is held).
+-- Off hand and ranged may be empty.
 local ENCHANTED = { [2] = true, [5] = true, [7] = true, [8] = true, [9] = true, [10] = true, [15] = true, [16] = true, [17] = true }
 local OPTIONAL = { [17] = true, [18] = true }
 
--- A random item ("of Shadow Wrath") is its base item with a bonus number in its link, and the base item's
--- number alone names another item. The numbers go with the sheet as the link has them: "12761", or "1:2".
+-- A random item ("of Shadow Wrath") needs its bonus numbers: the base id alone names another item.
+-- They are kept as the link has them: "12761" or "1:2".
 local MAX_BONUS = 4
 local function Bonus(text)
 	if type(text) ~= "string" or #text > 43 then return nil end
@@ -33,8 +32,7 @@ local function Bonus(text)
 	return text
 end
 
--- An armor kit, a spur or a scope is an enchant to the game as well: the second field of the link, whatever
--- put it there
+-- Armor kits, spurs and scopes are enchants too: the link's second field, whatever put it there
 local function Enchant(value)
 	local id = tonumber(value)
 	return id and id >= 1 and id <= 2147483647 and id == math.floor(id) and id or nil
@@ -43,7 +41,7 @@ end
 local function BonusOf(link)
 	local fields = {}
 	for field in ((link:match("item:([%-%d:]*)") or "") .. ":"):gmatch("([^:]*):") do fields[#fields + 1] = field end
-	-- The thirteenth field counts them, and they follow it
+	-- Field 13 is the bonus count; the bonus ids follow it
 	local n = tonumber(fields[13]) or 0
 	if n < 1 or n > MAX_BONUS or #fields < 13 + n then return nil end
 	return Bonus(table.concat(fields, ":", 14, 13 + n))
@@ -52,7 +50,7 @@ end
 Share.Define({
 	key = "K", field = "gear", signal = "GEAR", own = true,
 	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
-	-- A guildmate on an older version passes a sheet on without its bonus numbers or its enchants
+	-- Guildmates on older versions relay sheets without bonus numbers or enchants
 	fuller = function(have, record)
 		return (have.bonus == nil and record.bonus ~= nil) or (have.ench == nil and record.ench ~= nil)
 	end,
@@ -86,7 +84,7 @@ Share.Define({
 				miss[i] = slot
 			end
 		end
-		-- The character's numbers, in the order of Gear.STATS; a sheet from before they were sent has none
+		-- In Gear.STATS order; sheets from older versions have none
 		local stats
 		if type(r.st) == "table" and #r.st == #Gear.STATS then
 			stats = {}
@@ -96,8 +94,8 @@ Share.Define({
 	end,
 })
 
--- What the character window tells of a character, as it stood when the gear was last shared: buffs worn
--- then are in it. Chances are kept in tenths of a percent.
+-- Character window stats when the gear was last shared, buffs included.
+-- Chances are in tenths of a percent.
 Gear.STATS = {
 	{ "Health" }, { "Mana" }, { "Strength" }, { "Agility" }, { "Stamina" }, { "Intellect" }, { "Spirit" }, { "Armor" },
 	{ "Attack power" }, { "Crit chance", true }, { "Spell power" }, { "Healing" }, { "Spell crit", true }, { "Dodge", true },
@@ -115,7 +113,7 @@ local function Number(read, ...)
 	return out
 end
 
--- nil where this client does not tell them
+-- A stat is nil when this client does not report it
 local function Stats()
 	local function One(read, pick, ...)
 		local out = Number(read, ...)
@@ -131,7 +129,7 @@ local function Stats()
 	stats[9] = ap and ap[1] and (ap[1] + (ap[2] or 0) + (ap[3] or 0)) or nil
 	local crit = One(GetCritChance, 1)
 	stats[10] = crit and crit * 10
-	-- The best of the schools, holy to arcane
+	-- Best school, holy to arcane
 	local power, spellCrit = 0, 0
 	for school = 2, 7 do
 		power = math.max(power, One(GetSpellBonusDamage, 1, school) or 0)
@@ -150,7 +148,6 @@ local function Stats()
 	return stats
 end
 
--- A stat as the card shows it
 function Gear.StatText(sheet, i)
 	local value = sheet and sheet.st and sheet.st[i]
 	if not value then return "" end
@@ -169,14 +166,13 @@ local function ItemLevel(link)
 	return ok and type(level) == "number" and level or nil
 end
 
--- What this character wears now, or nothing while an item is still loading
+-- Nil while an item is still loading
 local function Sheet()
 	local items, miss, sum, count, bonus, ench = {}, {}, 0, 0, nil, nil
 	for slot = 1, 18 do items[slot] = 0 end
 	for _, slot in ipairs(SLOTS) do
 		local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
-		-- Right after login the game can know the slot holds an item before it has the item's link: that is
-		-- a sheet still loading, not an empty slot
+		-- Right after login the game may know a slot holds an item before it has the link: still loading
 		if not link and GetInventoryItemID then
 			local ok, worn = pcall(GetInventoryItemID, "player", slot)
 			if ok and worn and not ns.IsSecret(worn) then return nil end
@@ -205,8 +201,7 @@ local function Sheet()
 	return { items = items, miss = miss, il = count > 0 and math.floor(sum / count * 10 + 0.5) or 0, st = Stats(), bonus = bonus, ench = ench }
 end
 
--- The gear alone: a buff that comes and goes changes the numbers, and is no reason to send the sheet again.
--- A sheet that has numbers for the first time goes out once.
+-- Gear only: buffs change the stats and are no reason to resend. A sheet's first stats go out once.
 local function Signature(sheet)
 	local bonus, ench = {}, {}
 	for i, slot in ipairs(SLOTS) do
@@ -223,7 +218,7 @@ function Gear.UpdateMe()
 	if not g then return end
 	local sheet = Sheet()
 	if not sheet then
-		-- An item the client has not loaded yet: look again shortly, a few times
+		-- An item is not loaded yet: retry a few times
 		tries = tries + 1
 		if tries <= 6 then ns.After(4, Gear.UpdateMe) end
 		return
@@ -239,7 +234,6 @@ function Gear.Of(name)
 	return g and g.gear and g.gear[name] or nil
 end
 
--- The link of what is worn in a slot, with its enchant and the bonus numbers that make a random item its own
 function Gear.Link(sheet, slot)
 	local id, bonus, enchant = sheet.items[slot], sheet.bonus and sheet.bonus[slot], sheet.ench and sheet.ench[slot]
 	if not bonus then return enchant and ("item:%d:%d"):format(id, enchant) or ("item:" .. id) end
@@ -247,7 +241,7 @@ function Gear.Link(sheet, slot)
 	return ("item:%d:%s:::::::::::%d:%s"):format(id, enchant or "", more + 1, bonus)
 end
 
--- Only the game knows what an enchant says, so the words are read from the tooltip of the item with it
+-- Only the game knows an enchant's text, so it is read from the enchanted item's tooltip
 local function Lines(link)
 	local read = C_TooltipInfo and C_TooltipInfo.GetHyperlink
 	if not read then return nil end
@@ -271,7 +265,7 @@ local function Said(id, enchant)
 		if kind and type(line) == "table" and line.type == kind then text = text or Words(line) end
 	end
 	if not text then
-		-- A client that does not say which line is the enchant: the last one the item lacks without it
+		-- Clients without line types: take the last line the bare item lacks
 		local bare = {}
 		for _, line in ipairs(Lines("item:" .. id) or {}) do
 			if Words(line) then bare[Words(line)] = true end
@@ -293,14 +287,12 @@ local function Said(id, enchant)
 	return text
 end
 
--- What the item in a slot is enchanted with, in the game's words; nil for an item without an enchant
 function Gear.Enchant(sheet, slot)
 	local enchant = sheet.ench and sheet.ench[slot]
 	if not enchant then return nil end
 	return Said(sheet.items[slot], enchant) or "Enchanted"
 end
 
--- Slots with nothing in them, the off hand and ranged slot left out
 function Gear.Empty(sheet)
 	local empty = {}
 	for _, slot in ipairs(SLOTS) do
@@ -323,13 +315,13 @@ end)
 local function Changed()
 	if not Gear.started then return end
 	ns.Debounce("gear", 15, function()
-		-- A new change gets its own tries, whatever an earlier look ran out of
+		-- A new change gets fresh retries even if an earlier look ran out
 		tries = 0
 		Gear.UpdateMe()
 	end)
 end
 ns.On("PLAYER_EQUIPMENT_CHANGED", Changed)
--- An enchant or an armor kit put on an item that is worn changes no slot: the game tells it by these
+-- Enchanting a worn item fires no PLAYER_EQUIPMENT_CHANGED, only these
 ns.On("ENCHANT_SPELL_COMPLETED", Changed)
 ns.On("UNIT_INVENTORY_CHANGED", function(unit)
 	if unit == "player" then Changed() end

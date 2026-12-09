@@ -4,8 +4,8 @@ local Comm = ns.Comm
 local Map = {}
 ns.Map = Map
 
--- Guildmates on the world map: a class icon where each one is who shares their place. Nothing is stored;
--- a place not renewed for a few minutes is dropped. The game gives no position inside instances.
+-- Guildmates on the world map as class icons. Nothing is stored; a place not renewed for a few
+-- minutes is dropped. The game gives no position inside instances.
 
 local SEND_EVERY, RESEND, STALE = 30, 120, 330
 local ICONS = "Interface\\TargetingFrame\\UI-Classes-Circles"
@@ -18,7 +18,7 @@ function Map.Enabled()
 	return ns.db ~= nil and ns.db.ui.map ~= false
 end
 
--- Where this character is: map, x and y in ten-thousandths, or nothing inside an instance
+-- Map, x and y in ten-thousandths, or nil inside an instance
 local function Where()
 	local inside = IsInInstance and IsInInstance()
 	if ns.IsSecret(inside) or inside then return nil end
@@ -68,7 +68,7 @@ ns.Listen("HELLO", function()
 	ns.Debounce("mapHello", 2 + math.random() * 4, function() Tell(true) end)
 end)
 
--- A place on another map moved onto the one shown, through the game's world coordinates
+-- Projects a place on another map onto the shown one through world coordinates
 local function Onto(place, shown)
 	if place.map == shown then return place.x, place.y end
 	if not (C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil end
@@ -140,7 +140,7 @@ function Map.Draw()
 							pins[count] = pin
 						end
 						if pin:GetParent() ~= canvas then pin:SetParent(canvas) end
-						-- The same size on screen at any zoom
+						-- Undo the canvas scale so pins keep their size at any zoom
 						local s = 1 / scale
 						pin:SetScale(s)
 						pin:SetFrameLevel(level)
@@ -183,7 +183,7 @@ C_Timer.NewTicker(10, function()
 	local now, dropped = GetTime(), false
 	for name, place in pairs(places) do
 		local m = ns.roster[name]
-		-- Offline by a guild list read after the place was told: a list read before that is the older word
+		-- Offline only counts if the guild list was read after the place arrived
 		if now - place.t > STALE or (ns.rosterReady and (not m or not m.online) and place.t < (ns.rosterAt or 0)) then
 			places[name] = nil
 			dropped = true
@@ -193,28 +193,23 @@ C_Timer.NewTicker(10, function()
 	if dropped or (WorldMapFrame and WorldMapFrame:IsShown()) then Map.Draw() end
 end)
 
--- Raid guide -----------------------------------------------------------------------
--- The data of the raid guide and the maps it draws. In this file and not one of its own: the game only finds
--- a new file of an addon when it starts, so a member who updates while the game runs and reloads would be
--- without it.
+-- Raid guide
+-- Lives here, not in a new file: WoW only loads new addon files at game start, so a member who
+-- updates and only reloads would be without it.
 do
 	local Share, Store = ns.Share, ns.Store
 	local Guide = {}
 	ns.Guide = Guide
 
-	-- The raid guide: the guild's raids, each with where its entrances are, its map and its bosses, and for each
-	-- boss a model and a few lines for tanks, healers and damage dealers. The addon comes with the raids it knows
-	-- of; what the officers change, and the raids they add, reach the whole guild and stand over what came with it.
-	-- A raid is one record and every boss one more, so a long text never makes a message too big.
+	-- Officer records override the seeded raids. A raid and each boss are separate records so a long
+	-- text never makes a message too big.
 
 	Guide.SIZES = { 10, 20, 40 }
 	Guide.ROLES = { { "tk", "Tank" }, { "hl", "Healer" }, { "dp", "DPS" } }
 	local NAME, ROLE, ABILITIES, ENTRANCES, ITEMS = 40, 220, 300, 3, 12
 
-	-- What the addon comes with, from the game files: boss names as the raid challenges list them, in their order
-	-- until the guild has been inside, the creature numbers for the models, the items the files tie to a boss and
-	-- the spells the files give it. Nobody has fought these bosses yet: tactics come when the officers write them.
-	-- Boss: name, creature, items, abilities
+	-- Seed data from the game files; tactics are left for the officers to write.
+	-- Boss: name, creature id, item ids, abilities
 	local function Bosses(id, list)
 		local out = {}
 		for i, b in ipairs(list) do out[i] = { id = id .. "/" .. i, r = id, o = i, n = b[1], npc = b[2], it = b[3], ab = b[4] } end
@@ -290,7 +285,7 @@ do
 		return #out > 0 and out or nil
 	end
 
-	-- A raid -------------------------------------------------------------------
+	-- A raid: n name, s size, o order, e entrances, m map name, mi map id
 	Share.Define({
 		key = "U", field = "guideRaids", signal = "GUIDE", officer = true,
 		clean = function(_, r, sender)
@@ -311,7 +306,7 @@ do
 		end,
 	})
 
-	-- A boss: its raid, its place in the raid, its name, its model and the three texts --------------------------
+	-- A boss: r raid id, o order, npc creature, d display id, tk/hl/dp role texts
 	Share.Define({
 		key = "Z", field = "guideBosses", signal = "GUIDE", officer = true,
 		clean = function(_, r, sender)
@@ -331,9 +326,8 @@ do
 		return out
 	end
 
-	-- Every raid, first to last, each with its bosses first to last: what came with the addon under what the
-	-- officers wrote. Worked out once and kept until a raid or a boss changes, or the guild does: a page asks for
-	-- it many times a refresh. What it gives is to be read, never changed.
+	-- Seed overlaid by officer records, sorted. Cached because pages ask many times a refresh;
+	-- callers must not change it.
 	local cache, cachedFor
 	ns.Listen("GUIDE", function() cache = nil end)
 	function Guide.Forget()
@@ -413,7 +407,7 @@ do
 		return ns.G() ~= nil and ns.IsOfficer(ns.Me())
 	end
 
-	-- fields: n, s, o, e, m, mi. A new raid gets an id of its own.
+	-- Fields: n, s, o, e, m, mi. A new raid gets an id of its own.
 	function Guide.SaveRaid(id, fields)
 		if not Officer() or not Share.Text(fields.n, NAME) then return nil end
 		id = id or ("r" .. ns.Now())
@@ -433,7 +427,7 @@ do
 		return Share.Put("U", id, { by = ns.Me(), x = true }) ~= nil
 	end
 
-	-- fields: o, n, npc, d, tk, hl, dp. A new boss gets an id of its own in its raid.
+	-- Fields: o, n, npc, d, tk, hl, dp. A new boss gets an id of its own in its raid.
 	function Guide.SaveBoss(raidId, id, fields)
 		if not Officer() or not Id(raidId) or not Share.Text(fields.n, NAME) then return nil end
 		id = id or (raidId .. "/b" .. ns.Now())
@@ -471,9 +465,8 @@ do
 
 	Guide.ROLE_MAX, Guide.NAME_MAX, Guide.ABILITIES_MAX = ROLE, NAME, ABILITIES
 
-	-- Maps ---------------------------------------------------------------------
-	-- The game's maps are found by name, so a raid needs no map number to be set; an officer can still set one.
-	-- Every map under the world in one call to the game, read the first time a map is asked for and kept
+	-- Maps
+	-- Found by name, so a raid needs no map number; an officer can still set one.
 	local byName
 	local function Index()
 		if byName then return byName end
@@ -510,8 +503,7 @@ do
 		return list[1].id
 	end
 
-	-- The raid's own map, as a list of its floors: the map number an officer set, else the map named as the raid
-	-- or as the officers wrote it
+	-- A raid's floors: the map number an officer set, else the map named like the raid
 	local floorCache = {}
 	function Guide.Floors(raid)
 		local key = tostring(raid.mi or raid.m or raid.n)
@@ -545,7 +537,6 @@ do
 		return floors
 	end
 
-	-- Whether the game has art for a map
 	function Guide.HasArt(map)
 		if not (map and C_Map and C_Map.GetMapArtLayers) then return false end
 		local ok, layers = pcall(C_Map.GetMapArtLayers, map)
@@ -571,7 +562,7 @@ do
 		return true
 	end
 
-	-- The creature the player has targeted: its number, as an officer takes it for a boss's model
+	-- Creature id and name of the target, for a boss's model
 	function Guide.TargetNpc()
 		local guid = UnitGUID and UnitGUID("target")
 		if type(guid) ~= "string" or ns.IsSecret(guid) then return nil end

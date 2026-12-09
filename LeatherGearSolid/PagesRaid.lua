@@ -17,9 +17,8 @@ function ns.WantedText(row)
 	return table.concat(parts, " / ")
 end
 
--- Raid team ------------------------------------------------------------------
--- The team as everyone sees it: one line saying how well each role is covered, then who has which place.
--- Everything else about a player is one click away on the Members page. Officers change the team on their own page.
+-- Raid team
+-- Read-only here; officers change the team on their own page.
 
 do
 	local list, summary, foot, edit, pick, fortyChip
@@ -52,7 +51,6 @@ do
 		fortyChip:ClearAllPoints()
 		fortyChip:SetPoint("TOPLEFT", PAD + #teams * 74, -5)
 		UI.Lit(fortyChip, raid ~= nil and raid.id == Store.FORTY)
-		-- Beside the team: the whole of it, then its halves and groups of ten, each one click away
 		local parts = Store.Parts(raid)
 		local x = PAD + ((pick and #teams > 1) and 170 or (not pick and #teams > 1) and (#teams + (fortyChip:IsShown() and 1 or 0)) * 74 + 8 or 0)
 		for i, chip in ipairs(partChips) do
@@ -68,10 +66,8 @@ do
 		end
 		local count = { Tank = { 0, 0 }, ["Off-tank"] = { 0, 0 }, Healer = { 0, 0 }, DPS = { 0, 0 } }
 		local signed, on = 0, 0
-		-- How many of the team are saved to each raid, and to each raid ID: one saved with another group has
-		-- an ID of their own, and cannot come into the team's raid until the reset
+		-- Counted per raid ID: one saved with another group cannot join the team's raid until the reset
 		local ids = Share.LockCounts(raid and raid.rows or places)
-		-- Looked at whole, a team of more than ten shows each group of ten under its own heading
 		local whole = raid and not Store.part and #places > 10
 		local groupHead
 		for at, row in ipairs(places) do
@@ -116,8 +112,7 @@ do
 	end
 
 	local function Build(page)
-		-- The game's dropdown on the top line picks the team and nothing else; where the client has no such
-		-- dropdown, one chip a team. What of the team is looked at is picked on the page itself.
+		-- The dropdown picks only the team; clients without the dropdown get one chip per team.
 		pick = UI.Dropdown(page, 160, function(root)
 			for _, team in ipairs((Store.Teams())) do
 				root:CreateRadio(team.name, function()
@@ -125,7 +120,7 @@ do
 					return raid ~= nil and raid.id == team.id
 				end, function() Store.View(team.id) end)
 			end
-			-- A forty is two of the teams of twenty: one line for each two
+			-- A forty is two teams of twenty
 			for _, pair in ipairs(Store.FortyPairs()) do
 				root:CreateRadio(pair.name, function()
 					local raid, picks = Store.Team(), Store.FortyPicks()
@@ -206,8 +201,7 @@ do
 	}
 end
 
--- Raid nights ----------------------------------------------------------------
--- The planned raids on the left; the one you pick on the right, with your answer and everyone else's.
+-- Raid nights
 
 do
 	local events, people, card, pastChip, plan
@@ -251,8 +245,8 @@ do
 			local came = {}
 			for _, name in ipairs(found.came or {}) do came[name] = true end
 			local slot = Store.TeamRoles()
-			-- An answer a guildmate passed on, that neither the member nor an officer has said, counts for
-			-- nothing. It is shown beside the one that counts, where attendance stands once it is taken.
+			-- An answer a guildmate's addon passed on counts for nothing until the member or an officer
+			-- gives it; it is only shown in the attendance column.
 			local passed = {}
 			for _, r in pairs(not found.ns and Share.Unconfirmed("G") or {}) do
 				if r.e == found.id then
@@ -292,7 +286,7 @@ do
 		end
 		local counts = found and not found.ns and ns.Counts(found.id)
 		card.counts:SetText(counts and ("%d coming, %d maybe, %d can't"):format(counts.yes, counts.maybe, counts.no) or "")
-		-- The unconfirmed on a line of their own under it: beside the buttons there is room for one short line
+		-- Unconfirmed get their own line: beside the buttons there is room for only one short line
 		local apart = counts and counts.unsure > 0
 		card.unsure:SetText(apart and ("%d unconfirmed"):format(counts.unsure) or "")
 		card.counts:ClearAllPoints()
@@ -390,10 +384,8 @@ do
 	}
 end
 
--- Gear check -----------------------------------------------------------------
--- What each raider wears, as their own addon reports it: the average item level, empty slots and slots
--- without an enchant. The card on the right lists every slot of the player you click, each with what it is
--- enchanted with.
+-- Gear check
+-- What each raider wears, as their own addon reports it.
 
 do
 	local list, card, foot, teamChip, search
@@ -434,7 +426,6 @@ do
 		-- The button says what a click shows, as the bank's log button does
 		teamChip.text:SetText(teamOnly and "Show everyone" or "Raid team only")
 
-		-- The card is the picked player's while that player is in the list, else the first one's
 		local listed = false
 		for _, d in ipairs(rows) do listed = listed or d.name == picked end
 		local name = listed and picked or (rows[1] and rows[1].name)
@@ -545,7 +536,6 @@ do
 			line:SetPoint("TOPLEFT", 14 + col * (colW + 12), -54 - line_ * 27)
 			line.label = UI.Label(line, Gear.NAMES[slot])
 			line.label:SetPoint("TOPLEFT", 0, -1)
-			-- The enchant beside the slot's name, in the room the name leaves
 			line.flag = UI.Text(line, "small", C.amber)
 			line.flag:SetPoint("TOPRIGHT", 0, -1)
 			line.flag:SetJustifyH("RIGHT")
@@ -566,7 +556,6 @@ do
 			line:SetScript("OnLeave", GameTooltip_Hide)
 			card.lines[i] = line
 		end
-		-- Under the gear: the character's numbers, as the character window has them
 		local top = -54 - perCol * 27 - 8
 		card.statsHead = UI.Label(card, "Stats")
 		card.statsHead:SetPoint("TOPLEFT", 14, top)

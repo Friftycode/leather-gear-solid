@@ -37,8 +37,7 @@ function Dump(c, path, W, H)
 		end
 		return false
 	end
-	-- The mock knows no size the game gives by itself: a dropdown's height, and how wide a text without a
-	-- set width is
+	-- The mock lacks sizes the game sets itself: a dropdown's height, the width of unsized text
 	local auto = {}
 	for _, o in ipairs(OBJECTS) do
 		if rawget(o, "p_template") == "WowStyle1DropdownTemplate" and not rawget(o, "h") then rawset(o, "h", 24) end

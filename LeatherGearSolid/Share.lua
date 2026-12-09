@@ -4,8 +4,8 @@ local Store, Comm = ns.Store, ns.Comm
 local Share = {}
 ns.Share = Share
 
--- Notices, raid nights, signups and member profiles are all the same thing on the wire: a record with an id
--- and a time, where the newest copy wins. One kind is described once and synced like the rest.
+-- Notices, raid nights, signups and profiles are all one kind of record on the wire: an id and a
+-- time, and the newest copy wins.
 
 local DAY = 86400
 local kinds, order = {}, {}
@@ -31,9 +31,8 @@ local function Live(g, def)
 	return out
 end
 
--- What an officer wrote is an officer's word. A member may pass it on so it reaches whoever logs in while no
--- officer is on, but a member's copy proves nothing: it is kept apart, marked unconfirmed, and never stands in
--- for what an officer said. It goes when an officer says the same, or after two weeks.
+-- Officer records count only when an officer sends them. A member may pass one on, but that copy is
+-- kept apart as unconfirmed and dropped when an officer sends the same, or after two weeks.
 local UNSURE_MAX, UNSURE_DAYS, UNSURE_ASKS = 60, 14, 5
 local passing = false
 
@@ -41,33 +40,26 @@ local function Said(by, sender)
 	return type(by) == "string" and (passing or Store.Trusted(by, sender))
 end
 
--- A member's own answer to a raid night and a member's own vote are theirs alone to give. The game says who
--- sent a message and not who wrote the record in it, so a copy counts only when it came from that member's
--- own character, or from an officer's addon that says it counts there (v). Any other copy, passed on by a
--- guildmate, is kept apart as unconfirmed by everyone, officers too: shown as that, counted for nothing, and
--- never put in the place of one that counts. It goes when one that counts and is as new arrives, or with its
--- raid night or poll. Such a kind is marked vouch.
---
--- Everyone holds the same copies either way, so that two sides who compare what they hold find it equal; only
--- what each of them counts differs. A copy that does not count is passed on marked as that (u), by its own
--- member too: said plainly from the character it names, it would count.
+-- Signups and votes (vouch kinds) count only when sent by the member's own character, or by an
+-- officer's addon that marks them counted (v). Any other copy is kept as unconfirmed by everyone and
+-- never replaces a counted one. All clients hold the same copies so digests match; only what counts
+-- differs. An uncounted copy goes out marked u, or it would count when its own member passes it on.
 local VOUCH_MAX = 300
--- Asking those who can say it to say it: so many at a time, and not while a guildmate has just asked the same.
--- For one copy three times with ten minutes between, and after that every six hours: what nobody can say,
--- a made-up one, is not asked for all day long.
+-- Confirm requests: ids per message, fast asks, quiet time after a guildmate asked, and the fast and
+-- slow retry gaps. Retries slow down so a made-up copy nobody can confirm is not asked all day.
 local CONFIRM_IDS, CONFIRM_ASKS, CONFIRM_QUIET, CONFIRM_SOON, CONFIRM_LATER = 12, 3, 45, 600, 6 * 3600
 
 local function Kept(def)
 	return def.officer or def.vouch
 end
 
--- Whether what was only passed on is kept here: of what officers wrote by a member, of answers and votes by all
+-- Whether unconfirmed copies are kept: officer records by members, signups and votes by everyone
 local function Keeps(def)
 	return def.vouch or (def.officer and not ns.IsOfficer(ns.Me())) or false
 end
 
--- An answer or a vote is held under its raid night or poll and the name it is for, and under nothing else:
--- one for each. Under an id of its own choosing, a made-up one would stand beside the real one, or in its place.
+-- A signup or vote is valid only under the id "event/name", one per member. Under any other id a
+-- made-up copy could sit beside the real one or replace it.
 local function Under(id, r)
 	return type(r.e) == "string" and type(r.n) == "string" and id == r.e .. "/" .. r.n
 end
@@ -81,8 +73,7 @@ local function Vouched(def, raw, sender)
 	return sender == def.owner(raw) or (raw.v == true and ns.IsOfficer(sender))
 end
 
--- As it goes on the wire: what counts here is said to count by an officer's addon, and what does not is said
--- not to by everyone's
+-- Officers mark counted copies v; everyone marks uncounted copies u
 local function Wire(def, r)
 	if not def.vouch then return r end
 	local g = ns.G()
@@ -106,14 +97,14 @@ local function Tidy(g, def)
 	local unsure, records, now, keeps = Unsure(g, def), Records(g, def), ns.Now(), Keeps(def)
 	for id, r in pairs(unsure) do
 		local have = records[id]
-		-- An answer or a vote goes with its raid night or poll, on every computer at once. When each of us got
-		-- its copy differs, and so would what each of us holds.
+		-- Signups and votes expire only with their raid night or poll, not by arrival time, so every
+		-- client drops them at once and holdings stay equal.
 		if not keeps or (have and have.t >= r.t) or (def.live and not def.live(g, r))
 			or (not def.vouch and (r.got or 0) < now - UNSURE_DAYS * DAY) then unsure[id] = nil end
 	end
 end
 
--- What we tell and hand on: also what we were only passed
+-- Records we report and pass on, unconfirmed copies included
 local function Held(g, def)
 	local live = Live(g, def)
 	if not Keeps(def) then return live end
@@ -125,7 +116,7 @@ local function Held(g, def)
 	return out
 end
 
--- What a page lists: the confirmed, and the unconfirmed marked as such
+-- What a page lists: confirmed records, plus unconfirmed ones marked as such
 local function Listed(g, def, mark)
 	local out = {}
 	for id, r in pairs(Live(g, def)) do out[id] = r end
@@ -185,17 +176,16 @@ local function Offer(g, def, since)
 	Store.Offer("X" .. def.key, function() return Newer(g, def, since) end, Pack(def), BATCH, 2)
 end
 
--- Online, on a version that answers when asked to say what counts with it
+-- Online and on a version that answers confirm requests
 local function CanSay(g, name)
 	local m, peer = ns.roster[name], g.peers and g.peers[name]
 	return name ~= ns.Me() and m ~= nil and m.online and peer ~= nil and not ns.VersionOlder(peer.v, ns.PRIVATE_SINCE)
 end
 
--- An answer or a vote we were only passed is asked of those who can say it so that it counts: the member
--- whose it is, and any officer. Asked by name of the record, a moment after it came, so the answer is that
--- record and no more; one of us asks and the rest hear the answer.
+-- Unconfirmed signups and votes are asked by id of their member and any officer. One client asks,
+-- the rest hear the answer.
 local asked, askedN = {}, 0
--- Noted for as long as it keeps us from asking, and no longer: a changed addon could ask for ids without end
+-- Pruned, so a modified addon sending endless ids cannot grow this table
 local function Asked(key, now)
 	if not asked[key] then
 		askedN = askedN + 1
@@ -224,7 +214,7 @@ local function Confirm(def)
 		for id, r in pairs(Unsure(g, def)) do
 			local last = asked[def.key .. id]
 			local wait = (r.asks or 0) < CONFIRM_ASKS and CONFIRM_SOON or CONFIRM_LATER
-			-- One in our own name is ours only if this computer lost what it held: an officer may hold it
+			-- Our own record is unconfirmed here only if this computer lost it; an officer may still hold it
 			if not (last and last > now - CONFIRM_QUIET) and not (r.asked and wall - r.asked < wait)
 				and (not def.live or def.live(g, r)) and (officerOn or CanSay(g, def.owner(r))) then
 				list[#list + 1] = r
@@ -243,7 +233,6 @@ local function Confirm(def)
 			ids[i] = list[i].id
 		end
 		Comm.Send({ k = "Q", xo = { [def.key] = ids } }, 2)
-		-- The rest in a moment
 		if #list > CONFIRM_IDS then Confirm(def) end
 	end)
 end
@@ -253,17 +242,17 @@ Store.helloParts[#Store.helloParts + 1] = function(g, message)
 	for _, def in ipairs(order) do
 		Tidy(g, def)
 		if def.vouch then
-			-- Answers and votes: all that is held, counting or not. That is what a version from before the two
-			-- were kept apart holds and says, and holding the same it sends nothing. xc: what counts of it.
+			-- x: digest of all held copies, which is what older versions compare, so they send nothing
+			-- when it matches. xc: digest of the counted ones.
 			message.x[def.key] = { Digest(Held(g, def)) }
 			message.xc = message.xc or {}
 			message.xc[def.key] = { Digest(Live(g, def)) }
-			-- What we were passed while away may be said by someone who is on now
+			-- Someone online now may confirm what we were passed while away
 			if next(Unsure(g, def)) then ns.After(20, function() Confirm(def) end) end
 		else
 			local n, newest = Digest(Live(g, def))
 			message.x[def.key] = { n, newest }
-			-- A member also says what it holds with the unconfirmed counted in, for other members
+			-- xh: members also send a digest with unconfirmed copies, for other members
 			if Keeps(def) then
 				message.xh = message.xh or {}
 				message.xh[def.key] = { Digest(Held(g, def)) }
@@ -273,28 +262,27 @@ Store.helloParts[#Store.helloParts + 1] = function(g, message)
 end
 
 Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask, sender)
-	-- A guildmate on an older version knows none of these kinds
+	-- Older versions send no x
 	if type(m.x) ~= "table" then return end
 	local officer, fromOfficer = ns.IsOfficer(ns.Me()), ns.IsOfficer(sender)
 	for _, def in ipairs(order) do
-		-- A version from before a kind was added says nothing of it, and would be sent every record of it at
-		-- every hello: there is nothing to ask it for and nothing it could take
+		-- A version older than this kind says nothing of it. Skipped, or it would be sent every record
+		-- of it at every hello.
 		local theirs = type(m.x[def.key]) == "table" and m.x[def.key]
 		local held = theirs and type(m.xh) == "table" and type(m.xh[def.key]) == "table" and m.xh[def.key]
 		local need, give
 		if theirs and def.vouch then
-			-- Answers and votes: what each side holds, counting or not
+			-- Compare all held copies, counted or not
 			need, give = Store.Compare(theirs[1], theirs[2], Held(g, def))
-			-- An officer's addon also gives what is newer than all that counts with the other side: that side
-			-- counts none of it yet. What is older and does not count there is asked for by name, by the side
-			-- that holds it, where being one short would otherwise bring it every answer and vote at each hello.
-			-- A version of before counts all it holds.
+			-- Officers also offer what is newer than all the other side counts. Older uncounted copies are
+			-- asked for by id instead, or being one short would resend every vote at each hello. Older
+			-- versions count all they hold.
 			if officer then
 				local counted = type(m.xc) == "table" and type(m.xc[def.key]) == "table" and m.xc[def.key] or theirs
 				local _, more = Store.Compare(counted[1], counted[2], Live(g, def))
 				if more and more > 0 and (not give or more < give) then give = more end
 			end
-			-- Here is an officer, who may count what we were only passed, or the member whose it is
+			-- An officer or the record's own member is here and can confirm
 			for _, r in pairs(Unsure(g, def)) do
 				if fromOfficer or def.owner(r) == sender then
 					Confirm(def)
@@ -304,14 +292,14 @@ Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask, sender)
 		elseif theirs and (not def.officer or officer or fromOfficer) then
 			need, give = Store.Compare(theirs[1], theirs[2], Live(g, def))
 		elseif held then
-			-- Member to member, both able to pass on: what each holds, unconfirmed and all
+			-- Member to member: compare with unconfirmed copies included
 			need, give = Store.Compare(held[1], held[2], Held(g, def))
 		end
 		if theirs and def.officer then
-			-- An officer takes none of these from a member: it asks none, and a member offers it none
+			-- Officers take officer records only from officers
 			if officer and not fromOfficer then need = nil end
 			if fromOfficer and not officer then give = nil end
-			-- An officer is here: ask again for what a member passed us, a few times, to have it confirmed or not
+			-- An officer is on: ask again, a few times, for what a member passed us, to get it confirmed
 			if fromOfficer and not officer then
 				local oldest
 				for _, r in pairs(Unsure(g, def)) do
@@ -338,7 +326,7 @@ Store.queryHandlers[#Store.queryHandlers + 1] = function(g, m)
 			Offer(g, def, since)
 		end
 	end
-	-- Asked to say an answer or a vote so that it counts: the member whose it is says it, and an officer
+	-- Confirm request: the record's own member answers, and any officer
 	if type(m.xo) ~= "table" then return end
 	local me, officer, now = ns.Me(), ns.IsOfficer(ns.Me()), GetTime()
 	for key, ids in pairs(m.xo) do
@@ -349,7 +337,7 @@ Store.queryHandlers[#Store.queryHandlers + 1] = function(g, m)
 				n = n + 1
 				if n > CONFIRM_IDS then break end
 				if type(id) == "string" and #id <= 90 then
-					-- A guildmate asked: we need not ask the same, and it is one time asked for us too
+					-- A guildmate asked already: counts as our ask too
 					Asked(key .. id, now)
 					if unsure[id] then unsure[id].asks, unsure[id].asked = (unsure[id].asks or 0) + 1, ns.Now() end
 					local r = records[id]
@@ -366,16 +354,16 @@ Store.handlers.X = function(g, m, sender)
 	if not def or type(m.r) ~= "table" then return end
 	local records, changed = Records(g, def), false
 	for _, raw in pairs(m.r) do
-		-- A time far ahead of ours could never be replaced again
+		-- A time far in the future could never be replaced
 		if type(raw) == "table" and type(raw.id) == "string" and #raw.id <= 90 and type(raw.t) == "number" and raw.t < ns.Now() + 900 then
 			local have = records[raw.id]
 			local vouched = Vouched(def, raw, sender)
 			local said = have ~= nil and (type(have.by) ~= "string" or Store.Trusted(have.by, sender))
 			if def.vouch and not Fits(raw) then
-				-- Not under its own raid night or poll and name: taken by nobody
+				-- Not under its own event/name id: refused
 				said = false
-			-- What we wrote about ourselves is ours to say. A newer copy from someone else is not ours: it is
-			-- answered with our own under a newer stamp, so a made-up one does not outlive our next login.
+			-- Our own records are ours to say. A newer copy from someone else is answered with ours under a
+			-- newer stamp, so a made-up one does not outlive our next login.
 			elseif have and def.owner and def.owner(raw) == ns.Me() and raw.t > have.t then
 				have.t = raw.t + 1
 				Send(def, { have })
@@ -387,7 +375,7 @@ Store.handlers.X = function(g, m, sender)
 					records[raw.id] = record
 					changed = true
 				elseif Keeps(def) then
-					-- Passed on by a guildmate: kept as unconfirmed. Said, so the next one need not say it too.
+					-- From a guildmate: kept as unconfirmed, and marked heard so the next one need not send it
 					local unsure = Unsure(g, def)
 					local maybe, n = unsure[raw.id], 0
 					for _ in pairs(unsure) do n = n + 1 end
@@ -395,8 +383,8 @@ Store.handlers.X = function(g, m, sender)
 					record = (not maybe or maybe.t < raw.t) and (maybe or n < (def.vouch and VOUCH_MAX or UNSURE_MAX)) and def.clean(g, raw, sender) or nil
 					passing = false
 					if record then
-						-- A newer answer or vote is a new thing to have said by its member; what an officer wrote
-						-- is asked for no more often for having changed
+						-- A changed signup or vote needs confirming afresh; a changed officer record keeps its
+						-- ask count
 						record.id, record.t, record.got, record.asks = raw.id, raw.t, ns.Now(), not def.vouch and maybe and maybe.asks or nil
 						unsure[raw.id] = record
 						changed = true
@@ -405,7 +393,7 @@ Store.handlers.X = function(g, m, sender)
 					said = record ~= nil or maybe ~= nil
 				end
 			elseif def.fuller and have.t == raw.t then
-				-- The same record, whole: an older version passes on only the fields it knows
+				-- Same record, but an older version dropped the fields it does not know
 				local record = def.clean(g, raw, sender)
 				if record and def.fuller(have, record) then
 					record.id, record.t = raw.id, raw.t
@@ -413,13 +401,13 @@ Store.handlers.X = function(g, m, sender)
 					changed = true
 				end
 			end
-			-- An officer said it, or the member whose record it is: the unconfirmed copy has done its work
+			-- Confirmed: the unconfirmed copy is no longer needed
 			if Kept(def) and g.maybe and g.maybe[def.key] and g.maybe[def.key][raw.id] and records[raw.id] and records[raw.id].t >= g.maybe[def.key][raw.id].t then
 				g.maybe[def.key][raw.id] = nil
 				changed = true
 			end
-			-- A copy that does not count is no stand-in for one that does: an officer who holds one that counts,
-			-- and the member whose record it is, still say theirs
+			-- An uncounted copy is not marked heard by officers holding a counted one or by its member, so
+			-- they still send the counted one
 			if said and def.vouch and not vouched and records[raw.id] and (ns.IsOfficer(ns.Me()) or def.owner(raw) == ns.Me()) then said = false end
 			if said then Store.Heard("X" .. def.key, raw.id, raw.t) end
 		end
@@ -432,7 +420,7 @@ local function Put(key, id, record)
 	if not g then return nil end
 	local records = Records(g, def)
 	record.id, record.t = id, records[id] and records[id].t or 0
-	-- What a guildmate passed on in our name goes when we say our own, which is the newer of the two
+	-- A copy passed on in our name is replaced by our own, stamped at least as new
 	local passed = def.vouch and g.maybe and g.maybe[key] and g.maybe[key][id]
 	if passed then
 		record.t = math.max(record.t, passed.t)
@@ -447,10 +435,8 @@ local function Put(key, id, record)
 	return record
 end
 
--- Said again once after logging in: what this character itself wrote. A hello tells how many records each
--- side holds and the newest stamp among them, so a change to a record shows only while it is the newest thing
--- either side has. One made with nobody online, or held back by the game until logging out, is passed by as
--- soon as a guildmate holds anything newer, and nobody but its writer can know it is missing.
+-- A hello compares only record counts and newest stamps, so a change that is not the newest thing
+-- either side holds goes unseen. Resending our own records after login covers that.
 local AGAIN_DAYS = 14
 function Share.SayAgain()
 	local g, me = ns.G(), ns.Me()
@@ -467,7 +453,7 @@ function Share.SayAgain()
 			else
 				mine = def.own and r.id == me
 			end
-			-- What was written a moment ago is on its way already
+			-- Written under a minute ago: already on its way
 			if mine and r.t < now - 60 then list[#list + 1] = r end
 		end
 		if #list > 0 then Send(def, list, 2) end
@@ -482,23 +468,21 @@ local function Member(name)
 	return type(name) == "string" and #name <= 48 and (not ns.rosterReady or ns.roster[name] ~= nil)
 end
 
--- A name as names are, of someone in the guild or not. An answer, a vote or a look at the bank by someone who
--- has left since is still what it was: it is taken, so that everyone holds the same records. Refused, those
--- who lack it would hold one record less than the rest for ever, and be sent every record at every hello.
+-- Any name, even of someone who has left: refusing such records would leave some clients one short
+-- forever, and they would be sent every record at every hello.
 local function Named(name)
 	return type(name) == "string" and name ~= "" and #name <= 48
 end
 
 Share.Define, Share.Put, Share.Text, Share.Member, Share.Named, Share.Said = Define, Put, Text, Member, Named, Said
 
--- Notices ------------------------------------------------------------------
+-- Notices
 
--- al: posted as an alert. Every member's addon then shows it once, in a box, where a plain notice waits on
--- the Home page to be read.
+-- al: an alert, which every member's addon shows once in a box
 Define({
 	key = "N", field = "notices", signal = "NOTICES", officer = true,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
-	-- A guildmate on a version from before the alerts passes a notice on without that it is one
+	-- Older versions pass a notice on without al
 	fuller = function(have, record) return have.al == nil and record.al ~= nil end,
 	clean = function(_, r, sender)
 		if not Said(r.by, sender) or type(r.at) ~= "number" then return nil end
@@ -517,7 +501,7 @@ function Share.Notices()
 	return list
 end
 
--- alert: every member's addon shows it once in a box, with a sound
+-- alert: shown once in a box, with a sound
 function Share.PostNotice(title, text, alert)
 	local me = ns.Me()
 	title, text = Text(title, 60), Text(text, 400)
@@ -533,10 +517,9 @@ function Share.RemoveNotice(id)
 	return Put("N", id, { by = me, at = r.at, title = r.title, text = "", x = true }) ~= nil
 end
 
--- Raiders --------------------------------------------------------------------
--- The class and the spec the officers set for a player in a raid team are the player's own. They are kept
--- here by the player's name, so they stay when a place is emptied and go into the next place, in any team.
--- A guild member's class is the game's to tell: one is kept only for a name from outside the guild.
+-- Raiders
+-- Class and spec officers set for a player, kept by name so they follow the player to any place.
+-- Class is kept only for names outside the guild; the game knows guild members' classes.
 
 Define({
 	key = "R", field = "raiders", signal = "RAID", officer = true,
@@ -553,8 +536,7 @@ function Share.Raider(name)
 	if r and (r.c or r.sp) and kinds.R.live(g, r) then return r end
 end
 
--- The spec the officers set for a player: the one of the player's place in a raid team, else the one kept by
--- the player's name. Only an officer can change it.
+-- The spec officers set: from the player's raid team place, else the one kept by name
 function Share.SpecOf(name)
 	local row = ns.Store.PlaceOf and ns.Store.PlaceOf(name)
 	local spec = row and ns.Store.RowSpec(row)
@@ -564,7 +546,7 @@ function Share.SpecOf(name)
 	return known and known.sp and ns.SpecName((m and m.class) or known.c, known.sp) or nil
 end
 
--- Written only when it says something new of the player
+-- Written only when it changes something
 function Share.SetRaider(name, class, spec)
 	local g, me = ns.G(), ns.Me()
 	if not g or not ns.IsOfficer(me) or not Named(name) then return false end
@@ -576,7 +558,7 @@ function Share.SetRaider(name, class, spec)
 	return true
 end
 
--- Raid nights and signups --------------------------------------------------
+-- Raid nights and signups
 
 local STATUS = { yes = true, maybe = true, no = true }
 
@@ -595,7 +577,7 @@ Define({
 	live = function(_, r) return (r.at or 0) > ns.Now() - 30 * DAY end,
 	clean = function(_, r, sender)
 		if not Said(r.by, sender) or type(r.at) ~= "number" then return nil end
-		-- to: when it ends, on the same night. ns: no sign-ups, the guild signs up somewhere else
+		-- to: when it ends, the same night. ns: no sign-ups, the guild signs up elsewhere
 		local to = type(r.to) == "number" and r.to > r.at and r.to <= r.at + 12 * 3600 and r.to or nil
 		return { by = Store.Name(r.by), at = r.at, to = to, ns = r.ns == true or nil, name = Text(r.name, 40) or "Raid", note = Text(r.note, 200), came = CleanNames(r.came), x = r.x == true or nil }
 	end,
@@ -611,12 +593,12 @@ Define({
 	end,
 })
 
--- Upcoming raid nights first to last, or the past ones newest first
+-- Upcoming raid nights soonest first, or past ones newest first
 function Share.Events(past)
 	local g, list, now = ns.G(), {}, ns.Now()
 	if g then
 		for _, r in pairs(Listed(g, kinds.E, "name")) do
-			-- A raid night stays "upcoming" for four hours after it starts, and until it ends when it ends later
+			-- Upcoming until four hours after the start, or until its end if later
 			local over = math.max(r.at + 4 * 3600, r.to or 0)
 			if not r.x and (over < now) == (past == true) then list[#list + 1] = r end
 		end
@@ -651,7 +633,7 @@ function Share.RemoveEvent(id)
 	return Put("E", id, { by = me, at = r.at, name = r.name, x = true }) ~= nil
 end
 
--- Who is in the raid group right now counts as having been there
+-- Everyone in the raid group now counts as attending
 function Share.RecordAttendance(id)
 	local g, me = ns.G(), ns.Me()
 	local r = g and g.events and g.events[id]
@@ -677,7 +659,7 @@ function Share.Answer(id, name)
 	return r and r.s or nil
 end
 
--- Raid nights a member was at, out of those where attendance was taken
+-- Raid nights a member attended, out of those where attendance was taken
 function Share.Attendance(name)
 	local g, came, taken = ns.G(), 0, 0
 	if g then
@@ -693,8 +675,8 @@ function Share.Attendance(name)
 	return came, taken
 end
 
--- Polls ----------------------------------------------------------------------
--- Officers ask, every member has one vote and may change it until the poll ends.
+-- Polls
+-- Officers ask; each member has one vote, changeable until the poll ends.
 
 Define({
 	key = "V", field = "polls", signal = "POLLS", officer = true,
@@ -781,9 +763,7 @@ function Share.MyVote(id)
 	return r and r.c or nil
 end
 
--- The answers ("G") or the votes ("Y") that count: one for each member of the guild and raid night or poll.
--- One in the name of someone who is not in the guild counts for nothing, and neither does one held under
--- anything but its own raid night or poll and name.
+-- Counted signups ("G") or votes ("Y"): guild members only, and only under their own event/name id
 function Share.Counted(key)
 	local g, def, out = ns.G(), kinds[key], {}
 	if not g or not def then return out end
@@ -793,9 +773,7 @@ function Share.Counted(key)
 	return out
 end
 
--- The answers or the votes held as unconfirmed: passed on by a guildmate, and not said by the member whose
--- they are or by an officer. Those of members in the guild that say something else than the one that counts,
--- or where none counts.
+-- Unconfirmed signups or votes of guild members, where none counts or the counted one differs
 function Share.Unconfirmed(key)
 	local g, def, out = ns.G(), kinds[key], {}
 	if not g or not def or not def.vouch then return out end
@@ -824,8 +802,8 @@ function Share.Tally(id)
 	return counts, total, unsure
 end
 
--- Member profiles ----------------------------------------------------------
--- What a member's own addon tells the guild: professions, a main character and the Onyxia key.
+-- Member profiles
+-- Sent by each member's own addon: professions, main character and the Onyxia key.
 
 local PROFESSIONS = {
 	"Alchemy", "Blacksmithing", "Enchanting", "Engineering", "Herbalism", "Leatherworking", "Mining", "Skinning", "Tailoring",
@@ -835,15 +813,14 @@ Share.PROFESSIONS = PROFESSIONS
 local isProfession = {}
 for _, name in ipairs(PROFESSIONS) do isProfession[name] = true end
 local DRAKEFIRE_AMULET = 16309
--- The quests that end in the amulet, for each side. The four Tests of Skulls can be done in any order, so
--- how far a member has come is how many of the chain are done, not which one is next. A place with two
--- numbers counts as done when either is: Forever gave The Great Masquerade a number of its own (99435).
+-- Quests leading to the amulet, per faction. Progress is a count, as the Tests of Skulls go in any
+-- order. A pair is done if either id is: Forever renumbered The Great Masquerade (99435).
 local ONYXIA_CHAIN = {
 	Alliance = { 4182, 4183, 4184, 4185, 4186, 4223, 4224, 4241, 4242, 4264, 4282, 4322, 6402, { 99435, 6403 }, 6501, 6502 },
 	Horde = { 4903, 4941, 4974, 6566, 6567, 6568, 6569, 6570, 6582, 6583, 6584, 6585, 6601, 6602 },
 }
 Share.ONYXIA_CHAIN = ONYXIA_CHAIN
--- The same quests by name, in the same order. The side is known from how long the chain is.
+-- Quest names in the same order; the faction is told by chain length
 local ONYXIA_NAMES = {
 	[16] = {
 		"Dragonkin Menace", "The True Masters (1/6)", "The True Masters (2/6)", "The True Masters (3/6)",
@@ -875,17 +852,17 @@ Define({
 		local total = math.floor(tonumber(r.ot) or 0)
 		local done = math.floor(tonumber(r.oq) or -1)
 		if total < 1 or total > 40 or done < 0 or done > total then done, total = nil, nil end
-		-- Which of the quests are done, one letter each: 1 done, 0 not yet
+		-- om: one letter per quest, 1 done, 0 not yet
 		local mask = type(r.om) == "string" and total and #r.om == total and not r.om:find("[^01]") and r.om or nil
 		-- ow: where the key is. 1 worn, 0 in a bag, 2 in the bank
 		local worn = r.ony == true and (r.ow == 1 or r.ow == 0 or r.ow == 2) and r.ow or nil
 		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil, ow = worn, oq = done, ot = total, om = mask, sv = Share.CleanLocks(r.sv) }
 	end,
-	-- An older version passes the profile on without the raids the member is saved to
+	-- Older versions pass the profile on without sv
 	fuller = function(have, rec) return have.sv == nil and rec.sv ~= nil end,
 })
 
--- Classic lists professions as skill lines; a folded header hides them, so it is opened and folded again
+-- Classic lists professions as skill lines; folded headers are opened to read them, then folded again
 local function OwnSkills()
 	local out, seen = {}, {}
 	local function Add(name, rank)
@@ -895,8 +872,8 @@ local function OwnSkills()
 		end
 	end
 	if GetProfessions and GetProfessionInfo then
-		-- One place per profession, empty for one not learned: walked as a list it would end at the first gap,
-		-- and a character with one main profession would lose cooking, fishing and first aid
+		-- GetProfessions leaves gaps for unlearned slots; walked as a list it would stop at the first gap
+		-- and lose cooking, fishing and first aid
 		local places = { GetProfessions() }
 		for place = 1, 6 do
 			local index = places[place]
@@ -936,7 +913,7 @@ local function HasOnyxiaKey()
 	return ok and type(have) == "number" and have > 0
 end
 
--- The raid is entered with the amulet round the neck. Where it is: 1 worn, 0 in a bag, 2 in the bank
+-- The raid needs the amulet worn. 1 worn, 0 in a bag, 2 in the bank
 local function WearsOnyxiaKey()
 	if type(GetInventoryItemID) ~= "function" then return nil end
 	local ok, id = pcall(GetInventoryItemID, "player", 2)
@@ -948,8 +925,8 @@ local function WearsOnyxiaKey()
 	return carried > 0 and 0 or 2
 end
 
--- How many quests of the chain to the amulet are done, and how many there are. Nothing where the game
--- does not tell which quests are done, or the side is unknown.
+-- Quests of the amulet chain done, and the chain length. nil when the game cannot tell which quests
+-- are done, or the faction is unknown.
 local function OnyxiaQuests()
 	local side = UnitFactionGroup and UnitFactionGroup("player")
 	local chain = type(side) == "string" and ONYXIA_CHAIN[side]
@@ -982,34 +959,32 @@ end
 function Share.UpdateMe()
 	local g, me = ns.G(), ns.Me()
 	if not g or not ns.db then return end
-	-- Opening a folded skill header fires the same event that asks for this, so those are ignored for a moment
+	-- Opening a folded skill header fires the event that calls this, so those are ignored for a moment
 	Share.reading = true
 	local skills, main, ony = OwnSkills(), Text(ns.db.ui.main, 48), HasOnyxiaKey() or nil
-	-- The main is kept for the whole account: on the main itself it says nothing
+	-- The main is account-wide; on the main itself it is left empty
 	if main == me then main = nil end
 	ns.After(2, function() Share.reading = false end)
 	Share.hadKey = ony == true
-	-- With the key in the bags the way to it no longer matters
+	-- With the key, quest progress no longer matters
 	local oq, ot, om, ow
 	if ony then ow = WearsOnyxiaKey() else oq, ot, om = OnyxiaQuests() end
 	Share.keyAt = ow
 	local have = g.profiles and g.profiles[me]
-	-- Until the game has said which raids this character is saved to, what was sent before stands
+	-- Until the game says which raids this character is saved to, the last sent list stands
 	local sv = Share.CleanLocks(Share.ownLocks) or (have and Share.CleanLocks(have.sv))
 	if have and Signature(have.p or {}, have.main, have.ony, have.oq, have.ot, have.om, have.ow, Share.CleanLocks(have.sv)) == Signature(skills, main, ony, oq, ot, om, ow, sv) then return end
 	Put("P", me, { p = skills, main = main, ony = ony, ow = ow, oq = oq, ot = ot, om = om, sv = sv })
 end
 
--- Friends ---------------------------------------------------------------------
--- Who is friends with whom, as the officers set it. Kept with the officers' notes, so only officers' addons
--- hold it and only officers see it. Either way round counts: a friend of A is a friend of B too.
+-- Friends
+-- Set by officers and kept in the officer notes, so only officers see them. Either way round counts.
 
 function Share.Friends(name)
 	return Store.NoteFriends(name)
 end
 
--- Names typed with a comma between them. A few letters are enough for a guild member, as when a player is
--- put on a row; any other name is kept as typed.
+-- Comma-separated names. A unique prefix picks a guild member; other names are kept as typed.
 function Share.SetFriends(name, text)
 	if not ns.IsOfficer(ns.Me()) or not Named(name) then return false end
 	local list, seen = {}, {}
@@ -1053,7 +1028,7 @@ function Share.Profile(name)
 	return g and g.profiles and g.profiles[name] or nil
 end
 
--- A few typed letters are enough to name a guild member as your main
+-- A unique prefix is enough to name a guild member as your main
 function Share.SetMain(text)
 	if not ns.db then return end
 	text = Text(text, 48)
@@ -1072,8 +1047,8 @@ function Share.SetMain(text)
 	return text
 end
 
--- A member's professions, the two main ones first. The game knows the main ones of every member but not
--- their skill; the member's own addon adds the skill, and cooking, first aid and fishing.
+-- Main professions first. The game knows every member's main professions but not their skill; the
+-- member's own addon adds the skill and the secondary professions.
 local SECONDARY = { Cooking = true, ["First Aid"] = true, Fishing = true }
 function Share.ProfessionsOf(name)
 	local out, at = {}, {}
@@ -1096,7 +1071,7 @@ function Share.ProfessionsOf(name)
 	return out
 end
 
--- "Tailoring 295, Enchanting"; the skill where it is known. Main only leaves out cooking, first aid and fishing
+-- "Tailoring 295, Enchanting", with the skill where known. mainOnly leaves out secondary professions
 function Share.ProfessionText(name, mainOnly, separator)
 	local parts = {}
 	for _, entry in ipairs(Share.ProfessionsOf(name)) do
@@ -1105,7 +1080,7 @@ function Share.ProfessionText(name, mainOnly, separator)
 	return table.concat(parts, separator or ", ")
 end
 
--- Every profession known in the guild, as rows for a list
+-- Every profession known in the guild, as list rows
 function Share.Skills()
 	local g, rows, names = ns.G(), {}, {}
 	for name in pairs(ns.club) do names[name] = true end
@@ -1120,15 +1095,14 @@ function Share.Skills()
 	return rows
 end
 
--- Recipes -------------------------------------------------------------------
--- What a member's own addon tells the guild about each of its professions: the recipes that character knows.
--- A book is sent as the steps from one spell to the next, so a tailor's whole book is a few hundred letters.
+-- Recipes
+-- Each member's known recipes per profession, sent as steps between spell ids so a book stays short.
 
 local DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 local digitOf = {}
 for i = 1, #DIGITS do digitOf[DIGITS:byte(i)] = i - 1 end
 
--- Spells in rising order. Five bits a letter; a letter in the upper half says the number goes on.
+-- Spells in rising order, as steps. Five bits a letter; a letter in the upper half means more follow.
 function Share.Pack(spells)
 	local out, last = {}, 0
 	for _, spell in ipairs(spells) do
@@ -1175,27 +1149,27 @@ Define({
 			if type(entry) ~= "table" or not hasRecipes[entry[1]] or type(entry[2]) ~= "string" or #entry[2] > 3000 or entry[2]:find("[^%w_%-]") then break end
 			books[i] = { entry[1], entry[2] }
 		end
-		-- When each cooldown recipe is ready again, as server time
+		-- cd: when each cooldown recipe is ready again, server time
 		local cd = {}
 		for spell, at in pairs(type(r.cd) == "table" and r.cd or {}) do
-			-- 0 is ready; a time no further away than the longest cooldown, a few days
+			-- 0 is ready; no further away than the longest cooldown
 			if Share.COOLDOWNS[tonumber(spell)] and type(at) == "number" and at >= 0 and at < ns.Now() + 8 * 86400 then cd[tonumber(spell)] = math.floor(at) end
 		end
 		return { r = books, cd = next(cd) and cd or nil }
 	end,
 })
 
--- Recipes with a cooldown of their own, and the camp's: Faction Banner, Spinning Wheel and Loom share one hour
+-- Recipes with their own cooldown, and the camp's: Faction Banner, Spinning Wheel and Loom share one hour
 Share.COOLDOWNS = {
 	[18560] = true, -- Mooncloth
 	[17187] = true, [17559] = true, [17560] = true, [17561] = true, [17562] = true, [17563] = true, [17564] = true,
 	[17565] = true, [17566] = true, [25146] = true, [11479] = true, [11480] = true, [1317279] = true, -- transmutes
 	[1229504] = "camp", [1263425] = "camp", [1263032] = "camp", [1263080] = "camp",
 }
--- What is placed at camp, to read the shared cooldown from
+-- Camp items, to read the shared camp cooldown from
 local CAMP_ITEMS = { 279972, 279973, 279943, 279959 }
 
--- When a spell, or the camp, can be used again: now when it can
+-- When a spell, or the camp, can be used again; now when it can
 local function ReadyAt(spell)
 	local start, duration
 	if Share.COOLDOWNS[spell] == "camp" then
@@ -1212,15 +1186,15 @@ local function ReadyAt(spell)
 		local ok, a, b = pcall(GetSpellCooldown, spell)
 		if ok then start, duration = a, b end
 	end
-	-- In a fight the game keeps cooldowns to itself: nothing can be told then, and nothing is compared
+	-- In combat cooldowns are secret values: nothing can be read or compared
 	if ns.IsSecret(start) or ns.IsSecret(duration) then return nil end
 	if type(start) ~= "number" or type(duration) ~= "number" or start <= 0 or duration <= 1.5 then return ns.Now() end
-	-- The game counts a cooldown's start in milliseconds in 32 bits. One that began before this computer was
-	-- started comes back wrapped round, 2^32 ms (49.7 days) too late: a start in the future is that.
+	-- The game keeps a cooldown start in 32-bit milliseconds. One that began before this computer booted
+	-- comes back wrapped, 2^32 ms (49.7 days) late: a start in the future means that.
 	local WRAP = 4294967.296
 	if start > GetTime() + 1 then start = start - WRAP end
 	local left = start + duration - GetTime()
-	-- No cooldown is longer than its own length
+	-- Time left longer than the cooldown also means it wrapped
 	if left > duration then left = left - WRAP end
 	return ns.Now() + math.max(0, math.floor(left))
 end
@@ -1258,13 +1232,13 @@ local function BookSignature(books)
 	return table.concat(parts, "|")
 end
 
--- When each cooldown recipe we know is ready, to the minute: a few seconds either way is not news
+-- When each known cooldown recipe is ready, to the minute: a few seconds either way is not news
 local function OwnCooldowns()
 	local cd, now = {}, ns.Now()
 	for spell in pairs(Share.COOLDOWNS) do
 		if Knows(spell) then
 			local at = ReadyAt(spell)
-			-- Not told now: nothing is said of any of them until the game tells again
+			-- Unreadable now: report none until the game tells again
 			if not at then return nil end
 			cd[spell] = at <= now + 60 and 0 or math.floor(at / 60) * 60
 		end
@@ -1272,7 +1246,7 @@ local function OwnCooldowns()
 	return cd
 end
 
--- The same cooldowns: the same recipes, each ready, or ready within a few minutes of the other
+-- Same recipes, each ready, or ready within five minutes of the other
 local function SameCooldowns(a, b)
 	a, b = a or {}, b or {}
 	local now = ns.Now()
@@ -1287,32 +1261,31 @@ local function SameCooldowns(a, b)
 	return true
 end
 
--- Sent only when something in it changed
+-- Sent only when something changed
 function Share.UpdateRecipes()
 	local g, me = ns.G(), ns.Me()
 	if not g then return end
 	local books, cd = OwnBooks(), OwnCooldowns()
-	-- The game keeps cooldowns to itself in a fight: looked at again when it is over
+	-- Cooldowns are secret in combat: try again later
 	if not cd then return ns.Debounce("recipes", 30, Share.UpdateRecipes) end
 	local have = g.recipes and g.recipes[me]
-	-- A cooldown once written down runs until its time. The game answering "ready" before that time, as it
-	-- does right after logging in when it has not loaded the spells yet, does not wipe it. Each addon counts
-	-- down from the time written, so what is said is the time, never what is left.
+	-- Right after login the game says "ready" before the spells load, so a written cooldown stands
+	-- until its time. The ready time is sent, never the time left.
 	local now = ns.Now()
 	for spell, at in pairs(cd) do
 		local kept = have and have.cd and have.cd[spell]
 		if at == 0 and kept and kept > now and kept <= now + 8 * DAY then cd[spell] = kept end
 	end
 	if BookSignature(have and have.r) == BookSignature(books) and SameCooldowns(have and have.cd, cd) then return end
-	-- Right after logging in the game may not have the spells yet: an empty answer then is not news
+	-- Right after login the game may not have the spells yet: an empty list then is not news
 	if #books == 0 and GetTime() < (Share.recipesFrom or 0) + 120 then return end
 	Put("C", me, { r = books, cd = next(cd) and cd or nil })
 end
 
--- When a member can make a cooldown recipe again: nil when it has none or nobody told, else server time
+-- When a member can make a cooldown recipe again: nil when none or not known, else server time
 function Share.ReadyAt(name, spell)
 	if not Share.COOLDOWNS[spell] then return nil end
-	-- Our own from the game itself; where it will not tell, from what was last written down, as anyone's
+	-- Our own from the game; where it will not tell, from what was last sent
 	local own = name == ns.Me() and ReadyAt(spell)
 	if own then return own end
 	local g = ns.G()
@@ -1322,7 +1295,7 @@ function Share.ReadyAt(name, spell)
 	return at
 end
 
--- Who can make what: per profession, spell to the names that know it. Members who left are not counted.
+-- Per profession, spell to the names that know it. Members who left are not counted.
 local crafters
 local function Crafters()
 	if crafters then return crafters end
@@ -1352,7 +1325,7 @@ function Share.Crafters(prof)
 	return Crafters()[prof] or {}
 end
 
--- One member's recipes, profession by profession: { [profession] = { [spell] = true } }
+-- { [profession] = { [spell] = true } }
 function Share.MemberRecipes(name)
 	local g, out = ns.G(), {}
 	local record = g and g.recipes and g.recipes[name]
@@ -1373,7 +1346,7 @@ ns.On("PLAYER_ENTERING_WORLD", function()
 	ns.After(25, Share.UpdateMe)
 	ns.After(40, Share.UpdateRecipes)
 end)
--- Cooldowns change with every cast: looked at once within half a minute, however many come
+-- Cooldowns change with every cast: read once within half a minute, however many come
 local cooldownSoon = false
 for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN" }) do
 	ns.On(event, function()
@@ -1395,13 +1368,12 @@ for _, event in ipairs({ "SKILL_LINES_CHANGED", "CHAT_MSG_SKILL" }) do
 		if Share.started and not Share.reading then ns.Debounce("profile", 20, Share.UpdateMe) end
 	end)
 end
--- A quest handed in may be one of the chain to the Onyxia key
+-- A quest turned in may be one of the Onyxia key chain
 ns.On("QUEST_TURNED_IN", function()
 	if Share.started and not Share.hadKey then ns.Debounce("profile", 10, Share.UpdateMe) end
 end)
--- The Onyxia key as a column or a line shows it: Yes, how far along the quests are, or No
--- Every quest of the chain with whether it is done, for a tooltip. Nothing with the key in the bags, or when
--- the member's addon has not told which ones are done.
+-- Every quest of the chain with whether it is done, for a tooltip. nil with the key, or when the
+-- member's addon has not told which are done.
 function Share.OnyxiaSteps(profile)
 	local names = profile and profile.ot and ONYXIA_NAMES[profile.ot]
 	if not names or profile.ony or not profile.om then return nil end
@@ -1410,6 +1382,7 @@ function Share.OnyxiaSteps(profile)
 	return out
 end
 
+-- The Onyxia key column: where the key is, quest progress, or no
 function Share.OnyxiaText(profile, yes, no)
 	if not profile then return "" end
 	if profile.ony then return profile.ow == 1 and "Worn" or profile.ow == 0 and "In bag" or profile.ow == 2 and "In bank" or yes end
@@ -1427,15 +1400,13 @@ ns.On("BAG_UPDATE_DELAYED", function()
 	if has ~= (Share.hadKey == true) or (has and WearsOnyxiaKey() ~= Share.keyAt) then ns.Debounce("profile", 5, Share.UpdateMe) end
 end)
 
--- Raid lockouts ----------------------------------------------------------------
--- Which raids the member is saved to, and which bosses are dead there. Only the member's own game can tell, so
--- each addon reads its own and sends it with the profile. A lockout keeps the time it ends, so it is gone at
--- the reset by itself, whether the member logs in again or not, whatever day the reset falls on.
--- sv nil: not known (no addon, or an older one). sv {}: known, and saved to nothing.
+-- Raid lockouts
+-- Read by each member's own addon and sent with the profile. Each lockout keeps its end time, so it
+-- expires at the reset by itself. sv nil: not known (no or older addon). sv {}: saved to nothing.
 
 local LOCKS_MAX, BOSSES_MAX = 8, 20
 
--- One lockout as it may be kept: the raid's name, its raid ID, when it ends, how many bosses and which are dead
+-- r: raid name, id: raid ID, at: when it ends, n: bosses, c: how many dead, b: dead bosses by name
 local function CleanLock(l, now)
 	if type(l) ~= "table" then return nil end
 	local name, at = Text(l.r, 40), math.floor(tonumber(l.at) or 0)
@@ -1454,7 +1425,7 @@ local function CleanLock(l, now)
 	return { r = name, id = id and id > 0 and id < 2 ^ 53 and math.floor(id) or nil, at = at, n = math.max(total, dead), c = dead, b = bosses }
 end
 
--- The lockouts still running, sorted by raid; nil when the list is not one
+-- The lockouts still running, sorted by raid; nil when the list is not a table
 function Share.CleanLocks(list)
 	if type(list) ~= "table" then return nil end
 	local out, now = {}, ns.Now()
@@ -1462,7 +1433,7 @@ function Share.CleanLocks(list)
 		if list[i] == nil then break end
 		out[#out + 1] = CleanLock(list[i], now)
 	end
-	-- In one order whatever order they came in, so the same lockouts are never taken for a change
+	-- Sorted so the same lockouts in another order are not taken for a change
 	table.sort(out, function(a, b)
 		if a.r ~= b.r then return a.r < b.r end
 		if (a.id or 0) ~= (b.id or 0) then return (a.id or 0) < (b.id or 0) end
@@ -1471,7 +1442,7 @@ function Share.CleanLocks(list)
 	return out
 end
 
--- What the game says this character is saved to. nil while the game cannot tell.
+-- What the game says this character is saved to; nil while it cannot tell
 local function ReadLocks()
 	if type(GetNumSavedInstances) ~= "function" or type(GetSavedInstanceInfo) ~= "function" then return nil end
 	local secret = type(issecretvalue) == "function" and issecretvalue
@@ -1481,7 +1452,7 @@ local function ReadLocks()
 			local name, id, reset, _, locked, extended, _, isRaid, _, _, total, killed = GetSavedInstanceInfo(i)
 			if secret and (secret(name) or secret(id) or secret(reset) or secret(total) or secret(killed)) then error("secret") end
 			reset = tonumber(reset) or 0
-			-- An ended lockout stays in the game's list until the next login, marked as not locked
+			-- An ended lockout stays in the list, not locked, until the next login
 			if type(name) == "string" and isRaid and (locked or extended) and reset > 0 and #list < LOCKS_MAX then
 				local bosses = {}
 				total = math.floor(tonumber(total) or 0)
@@ -1491,7 +1462,7 @@ local function ReadLocks()
 						if dead and type(boss) == "string" and boss ~= "" then bosses[#bosses + 1] = boss end
 					end
 				end
-				-- To the minute: the same lockout read twice is the same lockout, and is not sent again
+				-- To the minute, so the same lockout read twice is not sent again
 				list[#list + 1] = { r = name, id = tonumber(id), at = math.floor((now + reset) / 60 + 0.5) * 60, n = total, c = math.max(#bosses, tonumber(killed) or 0), b = bosses }
 			end
 		end
@@ -1500,13 +1471,13 @@ local function ReadLocks()
 	return ok and out or nil
 end
 
--- Asked of the server, answered by UPDATE_INSTANCE_INFO
+-- Answered by UPDATE_INSTANCE_INFO
 local function AskLocks()
 	if type(RequestRaidInfo) == "function" then pcall(RequestRaidInfo) end
 end
--- At login, and after each loading screen: leaving a raid is one
+-- At login and after each loading screen, as leaving a raid is one
 ns.On("PLAYER_ENTERING_WORLD", function() ns.After(8, AskLocks) end)
--- A boss killed saves the whole group to the raid; the game knows a moment later
+-- A boss kill saves the whole group; the game knows a moment later
 for _, event in ipairs({ "BOSS_KILL", "ENCOUNTER_END" }) do
 	ns.On(event, function() ns.Debounce("locks", 6, AskLocks) end)
 end
@@ -1517,13 +1488,13 @@ ns.On("UPDATE_INSTANCE_INFO", function()
 	if Share.started then ns.Debounce("profile", 3, Share.UpdateMe) end
 end)
 
--- The lockouts of a member: nil when not known, else those not yet reset
+-- nil when not known, else the lockouts not yet reset
 function Share.Locks(profile)
 	return profile and Share.CleanLocks(profile.sv) or nil
 end
 
--- How many of a team are saved to each raid and to each raid ID. The whole team, each player once, even
--- where the page shows a part of it or the player has a place in both teams of a forty.
+-- How many of a team are saved to each raid and each raid ID: each player once, even when only part
+-- of the team is shown or a player has a place in both teams of a forty.
 function Share.LockCounts(rows)
 	local ids, seen = {}, {}
 	for _, row in ipairs(rows or {}) do
@@ -1539,8 +1510,8 @@ function Share.LockCounts(rows)
 	return ids
 end
 
--- A player's lockouts, each with how many more of the team share its raid ID and how many are saved to the
--- raid on another ID. true as the second value when this player is on an ID none of the rest has.
+-- A player's lockouts, each with how many teammates share its raid ID and how many are saved to the
+-- raid on another ID. Second value true when this player is on an ID none of the rest has.
 function Share.TeamLocks(name, ids)
 	local locks = name and Share.Locks(Share.Profile(name))
 	local alone = false

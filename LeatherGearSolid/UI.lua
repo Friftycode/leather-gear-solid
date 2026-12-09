@@ -4,9 +4,7 @@ local UI = {}
 ns.UI = UI
 ns.Pages = {}
 
--- Built from the game's own parts wherever the client has them: its window frame, buttons, input boxes,
--- fonts and list highlight. Players already know how those look and work. Our own colors are few and quiet:
--- gold for headings, white for text, and the class and item quality colors the game itself uses.
+-- Built from the game's own UI parts wherever the client has them, so players already know them.
 local C = {
 	bg = { 0.055, 0.047, 0.039 },
 	bar = { 0.086, 0.071, 0.055 },
@@ -23,11 +21,8 @@ local C = {
 }
 UI.C = C
 
--- The window opens from the minimap button or /lgs. The guild key is left to the game: its own window is
--- where chat and guild management are.
--- It is laid out as the game's profession window, with that window's own measures: 594 high, the panes
--- start 72 under the top edge and 5 in from the left, 2 apart, the list runs to 5 above the bottom edge and
--- the inset is 484 high, which leaves a strip under it. Name tabs sit where that window has its skill bar.
+-- Measures copied from the game's profession window: 594 high, panes 72 under the top edge,
+-- inset 484 high with a strip under it.
 local FRAME_W, FRAME_H = 960, 594
 local TOP, NAV_W, PAD, INSET_H = 72, 160, 8, 484
 local BODY_W, BODY_H = FRAME_W - 5 - NAV_W - 2 - 2 - PAD * 2, INSET_H - PAD * 2
@@ -39,7 +34,7 @@ local FONTS = {
 	title = "GameFontNormalLarge", rank = "GameFontNormalLarge",
 }
 
--- The game's own art by name. false when this client has no such piece, so the caller draws its own.
+-- Returns false when this client lacks the atlas, so the caller draws its own.
 function UI.HasAtlas(name)
 	return C_Texture ~= nil and C_Texture.GetAtlasInfo ~= nil and C_Texture.GetAtlasInfo(name) ~= nil
 end
@@ -50,7 +45,6 @@ function UI.Atlas(tex, name)
 	return true
 end
 
--- The mark on the picked line of a list and the glow under the mouse, as the profession window's list has them
 function UI.RowMarks(row, inset)
 	inset = inset or 0
 	row.mark = row:CreateTexture(nil, "BORDER")
@@ -81,7 +75,6 @@ function UI.Text(parent, kind, color)
 	return fs
 end
 
--- Headings in the game's gold, as on its own panels
 function UI.Label(parent, text)
 	local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	fs:SetJustifyH("LEFT")
@@ -122,19 +115,15 @@ function UI.Box(frame, bg, border)
 	return frame
 end
 
--- Every button is the game's own red one, the one the profession window and the game menu use. style "chip"
--- is a choice that stays lit while it is on (UI.Lit): the same button, held in its highlight with white text,
--- as the game shows a button that is pressed in. Only a client without that button gets one drawn here.
+-- The game's red panel button. style "chip" is a toggle that stays lit while on (UI.Lit).
+-- A client without the template gets one drawn here.
 function UI.Button(parent, text, width, height, style)
 	local b
 	do
-		-- The game's panel button first: the red one with the gold trim that Create and Create All are in the
-		-- profession window and every button is in the game menu. Under the mouse the whole of it lights up
-		-- and its text turns white. The small shared button is only for a client without it: its ends stay
-		-- dark under the mouse.
+		-- SharedButtonSmallTemplate is only a fallback: its ends stay dark under the mouse.
 		for _, template in ipairs({ "UIPanelButtonTemplate", "SharedButtonSmallTemplate" }) do
 			local ok, native = pcall(CreateFrame, "Button", nil, parent, template)
-			-- The three-part button only draws once it has found its art
+			-- SharedButtonSmallTemplate draws nothing until it has found its atlas
 			if ok and native and template == "SharedButtonSmallTemplate" and type(native.leftAtlasInfo) ~= "table" then
 				native:Hide()
 				ok = false
@@ -145,7 +134,7 @@ function UI.Button(parent, text, width, height, style)
 				b:SetText(text)
 				b.text = b:GetFontString()
 				b.native = true
-				-- Its own gold and white fonts, to show it on without changing the size of its text
+				-- Swapping in the highlight font shows it on without changing the text size
 				local okN, normal = pcall(b.GetNormalFontObject, b)
 				local okH, highlight = pcall(b.GetHighlightFontObject, b)
 				b.fonts = okN and okH and normal and highlight and { normal, highlight } or false
@@ -172,13 +161,9 @@ function UI.Button(parent, text, width, height, style)
 	return b
 end
 
--- A chip that is on: gold edge and white text. Off: quiet.
 function UI.Lit(button, on, color)
 	if button.native then
-		-- The game's button, held pressed in with its text white: the game's own look for a button that is on.
-		-- Off, it is the plain red button with gold text. Hover and the grey of a button that cannot be
-		-- pressed are the game's own and are left alone. The white is the button's own highlight font, so
-		-- the size of the text never changes.
+		-- Held PUSHED with its highlight font: the game's look for a pressed button, same text size
 		if type(button.SetButtonState) == "function" then pcall(button.SetButtonState, button, on and "PUSHED" or "NORMAL", on and true or false) end
 		if type(button.UpdateButton) == "function" then pcall(button.UpdateButton, button) end
 		if button.fonts then pcall(button.SetNormalFontObject, button, button.fonts[on and 2 or 1]) end
@@ -203,8 +188,8 @@ function UI.Tip(frame, title, line)
 	frame:HookScript("OnLeave", GameTooltip_Hide)
 end
 
--- The raids a player is saved to, for a tooltip: each with its dead bosses, when it resets, and its raid ID
--- beside those of the rest of the team. A member saved to another ID than the team cannot join the team there.
+-- A player's raid lockouts for a tooltip, with raid IDs beside the team's. A member saved to
+-- another ID than the team cannot join the team there.
 function UI.AddLocks(tip, locks)
 	for i, lock in ipairs(locks) do
 		if i > 1 then tip:AddLine(" ") end
@@ -225,8 +210,8 @@ function UI.AddLocks(tip, locks)
 	end
 end
 
--- The game's own input box. plain true is for a few lines of text, which that box cannot hold;
--- plain "search" is the game's search box, with its magnifying glass and its clear button.
+-- plain true: a few lines of text, which the game's input box cannot hold.
+-- plain "search": the game's search box.
 function UI.Edit(parent, width, height, placeholder, plain)
 	local e, search
 	if plain ~= true then
@@ -261,9 +246,8 @@ function UI.Edit(parent, width, height, placeholder, plain)
 	return e
 end
 
--- The game's Filter button, as on the profession window's list: a menu of choices that can each be ticked.
--- choices: { { key, label } }, ticked in state; defaults says which are ticked from the start.
--- nil on a client without that button, where chips do the job.
+-- The game's Filter button. choices: { { key, label } }, ticked in state; defaults ticked at start.
+-- Returns nil on a client without that button, where chips do the job.
 function UI.Filter(parent, choices, state, onChange, defaults)
 	if not WowStyle1FilterDropdownMixin then return nil end
 	local ok, b = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1FilterDropdownTemplate")
@@ -287,7 +271,6 @@ function UI.Filter(parent, choices, state, onChange, defaults)
 		b:Hide()
 		return nil
 	end
-	-- Its small red cross puts every choice back
 	if type(b.SetIsDefaultCallback) == "function" and type(b.SetDefaultCallback) == "function" then
 		pcall(b.SetIsDefaultCallback, b, Plain)
 		pcall(b.SetDefaultCallback, b, function()
@@ -298,9 +281,8 @@ function UI.Filter(parent, choices, state, onChange, defaults)
 	return b
 end
 
--- The game's own dropdown, as in the game's options: the picked choice on the button, the menu under it.
--- setup(root) fills the menu each time it opens; label() says what the button reads.
--- nil on a client without it, where chips do the job.
+-- The game's dropdown. setup(root) fills the menu each time it opens; label() gives the button text.
+-- Returns nil on a client without it, where chips do the job.
 function UI.Dropdown(parent, width, setup, label)
 	local ok, b = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
 	if not ok or not b then return nil end
@@ -319,15 +301,14 @@ function UI.Dropdown(parent, width, setup, label)
 	return b
 end
 
--- What the officers write about a player in the addon. Not named after the officers: the game has an
--- officer note of its own on every member, and this is not that one.
+-- Not called the officer note: the game has its own officer note, and this is not it.
 UI.NOTE, UI.NOTE_TIP = "Secret note", "Only officers and the guild master see it. It is the addon's own, not the game's officer note."
 
--- An empty list says so. While the addon catches up with the guild it says that instead: nothing here may
--- only be not here yet. Not a list of this computer's own or the game's, which waits for nobody.
+-- While the addon catches up, an empty list says so instead: its data may not be here yet.
+-- Lists marked own (local or game data) wait for nobody.
 local RECEIVING = "Receiving guild data ..."
 local AMBER = ("|cff%02x%02x%02x"):format(math.floor(C.amber[1] * 255 + 0.5), math.floor(C.amber[2] * 255 + 0.5), math.floor(C.amber[3] * 255 + 0.5))
--- The words where a page says by itself that there is nothing: nil when the addon is not catching up
+-- Returns nil when the addon is not catching up
 function UI.Receiving()
 	return ns.Store.Receiving() and (AMBER .. RECEIVING .. "|r") or nil
 end
@@ -339,21 +320,19 @@ local function Idle(t)
 	t.coming:SetShown(coming)
 end
 
--- A list with a fixed pool of rows; the mouse wheel moves an offset through the data. A row whose data has
--- tip, an item number, shows that item's tooltip under the mouse.
--- cols: { key, title, w (or flex), align, font, color, icon, sub, class }. opts: build, fill, onClick, selected, empty, noHeader, own
--- opts.drag = { on = may lines be moved now, drop = function(data, place) }: a line can be dragged to another place.
--- With drag.group(index), lines are moved within their group; a line dropped on a line of another group is
--- dropped on that line's place, and the two change places.
--- A class column shows the class icon of the row's member.
+-- A fixed pool of rows; the mouse wheel moves an offset. A row whose data has tip (an item ID)
+-- shows that item's tooltip.
+-- cols: { key, title, w (or flex), align, font, color, icon, sub, class }.
+-- opts: build, fill, onClick, selected, empty, noHeader, own,
+-- drag = { on, drop = function(data, place), group(index) }. With group, a line dropped on a line
+-- of another group swaps places with it.
 function UI.Table(parent, width, height, cols, rowH, opts)
 	opts = opts or {}
 	local t = CreateFrame("Frame", nil, parent)
 	t:SetSize(width, height)
 	t.list, t.offset, t.rows, t.heads = {}, 0, {}, {}
-	-- The line being dragged and where it came from, while one is
 	local dragging
-	-- Room on the right for the scroll bar, so it never sits over a line's buttons
+	-- Room for the scroll bar, so it never covers a line's buttons
 	local BAR = 10
 	local fixed, flexible = 24 + BAR + 8 * (#cols - 1), 0
 	for _, col in ipairs(cols) do
@@ -374,7 +353,6 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		x = x + col.width + 8
 	end
 	if not opts.noHeader then
-		-- The column names sit on a quiet band, so the list under it reads as one block
 		local band = t:CreateTexture(nil, "BACKGROUND")
 		band:SetColorTexture(0, 0, 0, 0.35)
 		band:SetPoint("TOPLEFT", 6, -2)
@@ -391,7 +369,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 	t.empty:SetPoint("TOPLEFT", 12, -top - 12)
 	t.empty:SetPoint("RIGHT", -12, 0)
 	t.empty:SetText(opts.empty or "Nothing here yet.")
-	-- own: what the list shows is this computer's own or the game's, not what the guild's addons tell
+	-- own: the list shows local or game data, not what the guild's addons send
 	t.own = opts.own
 	t.coming = UI.Text(t, "body", C.amber)
 	t.coming:SetPoint("TOPLEFT", 12, -top - 12)
@@ -442,18 +420,14 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 				end
 			end
 		end
-		-- A line about an item shows the game's own tooltip for it, as an item does anywhere else
 		row:SetScript("OnEnter", function(self)
 			local id, spell = self.data and self.data.tip, self.data and self.data.spellTip
 			if dragging then return end
-			-- A player's line shows the officers' note to officers; Store.Note gives nothing to anyone else
+			-- Store.Note gives nothing to non-officers
 			local who = self.data and not self.data.heading and type(self.data.name) == "string" and self.data.name
 			local note = not (id or spell) and who and ns.Store.Note(who)
-			-- A raider's line on the gear check lists the quests of the Onyxia chain, the done ones ticked
 			local steps = not (id or spell) and who and self.data.steps
-			-- And a line of the page's own about this player
 			local hint = not (id or spell) and who and self.data.hint
-			-- And the raids the player is saved to, with the bosses dead there
 			local saved = not (id or spell) and who and self.data.saved
 			if saved and #saved == 0 then saved = nil end
 			if note or steps or hint or saved then
@@ -484,9 +458,8 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 			end
 			if not (id or spell) then return end
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			-- An enchant makes no item: its own spell is shown
+			-- An enchant makes no item: its spell is shown
 			if id then ns.ItemTip(GameTooltip, id) else pcall(GameTooltip.SetHyperlink, GameTooltip, "spell:" .. spell) end
-			-- Lines of the page's own under the game's tooltip
 			local more = self.data.tipLines
 			if more and #more > 0 then
 				GameTooltip:AddLine(" ")
@@ -510,8 +483,6 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		t.rows[i] = row
 	end
 
-	-- The scroll bar: a thin groove and a handle as long as the share of the list in view, shown only when the
-	-- list is longer than the room. The handle is dragged; a click in the groove turns a page.
 	local bar = CreateFrame("Button", nil, t)
 	bar:SetWidth(6)
 	bar:SetPoint("TOPRIGHT", -3, -top - 2)
@@ -556,8 +527,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		return y / scale
 	end
 
-	-- Let go of the handle: it stops following the mouse. No drag is registered on it, since a drag would take
-	-- the button's release away from OnMouseUp.
+	-- No drag is registered on the handle: a drag would take the release away from OnMouseUp
 	local function Release(self)
 		self.held = nil
 		self:SetScript("OnUpdate", nil)
@@ -599,7 +569,6 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 			local index = self.offset + i
 			local d = self.list[index]
 			row.data, row.index = d, index
-			-- A heading line names the group below it, with a short note on the right, and does nothing else
 			local heading = d and d.heading
 			row.head:SetShown(heading ~= nil)
 			row.headNote:SetShown(heading ~= nil)
@@ -633,7 +602,6 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 				row.mark:SetShown(opts.selected and opts.selected(d) or false)
 				if opts.drag then row:SetAlpha(1) end
 				if opts.fill then opts.fill(row, d, index) end
-				-- The line being dragged stays in its place, faded, as the game's own lists show it
 				if dragging and (d == dragging.data or (d.id ~= nil and d.id == dragging.data.id)) then row:SetAlpha(0.35) end
 				row:Show()
 			else
@@ -658,7 +626,6 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.9)
 		line:SetHeight(2)
 		line:Hide()
-		-- The item's icon goes with the mouse, as an item picked up from a bag does
 		local held = CreateFrame("Frame", nil, t)
 		held:SetFrameStrata("TOOLTIP")
 		held:SetSize(30, 30)
@@ -666,7 +633,6 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		held.icon = held:CreateTexture(nil, "ARTWORK")
 		held.icon:SetAllPoints()
 		held.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-		-- The line of another group that a dropped line would change places with
 		local box = CreateFrame("Frame", nil, t)
 		local level = t:GetFrameLevel()
 		if type(level) == "number" then box:SetFrameLevel(level + 20) end
@@ -675,7 +641,6 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 		box:Hide()
 		local group = opts.drag.group
 
-		-- What a drop does now: the place the line goes to, and whether it changes places with the line there
 		local function Target(self, from)
 			local slot, at = self:DragSlot()
 			if not slot then return nil end
@@ -683,14 +648,14 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 				local over = self.offset + math.floor(at) + 1
 				if over ~= from and self.list[over] and group(over) ~= group(from) then return over, true end
 			end
+			-- Right above or below itself is where the line already is
 			if slot == from or slot == from - 1 then return nil end
 			local to = slot < from and slot + 1 or slot
 			if group and group(to) ~= group(from) then return nil end
 			return to, false, slot
 		end
 
-		-- How many lines stand above the mouse, and how far down the list the mouse is in lines. Nothing when
-		-- the mouse has left the list sideways: letting go there leaves everything as it was.
+		-- Returns nil when the mouse has left the list sideways: letting go there cancels the drag
 		function t:DragSlot()
 			local x, y = GetCursorPosition()
 			local scale, listTop, left, right = self:GetEffectiveScale(), self:GetTop(), self:GetLeft(), self:GetRight()
@@ -706,7 +671,7 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 			local drag = dragging
 			if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then return self:StopDrag(true) end
 			local slot, at = self:DragSlot()
-			-- Held past the top or the bottom, the list rolls on, so a line can go further than what is in view
+			-- Held past the top or bottom, the list scrolls, so a line can go beyond the view
 			drag.wait = (drag.wait or 0) - elapsed
 			if slot and drag.wait <= 0 and ((at < 0 and self.offset > 0) or (at > visible and self.offset < #self.list - visible)) then
 				drag.wait = 0.08
@@ -714,7 +679,6 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 				self:Paint()
 				slot = self:DragSlot()
 			end
-			-- Right above or right below itself is where the line already is
 			local to, swap, gap = Target(self, drag.from)
 			line:SetShown(to ~= nil and not swap)
 			box:SetShown(swap == true)
@@ -761,9 +725,8 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 	return t
 end
 
--- Asked before something that cannot be undone: the question, what it means, and a button that does it
 local confirm
--- A link to take along: an addon cannot open a web page, so the link stands marked in a box to copy from
+-- An addon cannot open a web page, so the link stands selected in a box to copy from
 local copyBox
 function UI.Copy(title, link)
 	if not copyBox then
@@ -779,7 +742,7 @@ function UI.Copy(title, link)
 		copyBox.edit = UI.Edit(copyBox, 388, 22, "")
 		copyBox.edit:SetPoint("TOPLEFT", 16, -38)
 		copyBox.edit:SetMaxLetters(300)
-		-- What is typed over the link is put back, so the whole link is always what gets copied
+		-- Typing over the link puts it back, so the whole link is always what gets copied
 		copyBox.edit:SetScript("OnTextChanged", function(self, user)
 			if user and copyBox.link then
 				self:SetText(copyBox.link)
@@ -843,7 +806,6 @@ function UI.Confirm(question, detail, yes, onYes)
 	confirm.detail:SetText(detail or "")
 	confirm.yes.text:SetText(yes)
 	confirm.onYes = onYes
-	-- Something only to be told has one button
 	confirm.no:SetShown(onYes ~= false)
 	confirm.yes:ClearAllPoints()
 	if onYes == false then confirm.yes:SetPoint("BOTTOMRIGHT", -14, 12) else confirm.yes:SetPoint("RIGHT", confirm.no, "LEFT", -8, 0) end
@@ -854,13 +816,12 @@ function UI.Confirm(question, detail, yes, onYes)
 	confirm:Raise()
 end
 
--- A box that tells something, with OK to close it. It shows with the window open or closed.
 function UI.Alert(title, detail)
 	UI.Confirm(title, detail, "OK", false)
 end
 
--- A panel of any size set into the page: the game's own inset edge, drawn from its corner and edge pieces so
--- it keeps its shape small or large. A client without it gets a thin line round the panel.
+-- The game's inset edge from corner and edge pieces, so it keeps its shape at any size.
+-- A client without it gets a thin line round the panel.
 function UI.Panel(f, dark)
 	UI.Fill(f, { 0, 0, 0, dark or 0.3 })
 	local ok, slices = pcall(CreateFrame, "Frame", nil, f, "NineSlicePanelTemplate")
@@ -880,11 +841,10 @@ function UI.Note(parent, text, color)
 	return fs
 end
 
--- A panel set into the page, as the game insets its own: one per page at most, for what belongs together
+-- One per page at most, for what belongs together
 function UI.Card(parent, title, width, height)
 	local card = CreateFrame("Frame", nil, parent)
 	card:SetSize(width, height)
-	-- Set in as the game sets a panel into its own windows
 	UI.Panel(card)
 	if title then
 		card.title = UI.Label(card, title)
@@ -893,7 +853,7 @@ function UI.Card(parent, title, width, height)
 	return card
 end
 
--- A part of a page with only a heading and a rule: no box, so several can share a page without crowding it
+-- Only a heading and a rule, no box, so several can share a page
 function UI.Section(parent, title, width, height)
 	local section = CreateFrame("Frame", nil, parent)
 	section:SetSize(width, height)
@@ -907,13 +867,12 @@ function UI.Section(parent, title, width, height)
 	return section
 end
 
--- One value with a step back and a step forward, for dates and times nobody should have to type
+-- For dates and times nobody should have to type
 function UI.Stepper(parent, width, onStep)
 	local f = CreateFrame("Frame", nil, parent)
 	f:SetSize(width, 24)
 	f.text = UI.Text(f, "body")
 	f.text:SetPoint("CENTER")
-	-- The game's own small gold arrows, as beside the number in the profession window
 	local function Arrow(way, step)
 		local b = CreateFrame("Button", nil, f)
 		b:SetSize(24, 24)
@@ -936,8 +895,7 @@ function UI.Stepper(parent, width, onStep)
 	return f
 end
 
--- A day picked from a month: a button with the day on it, and under it the month, a line a week from
--- Monday. The arrows turn the month. onPick gets the year, the month and the day.
+-- A month grid, a line a week from Monday. onPick gets the year, the month and the day.
 function UI.DayPicker(parent, width, onPick)
 	local b = UI.Button(parent, "", width, 22)
 	local box = CreateFrame("Frame", nil, parent)
@@ -996,7 +954,6 @@ function UI.DayPicker(parent, width, onPick)
 		end
 	end)
 	parent:HookScript("OnHide", function() box:Hide() end)
-	-- The day the button stands on
 	function b:SetDay(at)
 		local t = date("*t", at)
 		self.year, self.month, self.day = t.year, t.month, t.day
@@ -1007,7 +964,6 @@ function UI.DayPicker(parent, width, onPick)
 	return b
 end
 
--- The game's own close button, the gold cross in the corner of its windows
 function UI.Close(parent, onClick)
 	local ok, b = pcall(CreateFrame, "Button", nil, parent, "UIPanelCloseButton")
 	if not ok or not b then b = UI.Button(parent, "X", 24, 22) end
@@ -1015,7 +971,6 @@ function UI.Close(parent, onClick)
 	return b
 end
 
--- A few lines of text to type
 function UI.TextArea(parent, width, height, placeholder, limit)
 	local e = UI.Edit(parent, width, height, placeholder, true)
 	e:SetMultiLine(true)
@@ -1026,9 +981,8 @@ function UI.TextArea(parent, width, height, placeholder, limit)
 	return e
 end
 
--- A box a few rows high for a longer text: it wraps, and what does not fit scrolls, with the mouse wheel,
--- by a thin bar on the right, and by itself to wherever the cursor is. Enter leaves the box.
--- Returns the edit box, and the frame round it that is placed and shown.
+-- Wraps, scrolls to follow the cursor; Enter leaves the box.
+-- Returns the edit box and the frame round it that is placed and shown.
 function UI.NoteArea(parent, width, rows, placeholder, limit)
 	local LINE = 14
 	local seen = rows * LINE
@@ -1089,7 +1043,6 @@ function UI.NoteArea(parent, width, rows, placeholder, limit)
 	box:SetScript("OnMouseDown", function() e:SetFocus() end)
 	e:SetScript("OnTextChanged", function(self, user)
 		self.hint:SetShown(self:GetText() == "")
-		-- A text put in from outside is read from its start
 		if not user then Scroll(0) else Scroll(self.at) end
 	end)
 	e:SetScript("OnEscapePressed", e.ClearFocus)
@@ -1111,14 +1064,13 @@ function UI.Whisper(name)
 	elseif ChatFrameUtil and ChatFrameUtil.SendTell then
 		ChatFrameUtil.SendTell(name)
 	elseif ChatFrame_OpenChat then
-		-- Typed as a line, a surname's space would end the name: /w takes a hyphen there
+		-- A space in a name would end it in /w: it takes a hyphen there
 		ChatFrame_OpenChat("/w " .. name:gsub(" ", "-") .. " ")
 	end
 end
 
--- WoW: Forever lets only the game's own guild window change a rank, a note, the message of the day or who
--- is in the guild: the same call from an addon is refused, from a click too. So those open that window,
--- as the other guild addons do, and one line in chat says where to click.
+-- WoW: Forever refuses rank, note, MOTD and membership changes from addons, even on a click.
+-- Only the game's guild window may make them, so we open it.
 function UI.GameGuildWindow(where)
 	if InCombatLockdown and InCombatLockdown() then
 		ns.Print("The game's guild window cannot be opened in combat.")
@@ -1138,7 +1090,6 @@ function UI.Invite(name)
 	if invite then pcall(invite, name) end
 end
 
--- How long a member has been away, the way the guild window says it
 function UI.Away(hours)
 	if not hours then return "" end
 	if hours < 1 then return "< 1 hour" end
@@ -1147,7 +1098,6 @@ function UI.Away(hours)
 	return math.floor(hours / 24 / 30) .. " mo"
 end
 
--- The game's own friend-list dots, so online and offline read the way players already know them
 function UI.Dot(parent, x)
 	local tex = parent:CreateTexture(nil, "ARTWORK")
 	tex:SetSize(14, 14)
@@ -1159,7 +1109,6 @@ function UI.Dot(parent, x)
 	return tex
 end
 
--- A member's class icon, the round one the game uses on its own lists and maps
 function UI.ClassIcon(row, key)
 	local tex = row:CreateTexture(nil, "ARTWORK")
 	tex:SetSize(16, 16)
@@ -1176,7 +1125,6 @@ function UI.ClassIcon(row, key)
 	return tex
 end
 
--- The crown the game's guild window puts after the name of the guild master and of an officer
 function UI.Crown(row, key)
 	local cell, width = row.cells[key], row.widths[key]
 	local tex = row:CreateTexture(nil, "OVERLAY")
@@ -1210,10 +1158,8 @@ function UI.AgoShort(seconds)
 	return math.floor(seconds / 3600) .. "h"
 end
 
--- Window ---------------------------------------------------------------------
--- Laid out as the game's own profession window: name tabs across the top, the pages of the picked tab as a
--- list on the left, and the page itself in the inset on the right. Only the page you are on is drawn, so
--- the window never shows everything at once. A page is built the first time it opens.
+-- Window
+-- Only the page you are on is drawn; a page is built the first time it opens.
 
 local TABS = { "Guild", "Raids", "Professions", "Officers" }
 local SETTINGS = "Settings"
@@ -1225,7 +1171,6 @@ local function PageIndex(key)
 	end
 end
 
--- The page a tab opens on: the one last used there, else its first
 local function TabPage(tab)
 	local last = ns.db.ui.sub and ns.db.ui.sub[tab]
 	local index = last and PageIndex(last)
@@ -1238,7 +1183,7 @@ end
 local function Refresh()
 	if not frame or not frame:IsShown() then return end
 	local g, officer, raider = ns.G(), ns.IsOfficer(ns.Me()), ns.IsRaider()
-	-- A rank that stopped counting as an officer leaves the officers' pages, one that does not raid the raids'
+	-- A rank that lost officer or raider status leaves those pages
 	if ns.Pages[current].group == "Officers" and not officer then current = 1 end
 	if ns.Pages[current].group == "Raids" and not raider then
 		current = 1
@@ -1263,8 +1208,7 @@ local function Refresh()
 		end
 	end
 
-	-- The list on the left, as the profession window lists its recipes: a heading over each part of the
-	-- picked tab and its pages under it. A tab with one part has the tab's own name as the heading.
+	-- A tab with one part has the tab's own name as the heading
 	local y, heads, part = -6, 0, nil
 	local function Head(name)
 		heads = heads + 1
@@ -1323,7 +1267,6 @@ local function Refresh()
 			if ns.Now() - peer.t < 1800 and (not ns.roster[name] or ns.roster[name].online) then online = online + 1 end
 		end
 	end
-	-- While the addon catches up with the guild, as after logging in or with the addon new, the strip says so
 	local receiving = g ~= nil and UI.Receiving() or nil
 	frame.sync:SetText((not g and "Not in a guild" or receiving or waiting > 0 and ("Sending " .. waiting .. " ...")
 		or (online .. " online with the addon")) .. "   Version " .. ns.VERSION)
@@ -1349,7 +1292,6 @@ end
 
 local ART = "Interface\\AddOns\\LeatherGearSolid\\Art\\"
 
--- The game's own window frame where this client has one, with our logo as its portrait
 local function Shell()
 	local icon = ART .. "Portrait.tga"
 	for _, template in ipairs({ "PortraitFrameTemplate", "BasicFrameTemplateWithInset" }) do
@@ -1365,7 +1307,7 @@ local function Shell()
 			local portrait = template == "PortraitFrameTemplate"
 			if portrait and type(f.SetPortraitToAsset) == "function" then pcall(f.SetPortraitToAsset, f, icon) end
 			if type(f.CloseButton) == "table" then f.CloseButton:SetScript("OnClick", function() f:Hide() end) end
-			-- The profession window swaps the stone backdrop for its own and drops the streaks under the title
+			-- As the profession window does: its own backdrop, no streaks under the title
 			local backdrop = "Profession-Background-Overview"
 			if portrait and type(f.Bg) == "table" and UI.HasAtlas(backdrop) then
 				if SetTextureWithAddressModeOptions then
@@ -1388,8 +1330,7 @@ local function Shell()
 	return f, 12
 end
 
--- A name tab of the game's own kind, hanging on top of the panes. It asks the strip it sits on what the
--- game's tabs ask their tab system.
+-- The game's tab template asks its parent what it would ask a tab system
 local function GameTab(strip, id, name)
 	local ok, tab = pcall(CreateFrame, "Button", nil, strip, "TabSystemTopButtonTemplate")
 	if not ok or not tab then return nil end
@@ -1400,7 +1341,7 @@ local function GameTab(strip, id, name)
 	return tab
 end
 
--- The same tab drawn here, for a client without that template
+-- For a client without that template
 local function PlainTab(strip, id, name)
 	local tab = CreateFrame("Button", nil, strip)
 	tab.text = tab:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -1420,7 +1361,6 @@ local function PlainTab(strip, id, name)
 	return tab
 end
 
--- The heading of the list on the left: the bar the profession window puts over each group of recipes
 local function ListHead(parent, onClick)
 	local ok, head = pcall(CreateFrame, "Button", nil, parent, "ListHeaderVisualTemplate")
 	if ok and head and type(head.SetHeaderText) == "function" and type(head.CheckHighlightTitle) == "function" then
@@ -1447,7 +1387,6 @@ local function ListHead(parent, onClick)
 	return head
 end
 
--- The inset the page sits in: the frame the game draws inside its own windows
 function UI.Inset(f)
 	UI.Fill(f, { 0, 0, 0, 0.3 })
 	local art = f:CreateTexture(nil, "BORDER")
@@ -1477,7 +1416,6 @@ local function Build()
 	frame:SetClampedToScreen(true)
 	tinsert(UISpecialFrames, "LeatherGearSolidFrame")
 
-	-- The name tabs sit on a strip whose lower edge is the top of the panes
 	local strip = CreateFrame("Frame", nil, frame)
 	-- The game's tab art ends a few points above the tab's own lower edge
 	strip:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", left, -TOP - 5)
@@ -1502,14 +1440,12 @@ local function Build()
 		frame.tabs[i] = tab
 	end
 
-	-- Left: the pages of the picked tab, as the profession window lists its recipes
 	local nav = CreateFrame("Frame", nil, frame)
 	nav:SetPoint("TOPLEFT", 5, -TOP)
 	nav:SetSize(NAV_W, FRAME_H - TOP - 5)
 	local back = nav:CreateTexture(nil, "BACKGROUND")
 	back:SetAllPoints()
 	if not UI.Atlas(back, "Professions-background-summarylist") then back:SetColorTexture(0, 0, 0, 0.3) end
-	-- Which parts of the list are folded, and the headings, made as they are needed
 	frame.folded, frame.heads = {}, {}
 	function frame.NewHead(i)
 		local head
@@ -1521,7 +1457,6 @@ local function Build()
 		return head
 	end
 
-	-- Right: the page, in the inset
 	local inset = CreateFrame("Frame", nil, frame)
 	inset:SetPoint("TOPLEFT", 5 + NAV_W + 2, -TOP)
 	inset:SetSize(BODY_W + PAD * 2, BODY_H + PAD * 2)
@@ -1548,7 +1483,6 @@ local function Build()
 		frame.pages[i] = holder
 	end
 
-	-- In the strip under the inset: the guild and who is on, and the guild's addon state
 	frame.guild = UI.Text(frame, "small", C.sec)
 	frame.guild:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 6, -24)
 	frame.sync = UI.Text(frame, "small", C.muted)
@@ -1557,7 +1491,7 @@ local function Build()
 	frame.lock:SetPoint("BOTTOM", inset, "BOTTOM", 0, -24)
 	frame.lock:SetText("Wishlists are locked")
 	frame:Hide()
-	-- Who is online only stays right while the guild list is asked for again
+	-- Online status only stays right while the guild roster is requested again
 	C_Timer.NewTicker(15, function()
 		if frame:IsShown() then ns.RequestRoster() end
 	end)
@@ -1588,32 +1522,30 @@ function UI.Open(key)
 end
 
 local lastToggle = 0
--- With a page named, the window opens there; without one, where it was last
 function UI.Toggle(key)
 	if GetTime() - lastToggle < 0.3 then return end
 	lastToggle = GetTime()
 	if frame and frame:IsShown() then frame:Hide() else UI.Open(type(key) == "string" and key or (ns.db and ns.db.ui.page)) end
 end
 
--- A key of the player's own opens and closes the window. It is bound to a click on a hidden button, as the
--- game binds a key to a click: no file of bindings, so it works from the first reload after an update.
+-- Bound to a click on a hidden button, so no Bindings.xml is needed and it works from the
+-- first reload after an update.
 local TOGGLE = "LeatherGearSolidToggle"
 UI.TOGGLE_BIND = "CLICK " .. TOGGLE .. ":LeftButton"
 do
 	local button = CreateFrame("Button", TOGGLE, UIParent)
 	button:SetScript("OnClick", function() UI.Toggle() end)
-	-- Never seen: a key clicks it all the same
+	-- A key binding clicks it even while hidden
 	button:Hide()
 end
 
--- The key bound now, as the game writes it: "CTRL-L". nil when there is none.
+-- As the game writes it: "CTRL-L". nil when there is none.
 function UI.ToggleKey()
 	if type(GetBindingKey) ~= "function" then return nil end
 	return (GetBindingKey(UI.TOGGLE_BIND))
 end
 
--- Binds the key, the one bound before let go; nil lets go of it. The second value names what the key did
--- before, which now has no key.
+-- The key bound before is let go; nil unbinds. The second value names what the key did before.
 function UI.SetToggleKey(key)
 	if type(InCombatLockdown) == "function" and InCombatLockdown() then return false, "Keys cannot be changed in combat." end
 	if type(SetBindingClick) ~= "function" or type(SetBinding) ~= "function" or type(GetBindingKey) ~= "function" then
@@ -1630,7 +1562,7 @@ function UI.SetToggleKey(key)
 	return true, was
 end
 
--- A key pressed with its modifiers, as the game writes a binding. nil for a modifier alone.
+-- As the game writes a binding. nil for a modifier alone.
 local MODIFIERS = { LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true, LMETA = true, RMETA = true, UNKNOWN = true }
 function UI.KeyName(key)
 	if type(key) ~= "string" or key == "" or MODIFIERS[key] then return nil end
@@ -1641,7 +1573,6 @@ end
 for _, signal in ipairs({ "GUIDE", "OPTIONS", "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW" }) do
 	ns.Listen(signal, UI.Refresh)
 end
--- Every list, shown or not, the moment the catching up starts or is over
 ns.Listen("INFLOW", function()
 	for _, t in ipairs(tables) do Idle(t) end
 end)
@@ -1656,11 +1587,10 @@ end
 if ChatEdit_InsertLink then hooksecurefunc("ChatEdit_InsertLink", TakeLink) end
 if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil, "InsertLink", TakeLink) end
 
--- Minimap button ---------------------------------------------------------------
+-- Minimap button
 
--- The button is laid out as the game's own round buttons are, whichever way the button library set it
--- for this client: a 31 button, the ring 50 from its top left corner, the dark disc and the icon on the
--- button's middle. The icon is round and a little wider than the ring's hole, so its rim ends under the ring.
+-- Seated as the game's round buttons, whatever the button library did on this client.
+-- The icon is a little wider than the ring's hole, so its rim ends under the ring.
 local RING, DISC, ICON = 50, 24, 24
 local function Seat(button)
 	local tex, ring, disc = button.icon, button.border, button.background
@@ -1741,7 +1671,7 @@ local function BuildMinimap()
 	end)
 	b:SetScript("OnDragStop", function(self)
 		self:SetScript("OnUpdate", nil)
-		-- A mouse that moved a few pixels while clicking meant a click, not a drag
+		-- A few pixels of movement while clicking meant a click, not a drag
 		local x, y = GetCursorPosition()
 		if self.downX and math.abs(x - self.downX) + math.abs(y - self.downY) < 12 * UIParent:GetEffectiveScale() then UI.Toggle() end
 	end)
@@ -1767,7 +1697,7 @@ end)
 
 SLASH_LEATHERGEARSOLID1 = "/lgs"
 SLASH_LEATHERGEARSOLID2 = "/leathergearsolid"
--- /lgs opens the window; /lgs errors lists the addon's own last errors, which the game may have hidden
+-- /lgs errors lists the addon's own last errors, which the game may have hidden
 SlashCmdList.LEATHERGEARSOLID = function(text)
 	if type(text) == "string" and text:lower():match("^%s*errors") then
 		local list = ns.Errors()
@@ -1784,21 +1714,16 @@ SlashCmdList.LEATHERGEARSOLID = function(text)
 	UI.Toggle()
 end
 
--- Alerts ------------------------------------------------------------------------
--- Kept in this file and not one of its own: the game only finds a new file of an addon when it starts, so a
--- member who updates while the game runs and reloads would be without it.
+-- Alerts
+-- Kept in this file: the game only finds a new addon file on restart, not on reload.
 do
 	local Store, Share, Comm = ns.Store, ns.Share, ns.Comm
 	local Alerts = {}
 	ns.Alerts = Alerts
-	-- What a member has to see at once: a notice the officers posted as an alert, that the officers ask for a newer
-	-- version of the addon, and what the member's own addon has to say about their wishlist before and after the
-	-- lock. A box and a sound, one at a time, out of combat, each one once, and a line in chat that stays.
 	-- Nothing here is sent anywhere: every addon works it out from what the guild already shares.
 
 	local DAY = 86400
-	-- How old a posted alert may be and still be shown, and how many wait at once: whoever installs the addon is
-	-- not walked through the guild's last month
+	-- Limits so a new install is not walked through the guild's last month
 	local FRESH, MOST = 3 * DAY, 3
 	local queue, showing, box, ready = {}, nil, nil, false
 
@@ -1806,7 +1731,7 @@ do
 		return ns.db ~= nil and ns.db.ui.alerts ~= false
 	end
 
-	-- What was shown already, kept for the account: seen on one character, it is not shown again on the next
+	-- Kept for the account: seen on one character, not shown again on the next
 	local function Seen()
 		local ui = ns.db.ui
 		if type(ui.seen) ~= "table" then ui.seen = {} end
@@ -1850,8 +1775,8 @@ do
 		box.ok:SetScript("OnClick", Done)
 		box.more = UI.Text(box, "small", C.muted)
 		box.more:SetPoint("BOTTOMLEFT", 16, 17)
-		-- Closed with Escape it is read as well. Hidden along with the whole interface, by a cinematic or the key
-		-- for it, it is not: the box itself is still shown then, and is there again afterwards.
+		-- Hidden by Escape counts as read. Hidden with the whole UI (cinematic) does not:
+		-- the box is still shown then.
 		box:SetScript("OnHide", function(self) if showing and not self:IsShown() then Done() end end)
 		Alerts.box = box
 	end
@@ -1863,7 +1788,7 @@ do
 		if not box then Build() end
 		box.kind:SetText(showing.from and ("From the officers: " .. showing.from) or "Leather Gear Solid")
 		box.title:SetText(showing.title)
-		-- Measured with room to spare, then given its own height
+		-- Measured at a tall height first, then given its own
 		box.text:SetHeight(1000)
 		box.text:SetText(showing.text or "")
 		local height = (showing.text or "") ~= "" and math.max(14, math.ceil(box.text:GetStringHeight() or 14)) or 0
@@ -1875,7 +1800,7 @@ do
 		if PlaySound then PlaySound(SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959) end
 	end
 
-	-- key: what makes it this alert and no other: shown once for a key. chat: a line in chat only, no box.
+	-- key: shown once per key. chat: a line in chat only, no box.
 	function Alerts.Push(key, title, text, from, chat)
 		if not Alerts.On() or Seen()[key] then return false end
 		for _, waiting in ipairs(queue) do
@@ -1888,7 +1813,7 @@ do
 			return true
 		end
 		if #queue >= MOST then
-			-- More than a few at once: the oldest is left as the chat line it already is
+			-- Too many waiting: the oldest stays only as its chat line
 			Seen()[table.remove(queue, 1).key] = ns.Now()
 		end
 		queue[#queue + 1] = { key = key, title = title, text = text, from = from }
@@ -1900,29 +1825,28 @@ do
 		return #queue + (showing and 1 or 0), showing
 	end
 
-	-- The officers' notices posted as alerts: only what an officer said, never what a member passed on
+	-- Only what an officer posted, never what a member passed on
 	local function Notices()
 		local now, me = ns.Now(), ns.Me()
 		local list = {}
 		for _, n in ipairs(Share.Notices()) do
 			if n.al and not n.unsure and n.by ~= me and n.at > now - FRESH and n.at <= now + 900 then list[#list + 1] = n end
 		end
-		-- Oldest first, so the newest is the last one read
+		-- Oldest first, so the newest is read last
 		table.sort(list, function(a, b) return a.at < b.at end)
 		for _, n in ipairs(list) do Alerts.Push("n:" .. n.id, n.title, n.text, n.by) end
 	end
 
-	-- The officers ask for a version: said once a day to whoever runs an older one
+	-- Said once a day to whoever runs an older version than the officers ask for
 	local function Version()
 		local wanted = Store.Opt("mv")
 		if type(wanted) ~= "string" or not ns.VersionOlder(ns.VERSION, wanted) then return end
-		-- The plain "guildmates run a newer version" box says the same: not both
+		-- Stops the plain "guildmates run a newer version" box saying the same
 		ns.toldBehind = ns.toldBehind or wanted
 		Alerts.Push("v:" .. wanted .. ":" .. Day(), "Update Leather Gear Solid",
 			("The officers ask everyone to run version %s or newer. You run %s.\nGet the new version on CurseForge."):format(wanted, ns.VERSION))
 	end
 
-	-- The lock is coming: a raider with nothing on the list is told with a box, anyone with a list with a line
 	local SOON = 2 * DAY
 	local function LockSoon()
 		local at = Store.LockAt()
@@ -1940,7 +1864,6 @@ do
 		end
 	end
 
-	-- Under the lock: what stands between a member's list and the officers
 	local function Delivery()
 		local state = Store.Delivery()
 		if not state then return end
@@ -1986,12 +1909,11 @@ do
 	ns.On("PLAYER_ENTERING_WORLD", function()
 		if Alerts.started then return end
 		Alerts.started = true
-		-- What was shown long ago is forgotten, so the list of it stays short
 		local seen, now = Seen(), ns.Now()
 		for key, at in pairs(seen) do
 			if type(at) ~= "number" or at < now - 60 * DAY then seen[key] = nil end
 		end
-		-- Not in the first half minute: the guild's answer to the hello is still coming in
+		-- Waits while the guild's answer to the hello is still coming in
 		ns.After(40, function()
 			ready = true
 			Alerts.Check()

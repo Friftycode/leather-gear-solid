@@ -74,7 +74,7 @@ local SETS = {
 }
 local ARMOR = { 1, 3, 5, 6, 7, 8, 9, 10 }
 local EXTRA = { [2] = 18205, [11] = 18813, [12] = 13098, [13] = 13965, [14] = 11815, [15] = 17078, [16] = 17068, [17] = 12602, [18] = 12651 }
--- What a slot is enchanted with, in the game's words: a caster's first, then everyone else's
+-- Per slot: { enchant id, tooltip text } for casters, then for everyone else
 local ENCHANTS = {
 	[5] = { { 8492, "Spell Power +6 and Armor +40" }, { 1892, "+100 Health" } }, [7] = { { 8492, "Spell Power +6 and Armor +40" }, { 2503, "Armor +40" } },
 	[8] = { { 911, "Minor Speed" }, { 911, "Minor Speed" } }, [9] = { { 1883, "+7 Intellect" }, { 1885, "+9 Strength" } },
@@ -92,7 +92,7 @@ V.env.C_TooltipInfo = { GetHyperlink = function(link)
 	return { lines = { words and { type = 15, leftText = words } or nil } }
 end }
 local GEAR = {
-	-- item level, slots without an enchant, has the key, quests done, where the key is
+	-- Item level, slots without an enchant, has the key, quests done, where the key is
 	["Brakka Stonehand"] = { 63.4, {}, true, nil, "worn" }, ["Odric Fallowmere"] = { 62.9, { 15 }, true, nil, "bag" }, ["Maren Coldwater"] = { 62.6, {}, true, nil, "worn" },
 	["Tobin Ashgrove"] = { 62.1, {}, false, 14 }, ["Sella Brightmoor"] = { 61.8, { 9, 10 }, true, nil, "bank" }, ["Ilsa Thornwood"] = { 61.5, {}, false, 12 },
 	["Keth Varrow"] = { 61.1, { 8 }, false, 9 }, ["Wynn Harrowgate"] = { 60.7, {}, true, nil, "worn" }, ["Corin Vale"] = { 59.8, { 5, 15, 16 }, false, 5 },
@@ -114,7 +114,6 @@ for name, g in pairs(GEAR) do
 	end
 	c.env.GetDetailedItemLevelInfo = function() return g[1] end
 	c.env.GetItemCount = function(item, bank) return item == 16309 and g[3] and (g[5] ~= "bank" or bank) and 1 or 0 end
-	-- The numbers of the character window, by class
 	local caster = class == "Mage" or class == "Warlock" or class == "Priest" or class == "Druid" or class == "Paladin"
 	local seed = #name
 	c.env.UnitHealthMax = function() return caster and 3400 + seed * 31 or 5200 + seed * 47 end
@@ -140,7 +139,7 @@ for name, g in pairs(GEAR) do
 end
 Run(60)
 
--- Recipes: each crafter knows a good part of what their professions hold, the higher the skill the more
+-- Recipes: the higher the skill, the more of each profession a crafter knows
 local MOONCLOTH = 18560
 for name, skills in pairs(SCEN.SKILLS) do
 	local c = C[name]

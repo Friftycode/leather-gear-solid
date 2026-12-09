@@ -6,26 +6,24 @@ ns.VERSION = GetMeta and GetMeta(ADDON, "Version") or "dev"
 ns.PREFIX = "LGSolid"
 ns.PROTOCOL = 1
 ns.MAX_WISH = 40
--- The first version that hands a wishlist to the officers alone. One before it cannot: it has to update.
+-- Oldest version that keeps wishlists officer-only; anything older has to update.
 ns.PRIVATE_SINCE = "2026.12.8.98"
 ns.LEVEL_CAP = 60
 
--- Game events and the addon's own signals share one small dispatcher
 local frame = CreateFrame("Frame")
 local events, signals = {}, {}
 
 function ns.On(event, fn)
 	if not events[event] then
-		-- An event this client does not know makes RegisterEvent error
+		-- RegisterEvent errors on an event this client does not have
 		if not pcall(frame.RegisterEvent, frame, event) then return end
 		events[event] = {}
 	end
 	table.insert(events[event], fn)
 end
 
--- The addon's own errors are kept, the last few, so they can be read after the game has hidden them: the game
--- only shows an error with its script errors setting on. Every error passes through the handler the game had
--- before, so the game's own window and any error addon still see it. The same error again only counts up.
+-- Keep the last few addon errors: the game hides them unless script errors are on. Each still goes
+-- to the previous handler, so the game's window and error addons see it; repeats only count up.
 local MAX_ERRORS, pending = 20, {}
 local function Keep(message)
 	if type(message) ~= "string" then return end
@@ -50,7 +48,7 @@ end
 function ns.Errors()
 	return ns.db and ns.db.errors or pending
 end
--- Kept before the saved data was there, and moved into it once it is
+-- Errors from before the saved data loaded move into it once it does
 local function KeepPending()
 	if not ns.db then return end
 	ns.db.errors = type(ns.db.errors) == "table" and ns.db.errors or {}
@@ -59,8 +57,8 @@ local function KeepPending()
 	wipe(pending)
 end
 
--- One listener that fails must not keep the others from hearing the event: the error goes to the game's
--- error handler and the rest still run. The game's xpcall passes arguments on; plain Lua 5.1 does not.
+-- A failing listener must not stop the others from hearing the event.
+-- WoW's xpcall passes extra arguments on; plain Lua 5.1 does not.
 local passes = select(2, xpcall(function(a) return a end, function() end, true)) == true
 local function Call(fn, ...)
 	if passes then return xpcall(fn, geterrorhandler(), ...) end
@@ -89,7 +87,7 @@ function ns.Now()
 	return GetServerTime and GetServerTime() or time()
 end
 
--- Forever names are "First Surname-ServerID"; the part before the dash is what players see
+-- Forever names are "First Surname-ServerID"; players see the part before the dash
 function ns.Short(name)
 	return name and name:match("^([^%-]+)") or name
 end
@@ -110,7 +108,7 @@ function ns.After(delay, fn)
 	C_Timer.After(delay, fn)
 end
 
--- A version is the day it was made and a number: 2026.12.6.75. The day, counted in days, or nil
+-- Versions are year.month.day.build (2026.12.6.75). Returns the date in days, or nil
 local function VersionDay(version)
 	local y, m, d = tostring(version or ""):match("^(%d%d%d%d)%.(%d%d?)%.(%d%d?)%.%d+$")
 	if not y then return nil end
@@ -119,8 +117,7 @@ end
 
 ns.VersionDay = VersionDay
 
--- Whether a version is older than another: by its day, then by its number. Nothing is said of a version that
--- is not written that way.
+-- False when either version is not written that way
 function ns.VersionOlder(version, than)
 	local a, b = VersionDay(version), VersionDay(than)
 	if not a or not b then return false end
@@ -128,7 +125,6 @@ function ns.VersionOlder(version, than)
 	return (tonumber(tostring(version):match("%.(%d+)$")) or 0) < (tonumber(tostring(than):match("%.(%d+)$")) or 0)
 end
 
--- The newest version heard of: this one, or a guildmate's that is ahead of it
 function ns.NewestVersion()
 	local best, day, build = ns.VERSION, VersionDay(ns.VERSION) or 0, tonumber(ns.VERSION:match("%.(%d+)$")) or 0
 	local g, today = ns.G and ns.G(), math.floor(time() / 86400)
@@ -139,8 +135,7 @@ function ns.NewestVersion()
 	return best
 end
 
--- A guildmate's addon says its version in every hello. One three days or more ahead of this one means
--- this one is behind: say so once, in a box, when the player is out of combat.
+-- A guildmate three or more days ahead means this copy is outdated: say so once, out of combat
 function ns.HeardVersion(theirs)
 	local mine, other = VersionDay(ns.VERSION), VersionDay(theirs)
 	if ns.toldBehind or not mine or not other or other - mine < 3 or other > math.floor(time() / 86400) + 1 then return end
@@ -152,7 +147,7 @@ function ns.HeardVersion(theirs)
 	ns.After(3, Tell)
 end
 
--- One call per burst of changes: the last request inside the window wins
+-- The last call within the window wins
 local debounced = {}
 function ns.Debounce(key, delay, fn)
 	debounced[key] = (debounced[key] or 0) + 1
@@ -162,7 +157,7 @@ function ns.Debounce(key, delay, fn)
 	end)
 end
 
--- The specs of each class as the game names them, and the one the guild uses of its own
+-- Specs per class as the game names them, plus the guild's own
 ns.CLASSES = { "Warrior", "Paladin", "Hunter", "Rogue", "Priest", "Shaman", "Mage", "Warlock", "Druid" }
 ns.SPECS = {
 	Warrior = { "Arms", "Fury", "Protection", "Offspec Tank" },
@@ -180,7 +175,6 @@ local function Letters(text)
 	return (text:lower():gsub("[^%a]", ""))
 end
 
--- How many letters differ between two short words
 local function Distance(a, b)
 	local la, lb = #a, #b
 	if math.abs(la - lb) > 2 then return 3 end
@@ -198,9 +192,8 @@ local function Distance(a, b)
 	return row[lb]
 end
 
--- A spec written the way this addon writes it, however it was typed: "Demonoligy", "demo" and "Beastmastery"
--- are Demonology, Demonology and Beast Mastery. A text that is no spec of the class stays as it was typed.
--- Worked out once for each text.
+-- Normalizes a typed spec ("demo", "Demonoligy") to this addon's spelling; text that is no spec
+-- of the class stays as typed. Cached per text.
 local specNames = {}
 function ns.SpecName(class, text)
 	if type(text) ~= "string" or text == "" then return nil end
@@ -234,12 +227,11 @@ end
 local GetItemInfoFn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local GetItemInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
 ns.seedName, ns.seedSource, ns.asked = {}, {}, {}
--- What our own list knows of an item the client does not: { slot, class, armor, icon }
+-- Items the client has not cached, from our list: { slot, class, armor, icon }
 ns.seedInfo = {}
--- Loot of our list that nobody has confirmed for Forever yet
+-- Loot from our list not yet confirmed on Forever
 ns.seedUnsure = {}
 
--- Where an item is from, as a line under its name says it
 function ns.SourceText(id, source)
 	source = source or ns.seedSource[id] or ""
 	if ns.seedUnsure[id] and source == ns.seedSource[id] then return source .. ", unconfirmed" end
@@ -247,13 +239,12 @@ function ns.SourceText(id, source)
 end
 local QUESTION_MARK = 134400
 
--- The set and slot a tier piece's name tells
 local function TierInfo(name)
 	for _, set in ipairs(ns.TIER_SETS or {}) do
 		if name:find(set[1], 1, true) then
 			for _, slot in ipairs(ns.TIER_SLOTS) do
 				for _, word in ipairs(slot[3]) do
-					-- A whole word: a Greathelm is no Helm twice, and Legplates are not Plate
+					-- Whole words only: Greathelm is not Helm, Legplates are not Plate
 					if (" " .. name .. " "):find(" " .. word .. " ", 1, true) then
 						local part = slot[2]
 						if part == true then part = set[4] elseif part == false then part = set[5] end
@@ -273,7 +264,7 @@ function ns.ItemID(text)
 	return id and tonumber(id) or nil
 end
 
--- name, link, quality and icon; the name falls back to our own list until the client has the item cached
+-- Returns name, link, quality, icon; the name falls back to our list until the client caches it
 function ns.Item(id)
 	local name, link, quality, icon
 	if GetItemInfoFn then
@@ -285,7 +276,7 @@ function ns.Item(id)
 		if ok and tex ~= QUESTION_MARK then icon = tex end
 		if ok and slot and slot ~= "" then ns.slotOf = ns.slotOf or {} ns.slotOf[id] = _G[slot] end
 	end
-	-- Ask once: an item the client cannot load answers "failed" every time, and asking again would loop
+	-- Ask once: an item that cannot load fails every time, and asking again would loop
 	if not name and not ns.asked[id] and C_Item and C_Item.RequestLoadItemDataByID then
 		ns.asked[id] = true
 		pcall(C_Item.RequestLoadItemDataByID, id)
@@ -294,14 +285,12 @@ function ns.Item(id)
 	return name or ns.seedName[id] or ("Item " .. id), link, quality or 4, icon or (known and known[4]) or nil
 end
 
--- Whether the game can show the item's own tooltip, or only ours
 function ns.ItemLoaded(id)
 	if not GetItemInfoFn then return true end
 	local ok, name = pcall(GetItemInfoFn, id)
 	return not ok or name ~= nil
 end
 
--- The item's tooltip: the game's own, or what our list knows where the game has nothing yet
 function ns.ItemTip(tooltip, id)
 	local known = ns.seedInfo[id]
 	if ns.ItemLoaded(id) or not known then
@@ -326,7 +315,6 @@ function ns.ItemText(id, link)
 	return (color and color.hex or "|cffb990f5") .. name .. "|r"
 end
 
--- The line under an item's name where its slot is wanted: the slot, else where it is from
 function ns.ItemSub(id)
 	local slot = ns.Slot(id)
 	if slot == "" then return ns.SourceText(id) end
@@ -337,7 +325,7 @@ function ns.Slot(id)
 	return ns.slotOf and ns.slotOf[id] or (ns.seedInfo[id] and ns.seedInfo[id][1]) or ""
 end
 
--- Guild roster, by short name
+-- Keyed by short name
 ns.roster = {}
 
 local rosterAsked, rosterWaits = -100, false
@@ -345,14 +333,13 @@ local rosterAsked, rosterWaits = -100, false
 function ns.RequestRoster()
 	if not IsInGuild() then return end
 	rosterAsked = GetTime()
-	-- Without this the game lists only who is online, and everyone else would look like they left
+	-- Without this the roster lists only online members, and everyone else would look like they left
 	if SetGuildRosterShowOffline then pcall(SetGuildRosterShowOffline, true) end
 	if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() elseif GuildRoster then GuildRoster() end
 end
 
--- The list held is older than what happened in the guild: someone came online, joined or left. The game says
--- so and leaves the asking to whoever wants the new list; its own guild window asks only while it is open.
--- Asked for at most once in ten seconds, which is as often as the game answers.
+-- The game flags a stale roster but only its own guild window asks again, and only while open.
+-- Ask at most once per ten seconds, as often as the game answers.
 function ns.RosterStale()
 	if rosterWaits or not IsInGuild() then return end
 	local wait = rosterAsked + 10 - GetTime()
@@ -364,7 +351,6 @@ function ns.RosterStale()
 	end)
 end
 
--- Hours since an offline member was last on, as the guild window counts it
 local function HoursAway(i)
 	if not GetGuildRosterLastOnline then return nil end
 	local years, months, days, hours = GetGuildRosterLastOnline(i)
@@ -372,7 +358,7 @@ local function HoursAway(i)
 	return ((years * 365 + months * 30 + days) * 24) + hours
 end
 
--- The guild wall: what changed in the member list since this computer last looked
+-- Guild wall: member list changes since this computer last looked
 local function Diff(g, complete)
 	local first = g.seen == nil
 	g.seen, g.news = g.seen or {}, g.news or {}
@@ -424,9 +410,9 @@ local function ScanRoster()
 		end
 	end
 	ns.rosterReady = next(ns.roster) ~= nil
-	-- Read whole, the list tells who is no longer in the guild; read in part it tells nothing of that
+	-- Only a complete read can tell who left the guild
 	ns.rosterWhole = total > 0 and read == total
-	-- When the list was read: whoever was heard from after that may be online whatever it says
+	-- Anyone heard from after this time may be online, whatever the roster says
 	ns.rosterAt = GetTime()
 	ns.autoRank = nil
 	ScanClub()
@@ -435,9 +421,8 @@ local function ScanRoster()
 	ns.Fire("ROSTER")
 end
 
--- What the game's own guild window knows about each member and the guild list leaves out: the role behind
--- the crown after a name, and the two main professions. By short name. The skill it gives is always 1 on
--- WoW: Forever, so it is left out; a member's own addon is what knows their skill.
+-- Per short name: guild role and the two main professions. The profession skill the game gives
+-- is always 1 on WoW: Forever, so skill comes from the member's own addon.
 ns.club = {}
 local ROLE = Enum and Enum.ClubRoleIdentifier or { Owner = 1, Leader = 2, Moderator = 3 }
 local clubAt, clubFocused = -100, nil
@@ -473,7 +458,7 @@ local function ReadClub()
 	return next(found) and found or nil
 end
 
--- Inside an instance the game keeps this list to itself: what was read before stays
+-- Inside an instance the game withholds this list; keep what was read before
 function ScanClub(force)
 	if not (C_Club and C_Club.GetGuildClubId and C_Club.GetClubMembers and C_Club.GetMemberInfo) or not IsInGuild() then return end
 	if not force and GetTime() - clubAt < 30 then return end
@@ -504,10 +489,8 @@ function ns.IsGM(name)
 	return RankIndex(name) == 0
 end
 
--- The guild's own setup says who the officers are: every rank from the top down that may read officer chat.
--- Nothing is assumed when every rank may, or when the game will not say. With it: how far down officer chat
--- is read at all, also by a rank below one that does not read it, and why nothing is known where it is not:
--- "none" the game never tells, "wait" it has not told yet, "all" every rank reads officer chat.
+-- Officers are the ranks from the top down that may read officer chat. Also returns how far down it
+-- is read at all, and a state: "none" game never tells, "wait" not yet told, "all" every rank reads it.
 local function AutoRank()
 	if not (C_GuildInfo and C_GuildInfo.GuildControlGetRankFlags and GuildControlGetNumRanks) then return nil, nil, "none" end
 	local ranks = math.min(GuildControlGetNumRanks() or 0, 10)
@@ -528,7 +511,7 @@ local function AutoRank()
 	return best, reach, "ok"
 end
 
--- Read once and kept until the member list or the ranks change
+-- Cached until the member list or the ranks change
 local function Ranks()
 	if ns.autoRank == nil then
 		local best, reach, state = AutoRank()
@@ -536,7 +519,7 @@ local function Ranks()
 	end
 end
 
--- The lowest rank that still counts as an officer, and whether the guild master set it by hand
+-- Returns the rank and whether the guild master set it by hand
 function ns.OfficerRank()
 	local g = ns.G()
 	if not g then return 1, false end
@@ -545,9 +528,8 @@ function ns.OfficerRank()
 	return ns.autoRank or 1, false
 end
 
--- Whether who the officers are is known for good: set by hand, read from the guild's ranks, or, where the game
--- never tells, the first two ranks. Not while the game has yet to tell, and not where every rank reads officer
--- chat: what is thrown away for not being an officer's is thrown away only when this says so.
+-- Settled when set by hand, read from the ranks, or defaulted where the game never tells.
+-- Non-officer data is thrown away only when this is true.
 function ns.RankKnown()
 	local g = ns.G()
 	if not g then return false end
@@ -556,9 +538,8 @@ function ns.RankKnown()
 	return ns.rankState == "ok" or ns.rankState == "none"
 end
 
--- Whether the officers' channel reaches the officers and nobody else: every rank that reads officer chat
--- counts as an officer here. Where it is read further down, or the game does not say how far, a wishlist is
--- never said on it.
+-- A wishlist is never sent on officer chat if a rank below the officers can read it, or the game
+-- does not say how far down it is read
 function ns.OfficerChannelPrivate()
 	if not ns.G() then return false end
 	Ranks()
@@ -571,7 +552,7 @@ function ns.IsOfficer(name)
 	return g ~= nil and index ~= nil and index <= ns.OfficerRank()
 end
 
--- The guild's ranks from the top down, as { index, name }; index 0 is the guild master
+-- { index, name } from the top down; index 0 is the guild master
 function ns.GuildRanks()
 	local out = {}
 	if not (GuildControlGetNumRanks and GuildControlGetRankName) then return out end
@@ -582,8 +563,8 @@ function ns.GuildRanks()
 	return out
 end
 
--- The ranks that see raid content, as a set of rank indexes, and whether the officers picked them. Until they
--- do, every rank named for raiding; where the guild has none, nil: everyone does.
+-- A set of rank indexes, and whether the officers picked it. Default: ranks named for raiding;
+-- nil if there are none, meaning everyone.
 function ns.RaiderRanks()
 	local text = ns.Store and ns.Store.Opt("raiders")
 	if type(text) == "string" then
@@ -598,8 +579,8 @@ function ns.RaiderRanks()
 	return any and set or nil, false
 end
 
--- Whether a member sees the raid content: the Raids tab, the raid fields on Home and the wishlist reminders.
--- Officers and the guild master always do. While the rank is not known yet, nothing is taken away.
+-- Raid content: the Raids tab, raid fields on Home and wishlist reminders. Officers always see it;
+-- an unknown rank takes nothing away.
 function ns.IsRaider(name)
 	name = name or ns.Me()
 	if not ns.G() or ns.IsOfficer(name) then return true end
@@ -608,8 +589,7 @@ function ns.IsRaider(name)
 	return set[index] == true
 end
 
--- The icon after a name: the game's own, from the role the game gives the member. Where the game does not
--- say, the guild master and the officer ranks get it.
+-- The game's role icon; where the game gives no role, the guild master and officer ranks get it
 local LEADER, ASSISTANT = "Interface\\GroupFrame\\UI-Group-LeaderIcon", "Interface\\GroupFrame\\UI-Group-AssistantIcon"
 function ns.RankIcon(name)
 	local role = ns.club[name] and ns.club[name].role
@@ -626,7 +606,6 @@ function ns.MOTD()
 	return type(text) == "string" and not ns.IsSecret(text) and text or ""
 end
 
--- The guild information text, as the game's guild window shows it under the message of the day
 function ns.GuildInfoText()
 	local read = C_GuildInfo and C_GuildInfo.GetInfoText or GetGuildInfoText
 	local text = read and read()
@@ -640,8 +619,7 @@ function ns.ClassColor(name)
 	return 0.90, 0.93, 0.94
 end
 
--- The character's page on the game's own armory. Forever has no realms: the page is found by region and by
--- first name and surname.
+-- Forever has no realms: the armory page is found by region, first name and surname
 local ARMORY = { [1] = { "en-us", "us" }, [2] = { "ko-kr", "kr" }, [3] = { "en-gb", "eu" }, [4] = { "zh-tw", "tw" } }
 function ns.ArmoryLink(name)
 	if type(name) ~= "string" or name == "" then return nil end
@@ -651,7 +629,7 @@ function ns.ArmoryLink(name)
 	return ("https://worldofwarcraft.blizzard.com/%s/forever/%s/armory/character/%s"):format(place[1], place[2], slug)
 end
 
--- Everything shared is kept per guild name, so another guild's data never mixes with ours
+-- Shared data is kept per guild name so guilds never mix
 function ns.G()
 	if not ns.db or not IsInGuild() then return nil end
 	local guild = GetGuildInfo("player")
@@ -661,12 +639,12 @@ function ns.G()
 		g = { wish = {}, awards = {}, catalog = {}, peers = {}, settings = { t = 0, rt = 0, rank = 1, lock = false } }
 		ns.db.guilds[guild] = g
 	end
-	-- Settings saved before the officer ranks had a stamp of their own
+	-- Data from older versions: officer ranks had no stamp of their own
 	if g.settings.rt == nil then
 		g.settings.rt = g.settings.manual and g.settings.t or 0
 		g.settings.rby = g.settings.manual and g.settings.by or nil
 	end
-	-- New known loot is added to what the guild already knows, never over it
+	-- New seed loot is added to what the guild knows, never over it
 	local seeded = g.seeded == true and 1 or tonumber(g.seeded) or 0
 	if seeded < ns.SEED_VERSION then
 		for _, item in ipairs(ns.SEED) do
@@ -677,7 +655,7 @@ function ns.G()
 	return g
 end
 
--- Who is in our raid or party right now, by short name
+-- Our raid or party members right now, by short name
 local group, groupStamp = {}, -1
 function ns.Group()
 	local stamp = GetNumGroupMembers and GetNumGroupMembers() or 0
@@ -716,8 +694,8 @@ ns.On("PLAYER_ENTERING_WORLD", function()
 	ns.RequestRoster()
 end)
 ns.On("GUILD_ROSTER_UPDATE", function(canRequest)
-	-- true: the guild changed and the list held is the old one, to be asked for again. Right after asking it
-	-- is the answer itself, whatever it says, and is never a reason to ask once more.
+	-- true: the roster changed and is stale. Right after our own request it is the answer itself,
+	-- never a reason to ask again.
 	if canRequest == true and GetTime() - rosterAsked > 5 then ns.RosterStale() end
 	ns.Debounce("roster", 1, ScanRoster)
 end)
@@ -725,7 +703,7 @@ ns.On("GUILD_RANKS_UPDATE", function()
 	ns.autoRank = nil
 	ns.Fire("SETTINGS")
 end)
--- The guild information comes with the roster, so a change in the game's guild window asks for it again
+-- Guild info comes with the roster, so a change in the guild window asks for it again
 ns.On("GUILD_MOTD", function()
 	ns.RequestRoster()
 	ns.Fire("ROSTER")

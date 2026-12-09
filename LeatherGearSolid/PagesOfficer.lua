@@ -14,11 +14,8 @@ local function Field(parent, text, x, y)
 	return label
 end
 
--- Edit raid teams -------------------------------------------------------------
--- Every team at once in a big window, each in its groups of five as the game's raid frames have them, and the
--- raiders without a row on the bench under them. A player is dragged to a row, or clicked and then the row
--- clicked. On another player the two change rows; on the bench the player leaves the teams. With the mouse on
--- a player their friends light up, and the heart on a row counts the friends in the same group.
+-- Edit raid teams
+-- Every team in one window by groups of five; players are dragged or clicked between rows.
 
 do
 	local SPEC_ICON = {
@@ -39,13 +36,11 @@ do
 		["Druid:Offspec Tank"] = "Ability_Racial_BearForm", ["Druid:Restoration"] = "Spell_Nature_HealingTouch",
 	}
 	local COLS, CARD_W, CARD_H, GAP, STEP = 4, 228, 30, 14, 36
-	-- Each team sits on a faint card of its own, with room inside it
 	local PAD_IN = 16
 	local INNER_W = COLS * CARD_W + (COLS - 1) * GAP + 2 * PAD_IN
 	local GROUP_H = 24 + 5 * STEP + 10
 	local BASE, EMPTY, FRIEND, HELD = { 1, 1, 1, 0.06 }, { 0, 0, 0, 0.35 }, { 0.30, 0.85, 0.35, 0.28 }, { 1, 0.82, 0, 0.26 }
 	local win, scroll, content, benchArea, benchToggle, search, ghost
-	-- Beside the window: every guild member without a row, by name and the rank the game gives them
 	local SIDE_W, SIDE_ROW = 280, 20
 	local side, sideCount, sideRows, sideOffset, sideNames = nil, nil, {}, 0, {}
 	local cards, labels, used, usedLabels = {}, {}, 0, 0
@@ -55,11 +50,9 @@ do
 	local benchShown = true
 	local Build, Paint
 
-	-- The game's own role icons, as in the group finder: tank, healer, damage
 	local ROLE_ICON = "|TInterface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES:14:14:0:0:64:64:%s|t"
 	local TANK_ICON, HEAL_ICON, DPS_ICON = ROLE_ICON:format("0:19:22:41"), ROLE_ICON:format("20:39:1:20"), ROLE_ICON:format("20:39:22:41")
 
-	-- Tanks, healers and damage among the players on rows first to last
 	local function Roles(rows, first, last)
 		local t, h, d = 0, 0, 0
 		for i = first, last do
@@ -75,7 +68,8 @@ do
 		return ("|cff%02x%02x%02x"):format(math.floor(color[1] * 255), math.floor(color[2] * 255), math.floor(color[3] * 255))
 	end
 
-	-- The class as the spec list spells it: Warrior, Death Knight is not in this game
+	-- Class names as the spec list spells them. Capitalizing the class file works only because
+	-- there is no Death Knight in this game.
 	local function ClassOf(name, fallback)
 		local m = name and ns.roster[name]
 		local file = m and m.classFile
@@ -107,7 +101,6 @@ do
 		return x / s, y / s
 	end
 
-	-- The row or the bench under the mouse
 	local function Under()
 		if side and side:IsShown() and side:IsMouseOver() then
 			for _, r in ipairs(sideRows) do
@@ -123,7 +116,6 @@ do
 		if benchArea:IsShown() and benchArea:IsMouseOver() then return benchArea end
 	end
 
-	-- What is carried goes where it is let go. Nothing is changed when it is let go where it came from.
 	local function Drop(from, to)
 		if not from or not to or from == to or not from.who then return false end
 		if to.bench then
@@ -154,7 +146,7 @@ do
 		Drop(from, to)
 	end
 
-	-- A click picks a player up, and the next click puts them down; a right click lets go
+	-- A click picks a player up and the next puts them down; a right click lets go
 	local function Clicked(c, button)
 		if button == "RightButton" then
 			held = nil
@@ -282,7 +274,6 @@ do
 			c.sub:SetText(Hex(rc) .. row.r .. "|r" .. (row.c[1] and ("  " .. table.concat(row.c, ", ")) or ""))
 		end
 		c.num:SetText(tostring(at))
-		-- Friends in the same group of five
 		local n = 0
 		local mine = row.p and friends[row.p]
 		if mine then
@@ -342,8 +333,6 @@ do
 		if side then UI.SetBorder(side, (target == side or (target and target.side)) and C.accent or C.line) end
 	end
 
-	-- The list beside the window: who in the guild has no row, those of the highest rank first. The rank is
-	-- the one the game has for the member, as the guild names its ranks.
 	local function FillSide()
 		if not side then return end
 		local text = (search:GetText() or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
@@ -436,7 +425,6 @@ do
 		end
 		for i = usedBoxes + 1, #boxes do boxes[i]:Hide() end
 
-		-- The bench: raiders without a row
 		local names = {}
 		for name in pairs(ns.roster) do
 			if not placedAt[name] and ns.IsRaider(name) then names[#names + 1] = name end
@@ -482,7 +470,6 @@ do
 		win = CreateFrame("Frame", "LeatherGearSolidTeamEditor", UIParent)
 		local tall = UIParent:GetHeight()
 		win:SetSize(INNER_W + 52, math.min(780, math.max(440, (type(tall) == "number" and tall or 800) - 60)))
-		-- The window and the list beside it, centred together
 		win:SetPoint("CENTER", -SIDE_W / 2, 0)
 		win:SetFrameStrata("DIALOG")
 		win:SetToplevel(true)
@@ -516,7 +503,7 @@ do
 			self:SetVerticalScroll(math.min(most, math.max(0, now - delta * 66)))
 		end)
 
-		-- Let go on the bench, a player leaves the teams; the rows stay, open
+		-- Dropped on the bench, the player leaves the teams; the row stays, empty
 		benchArea = CreateFrame("Button", nil, content)
 		benchArea.bench = true
 		UI.Box(benchArea, { 1, 1, 1, 0.025 }, { C.line[1], C.line[2], C.line[3], 0.45 })
@@ -544,7 +531,6 @@ do
 		sideTitle:SetText("Guild members")
 		sideCount = UI.Text(side, "small", C.muted)
 		sideCount:SetPoint("LEFT", sideTitle, "RIGHT", 10, -1)
-		-- One close button for the two, at the far right
 		close:ClearAllPoints()
 		close:SetPoint("TOPRIGHT", side, "TOPRIGHT", -4, -4)
 		search = UI.Edit(side, SIDE_W - 28, 22, "Search name or rank", "search")
@@ -595,7 +581,7 @@ do
 			sideOffset = math.max(0, sideOffset - delta * 3)
 			FillSide()
 		end)
-		-- A click on the list with a player picked takes the player off the teams
+		-- A click on the list with a player picked takes them off the teams
 		side:SetScript("OnMouseUp", function(self)
 			if not held or held.side then return end
 			local from = held
@@ -657,17 +643,15 @@ do
 	}
 end
 
--- Raid team setup -------------------------------------------------------------
--- Read left to right: the places in the team, then the place you picked with the guild's members to put
--- in it. Nothing is typed to place a player: you click the place, then the member.
+-- Raid team setup
+-- Click a place, then the guild member to put in it.
 
 do
 	local slots, members, card, teamEdit, count, search, mainChip, removeTeam, pick, addPlace, clearTeam
 	local roleButtons, classChips, teamChips, addChips = {}, {}, {}, {}
 	local picked, loaded
-	-- What the panel still says about a row nobody plays
+	-- What the panel still shows for an empty row
 	local OPEN_SHOWS = { Team = true, Row = true, Role = true }
-	-- Names with a comma between them, each in its class color
 	local function Painted(names)
 		local out = {}
 		for i, name in ipairs(names) do
@@ -676,10 +660,7 @@ do
 		end
 		return table.concat(out, ", ")
 	end
-	-- The teams sit on a strip of their own above the places
 	local TOP = 28
-	-- The places on the left. On the right the picked place, read top to bottom: what it is for, who plays
-	-- it, and the guild's members to put in it.
 	local SLOT_W = 362
 	local RIGHT_W = W - SLOT_W - PAD
 
@@ -706,7 +687,7 @@ do
 				UI.Lit(chip, raid ~= nil and team.id == raid.id)
 			end
 		end
-		-- A forty is two teams: what belongs to one team is set on that team
+		-- A forty is two teams: per-team settings are set on each team
 		local forty = raid ~= nil and raid.id == Store.FORTY
 		for _, chip in ipairs(addChips) do chip:SetShown(not pick and #teams < Store.MAX_TEAMS) end
 		removeTeam:SetShown(not forty)
@@ -714,7 +695,6 @@ do
 		mainChip:SetShown(raid ~= nil and not forty)
 		UI.Lit(mainChip, raid ~= nil and raid.id == main)
 		removeTeam:SetOn(#teams > 1)
-		-- More than ten places: each ten under its own heading
 		local places, head = raid and raid.rows or {}, nil
 		for i, row in ipairs(places) do
 			if #places > 10 and i % 10 == 1 then
@@ -739,9 +719,8 @@ do
 		if not picked and #places > 0 then picked = 1 end
 		slots:SetData(rows)
 		count:SetText(signed .. " of " .. #places .. " filled")
-		-- A forty is its two teams, and forty places is the most
+		-- Forty places is the most: a forty is its two teams
 		addPlace:SetOn(raid ~= nil and not forty and #places < 40)
-		-- Named for the team, as wide as its name needs
 		clearTeam:SetShown(raid ~= nil)
 		if raid then
 			clearTeam.text:SetText(("Clear %s table"):format(raid.name or "team"))
@@ -752,7 +731,6 @@ do
 
 		local row = Row()
 		card.title:SetText(row and ("Row " .. picked) or "No row selected")
-		-- Who plays it stands beside the place's number
 		card.who:SetText(row and (row.p or "Open") or "")
 		if row and row.p then card.who:SetTextColor(ns.ClassColor(row.p)) else card.who:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
 		card.tag:SetText(row and row.ld == true and "Raid lead" or "")
@@ -773,7 +751,7 @@ do
 				for _, class in ipairs(row.c) do on = on or class == b.class end
 				UI.Lit(b, on, { UI.ClassRGB(b.class) })
 			end
-			-- A note still being written is saved on the player it was begun on before the card shows another
+			-- An unsaved note is saved on the player it was begun on before the card shows another
 			if card.note.who and card.note.who ~= row.p and card.note:HasFocus() then card.note:ClearFocus() end
 			card.noteBox:SetShown(row.p ~= nil)
 			card.noteCard:SetShown(row.p ~= nil)
@@ -784,7 +762,6 @@ do
 			local class = m and m.class or row.pc
 			card.class:SetText(who and ((class or "") .. (spec and (", " .. spec) or "")) or ("Open " .. row.r .. " row, wants " .. (row.c[1] and table.concat(row.c, ", ") or "any class")))
 			if who then card.class:SetTextColor(ns.ClassColor(who)) else card.class:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
-			-- A value nobody knows is a faint dash, so the known ones stand out
 			local function Set(key, text, color)
 				local blank = not text or text == ""
 				color = blank and C.muted or color or C.text
@@ -805,23 +782,22 @@ do
 			local onyxia = who and Share.OnyxiaText(profile, "Yes", "Not known")
 			Set("Onyxia key", onyxia, (onyxia == "Yes" or onyxia == "Worn") and C.good or (onyxia == "In bag" or onyxia == "In bank") and C.amber or C.muted)
 			Set("Raid lead", who and (row.ld and "Yes" or "No"), row.ld and C.accent or C.muted)
-			-- Saved to a raid, beside the rest of the team: another raid ID than theirs is a raid with another group
+			-- A raid ID other than the team's means a raid with another group
 			local locks, alone = Share.TeamLocks(who, Share.LockCounts(raid and raid.rows))
 			card.savedLocks = locks
 			Set("Saved", who and (not locks and "Not known" or #locks == 0 and "No" or Share.LocksText(locks)),
 				alone and C.bad or locks and #locks > 0 and C.amber or C.muted)
 			local professions = who and Share.ProfessionText(who) or ""
 			Set("Professions", professions ~= "" and professions or "Not known", professions == "" and C.muted or nil)
-			-- The friends read as names in their class colors; Change opens the box to type them in
 			local friends = Share.Friends(who or "")
-			-- Friends still being typed are saved on the player they were begun on before the card shows another
+			-- Unsaved friends are saved on the player they were begun on before another is shown
 			if card.friends.who and card.friends.who ~= row.p and card.friends:HasFocus() then card.friends:ClearFocus() end
 			local editing = card.friends:HasFocus()
 			if who and not editing then card.friends:SetText(table.concat(friends, ", ")) end
 			card.friendsEditing(editing)
 			card.friendsShown:SetText(#friends > 0 and Painted(friends) or "|cff948a78None set yet. Add the players they raid with.|r")
 			card.friendsChange.text:SetText(#friends > 0 and "Edit friends" or "Add friend")
-			-- Set for others with this player among them: either way round counts
+			-- Friends set either way round count
 			local also = {}
 			local mine = {}
 			for _, name in ipairs(friends) do mine[name] = true end
@@ -829,12 +805,11 @@ do
 			table.sort(also)
 			card.friendsListed:SetText(#also > 0 and ("Also named as a friend by " .. Painted(also)) or "")
 
-			-- An open row has only where it is
 			for key, tile in pairs(card.tiles) do tile:SetShown(who ~= nil or OPEN_SHOWS[key] == true) end
 			for _, part in ipairs(card.whoOnly) do part:SetShown(who ~= nil) end
 			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
 			card.pickLabel:SetText(row.p and "Swap with another raider" or "Put a guild member here")
-			-- A place Add row put there over the team's size can be taken away again; no other can
+			-- Only places Add row put over the team's size can be removed
 			card.extra:SetShown(Store.Extra() > 0)
 			card.remove:SetOn(row.p ~= nil)
 			card.lead:SetOn(row.p ~= nil)
@@ -847,9 +822,7 @@ do
 			if not teamEdit:HasFocus() then teamEdit:SetText(raid and raid.name or "") end
 		end
 
-		-- The picker: everyone in the guild but the player already here. Those to pick from first: without a
-		-- place and of a wanted class at the level cap, then the rest without a place, then those who have
-		-- one, each with where they stand now. The search looks at name, class, spec and team.
+		-- Unplaced members of a wanted class at max level first, then other unplaced, then placed
 		if not card.popup:IsShown() or not row then
 			card.popup:Hide()
 			return
@@ -860,7 +833,7 @@ do
 				local at = where[name]
 				local fits = #row.c == 0
 				for _, class in ipairs(row.c) do fits = fits or class == m.class or class:upper() == m.classFile end
-				-- Without a place: the spec the officers last set for the player
+				-- Without a place: the spec the officers last set
 				local known = not at and Share.Raider(name)
 				local what = at and at.spec or (known and known.sp) or m.class or ""
 				local place = at and (at.team .. ", row " .. at.at) or "No row"
@@ -881,9 +854,7 @@ do
 	end
 
 	local function Build(page)
-		-- Top: the team in the game's dropdown (one chip a team where the client has none), then the picked
-		-- team's name, whether it is the main one, and new teams by size. A team is set up whole here; its halves
-		-- and groups of ten are places 1-20 and 21-40, 1-10, 11-20 and so on.
+		-- A team is set up whole; its halves and tens are places 1-20 and 21-40, 1-10, 11-20
 		pick = UI.Dropdown(page, 160, function(root)
 			for _, team in ipairs((Store.Teams())) do
 				root:CreateRadio(team.name, function()
@@ -894,7 +865,6 @@ do
 					Store.View(team.id)
 				end)
 			end
-			-- A forty is two of the teams of twenty: one line for each two
 			for _, pair in ipairs(Store.FortyPairs()) do
 				root:CreateRadio(pair.name, function()
 					local raid, picks = Store.Team(), Store.FortyPicks()
@@ -904,7 +874,6 @@ do
 					Store.FortySet(pair.a, pair.b)
 				end)
 			end
-			-- A new team, of ten or of twenty
 			if #(Store.Teams()) < Store.MAX_TEAMS then
 				if root.CreateDivider then root:CreateDivider() end
 				for _, size in ipairs({ 20, 10 }) do
@@ -927,7 +896,6 @@ do
 			end)
 			teamChips[i] = chip
 		end
-		-- Every team at once, in a window of its own with room to drag players between them
 		local editAll = UI.Button(page, "Edit raid team", 120, 22, "primary")
 		if pick then editAll:SetPoint("LEFT", pick, "RIGHT", 10, 0) else editAll:SetPoint("TOPLEFT", PAD + Store.MAX_TEAMS * 70, -4) end
 		editAll:SetScript("OnClick", function() ns.TeamEditor.Open() end)
@@ -977,7 +945,7 @@ do
 			SaveTeam()
 		end)
 		teamEdit:HookScript("OnEditFocusLost", SaveTeam)
-		-- Where the client has no dropdown, new teams are two chips
+		-- Clients without the dropdown get two chips for new teams
 		for i, size in ipairs({ 20, 10 }) do
 			local chip = UI.Button(page, "+" .. size, 34, 22, "chip")
 			chip:SetPoint("RIGHT", mainChip, "LEFT", -10 - (i - 1) * 38, 0)
@@ -992,7 +960,6 @@ do
 		strip:SetPoint("TOPLEFT", 0, -TOP)
 		strip:SetPoint("TOPRIGHT", 0, -TOP)
 
-		-- Left: the places
 		count = UI.Text(page, "small", C.muted)
 		count:SetPoint("TOPLEFT", PAD, -14 - TOP)
 		slots = UI.Table(page, SLOT_W, H - 38 - 34 - TOP, {
@@ -1007,8 +974,8 @@ do
 				picked, loaded = d.n, nil
 				UI.Refresh()
 			end,
-			-- Inside a group of ten a place takes a new place; dropped on a place of another group the two change
-			-- Lines are places and headings: a drop on a heading is a drop on the first place under it
+			-- Within a ten a drop moves the player; on a place of another ten the two swap.
+			-- A drop on a heading is a drop on the first place under it.
 			drag = {
 				noIcon = true,
 				group = function(i)
@@ -1043,7 +1010,7 @@ do
 			local n = Store.RaidAdd()
 			if n then picked, loaded = n, nil end
 		end)
-		-- Every player, class wanted and spec of the team goes; the roles and the rows stay
+		-- Clears players, wanted classes and specs; roles and rows stay
 		clearTeam = UI.Button(page, "Clear table", 130, 22)
 		clearTeam:SetPoint("BOTTOMLEFT", PAD + 116, 7)
 		clearTeam:SetScript("OnClick", function()
@@ -1062,7 +1029,6 @@ do
 		edge:SetPoint("TOPLEFT", SLOT_W, -TOP)
 		edge:SetPoint("BOTTOMLEFT", SLOT_W, 0)
 
-		-- Right: the picked place
 		local x0 = SLOT_W + PAD
 		card = CreateFrame("Frame", nil, page)
 		card:SetPoint("TOPLEFT", x0, -TOP)
@@ -1074,21 +1040,18 @@ do
 		local body = CreateFrame("Frame", nil, card)
 		body:SetAllPoints()
 		card.body = body
-		-- The panel tells about the player and changes nothing: rows are changed in Edit raid team. What changed
-		-- a row from here is kept out of sight, so the panel and the window share one way of doing each thing.
+		-- Row tools stay hidden: rows are changed only in Edit raid team
 		local tools = CreateFrame("Frame", nil, body)
 		tools:SetAllPoints()
 		tools:Hide()
 		card.tools = tools
 
-		-- Beside the place's number: who plays it, and whether they lead the raid
 		card.who = UI.Text(card, "title")
 		card.who:SetPoint("LEFT", card.title, "RIGHT", 12, 0)
 		card.who:SetWordWrap(false)
 		card.tag = UI.Text(card, "small", C.accent)
 		card.tag:SetPoint("LEFT", card.who, "RIGHT", 10, -1)
-		-- The place emptied and kept, so the team keeps its size: alone at the bottom right, away from the
-		-- everyday buttons
+		-- Empties the place but keeps it, so the team keeps its size
 		local clear = UI.Button(tools, "Clear row", 110, 22)
 		clear:SetPoint("BOTTOMRIGHT", -2, 8)
 		clear:SetScript("OnClick", function()
@@ -1104,7 +1067,7 @@ do
 		end)
 		UI.Tip(clear, "Clear this row", "The player, the classes wanted and the spec go. The row stays, so the team keeps its size.")
 		card.clear = clear
-		-- Only while the team has more places than a ten or a twenty: the place picked goes, back to its size
+		-- Only while the team has more places than its size
 		card.extra = UI.Button(tools, "Remove extra row", 140, 22)
 		card.extra:SetPoint("BOTTOMLEFT", 0, 8)
 		card.extra:SetScript("OnClick", function()
@@ -1124,8 +1087,6 @@ do
 		rule:SetPoint("TOPLEFT", 0, -36)
 		rule:SetPoint("TOPRIGHT", 0, -36)
 
-		-- Top to bottom: who plays it (the picker, the two buttons, the officers' note), then what the place
-		-- wants, in three even columns that fit the panel.
 		local COL_W, COL_GAP, WANTS_Y = math.floor((RIGHT_W - 2 * 12) / 3), 12, -168
 		local function ColX(n) return (n - 1) * (COL_W + COL_GAP) end
 		local wantsRule = UI.Line(tools)
@@ -1176,7 +1137,7 @@ do
 		if card.classes then
 			card.classes:SetPoint("TOPLEFT", ColX(2), WANTS_Y - 36)
 		else
-			-- Where the client has no dropdown: one small chip a class, on two lines
+			-- Clients without the dropdown: one chip per class
 			for i, class in ipairs(CLASSES) do
 				local col, line = (i - 1) % 3, math.floor((i - 1) / 3)
 				local b = UI.Button(tools, class:sub(1, 4), 44, 18, "chip")
@@ -1190,7 +1151,7 @@ do
 		card.spec = UI.Edit(tools, COL_W - 4, 22, "Holy, Ret ...")
 		card.spec:SetPoint("TOPLEFT", ColX(3) + 4, WANTS_Y - 38)
 		card.spec:SetMaxLetters(16)
-		-- What is typed belongs to the place it was begun on: with another place picked since, it is let go
+		-- Text belongs to the place it was begun on; with another place picked since, it is dropped
 		local function Place()
 			local team = Store.Team()
 			return (team and team.id or 0) .. ":" .. (picked or 0)
@@ -1208,7 +1169,7 @@ do
 			SaveSpec()
 		end)
 		card.spec:HookScript("OnEditFocusLost", SaveSpec)
-		-- The spec is picked from the wanted classes' own; typing is only for something else
+		-- The spec is picked from the wanted classes' own; typing is for anything else
 		card.specPick = UI.Dropdown(tools, COL_W, function(root)
 			local row = Row()
 			local now = row and Store.RowSpec(row)
@@ -1244,8 +1205,6 @@ do
 			end)
 		end
 
-		-- Who plays it: one button opens the guild's members to pick from, then the two for the player here
-		-- The three share the panel's width: the first takes what the other two leave
 		card.pick = UI.Button(tools, "Put a guild member here", RIGHT_W - 228, 22)
 		card.pick:SetPoint("TOPLEFT", 0, -46)
 		card.pickLabel = card.pick.text
@@ -1254,16 +1213,11 @@ do
 		card.remove:SetPoint("LEFT", card.pick, "RIGHT", 8, 0)
 		card.remove:SetScript("OnClick", function() Store.RaidPlayer(picked, nil) end)
 		UI.Tip(card.remove, "Remove the player from this row", "The row stays, open for someone else.")
-		-- The game's own button, as Remove player beside it: it says what a click does
 		card.lead = UI.Button(tools, "Make raid lead", 108, 22)
 		card.lead:SetPoint("LEFT", card.remove, "RIGHT", 6, 0)
 		card.lead:SetScript("OnClick", function() Store.RaidLead(picked) end)
 
-		-- About the player: the class and spec under the name, then each part set into the page in a box of its own, with
-		-- the edge the teams have in Edit raid teams. The cards keep the parts apart, so no rules are needed: where the
-		-- player stands in the raid and who they are in the guild side by side, then professions, friends and
-		-- the secret note the whole width. Gold heading, grey name, white value: nothing else asks for the eye
-		-- but the one button, Add friend.
+		-- One card per part of the player, so no rules are needed between them
 		card.class = UI.Text(body, "bold")
 		card.class:SetPoint("TOPLEFT", 0, -46)
 		card.class:SetPoint("RIGHT", 0, 0)
@@ -1275,8 +1229,7 @@ do
 			local s = CreateFrame("Frame", nil, parent)
 			s:SetPoint("TOPLEFT", x, y)
 			s:SetSize(w, h)
-			-- Set into the page, darker than it with the brown edge the addon draws everywhere, as the game sets
-			-- its own insets: a card lighter than the page seems to stand off it
+			-- Darker than the page, as the game sets its insets: a lighter card seems to float
 			UI.Box(s, { 0, 0, 0, 0.22 }, { C.line[1], C.line[2], C.line[3], 0.45 })
 			s.title = UI.Text(s, "bold", C.accent)
 			s.title:SetPoint("TOPLEFT", IN, -IN)
@@ -1304,12 +1257,10 @@ do
 		}
 		for c, column in ipairs(COLUMNS) do
 			local s = Section(body, column[1], (c - 1) * (HALF + GAP), SHEET_Y, c == 1 and HALF or RIGHT_W - HALF - GAP, SHEET_H)
-			-- An open row has nobody to tell about
 			if c == 2 then card.whoOnly[#card.whoOnly + 1] = s end
 			for i, f in ipairs(column[2]) do Field(s, f[1], f[2], -26 - (i - 1) * LINE_H) end
 		end
 
-		-- The Saved line tells the raids and bosses under the mouse
 		local savedLine = card.tiles.Saved
 		savedLine:EnableMouse(true)
 		savedLine:SetScript("OnEnter", function(self)
@@ -1321,7 +1272,6 @@ do
 		end)
 		savedLine:SetScript("OnLeave", GameTooltip_Hide)
 
-		-- Professions, on one line
 		local PROF_Y = SHEET_Y - SHEET_H - GAP
 		local professions = Section(body, "Professions", 0, PROF_Y, RIGHT_W, 46)
 		card.whoOnly[#card.whoOnly + 1] = professions
@@ -1330,9 +1280,7 @@ do
 		card.info.Professions:SetPoint("RIGHT", -IN, 0)
 		card.info.Professions:SetWordWrap(false)
 
-		-- Friends: the names the officers set, in their class colors, and those who name this player. The
-		-- button sits right beside the heading, where the eye already is; it opens a box in place of the names
-		-- with Save beside it. Enter saves as Save does, Escape leaves them as they were.
+		-- Friends: the officers' list and those who name this player. Enter saves, Escape cancels.
 		local FRIENDS_Y = PROF_Y - 46 - GAP
 		local friends = Section(body, "Friends", 0, FRIENDS_Y, RIGHT_W, 70)
 		card.whoOnly[#card.whoOnly + 1] = friends
@@ -1358,7 +1306,7 @@ do
 		card.friendsHint:SetPoint("TOPLEFT", IN, -55)
 		card.friendsHint:SetText("A few letters are enough. Enter saves, Escape leaves them as they were.")
 		card.friendsHint:Hide()
-		-- Shown at once, not on the next refresh, so the names and the box are never drawn over each other
+		-- Shown at once, not on the next refresh, so the names and the box never overlap
 		local function Editing(on)
 			card.friends:SetShown(on)
 			card.friendsSave:SetShown(on)
@@ -1399,9 +1347,8 @@ do
 		end)
 		card.friends:HookScript("OnEditFocusLost", SaveFriends)
 
-		-- What only officers and the guild master read about the player: three rows in view, a longer note
-		-- scrolls. Its own card carries the name, whatever is in it: a note with no name on it is taken for
-		-- one of the game's two.
+		-- Officers and the guild master only. The card carries a name: a note without one is taken
+		-- for one of the game's two.
 		local NOTE_Y = FRIENDS_Y - 70 - GAP
 		card.noteCard = Section(body, UI.NOTE, 0, NOTE_Y, RIGHT_W, 26 + 3 * 14 + 12 + IN)
 		local noteHint = UI.Text(card.noteCard, "small", C.muted)
@@ -1423,8 +1370,6 @@ do
 		UI.Tip(card.note, UI.NOTE, UI.NOTE_TIP)
 		ns.placeCard, card.teamEdit = card, teamEdit
 
-		-- The guild's members: a click puts one in this place
-		-- The guild's members, in a list of their own under the button: searched by name, class, spec or team
 		local popup = CreateFrame("Frame", nil, page)
 		popup:SetFrameStrata("DIALOG")
 		popup:SetSize(RIGHT_W - 4, 300)
@@ -1479,9 +1424,8 @@ do
 	}
 end
 
--- Members ----------------------------------------------------------------------
--- Every guild member, and the spec the officers set for each, picked from the specs of the member's own
--- class. It is the player's spec wherever they raid: on the places they have in any team, and on the next.
+-- Members
+-- The spec officers set for a member applies on every team they raid in.
 
 do
 	local list, search, foot
@@ -1517,7 +1461,7 @@ do
 		for key, chip in pairs(toggles.chips) do UI.Lit(chip, toggles[key]) end
 	end
 
-	-- The specs of the member's class, else of every class under its name
+	-- The specs of the member's class, else of every class
 	local function SpecMenu(root, d)
 		root:CreateRadio("No spec", function() return d.spec == nil end, function() Store.PlayerSpec(d.name, "") end)
 		local classes = SPECS[d.class] and { d.class } or CLASSES
@@ -1568,7 +1512,6 @@ do
 			build = function(row)
 				row.dot = UI.Dot(row, 12)
 				row.crown = UI.Crown(row, "player")
-				-- The spec is picked from the member's own class
 				row.specPick = UI.Dropdown(row, SPEC_W, function(root)
 					if row.data then SpecMenu(root, row.data) end
 				end, function()
@@ -1579,7 +1522,7 @@ do
 					row.specPick:SetHeight(22)
 					row.cells.specText:Hide()
 				else
-					-- A client without the game's dropdown: the spec is typed, and spelled the addon's way
+					-- Clients without the dropdown: the spec is typed, spelled the addon's way
 					row.specEdit = UI.Edit(row, SPEC_W - 6, 20, "Spec")
 					row.specEdit:SetPoint("LEFT", row.xs.specText + 2, 0)
 					row.specEdit:SetMaxLetters(16)
@@ -1589,7 +1532,7 @@ do
 						local who = self.who
 						self.who = false
 						if who and self:GetText() ~= (Share.SpecOf(who) or "") then Store.PlayerSpec(who, self:GetText()) end
-						-- The box says the spec of the member its line shows now, saved or not
+						-- Rows are reused: the box shows the spec of the member its line shows now
 						local d = row.data
 						self:SetText(d and d.name and (Share.SpecOf(d.name) or "") or "")
 					end
@@ -1605,7 +1548,7 @@ do
 				if row.specPick then
 					row.specPick:Relabel()
 				elseif row.specEdit:HasFocus() and row.specEdit.who and row.specEdit.who ~= d.name then
-					-- The list moved under the box being typed in: what was typed goes to whom it was typed for
+					-- The list scrolled under the box: what was typed goes to whom it was typed for
 					row.specEdit:ClearFocus()
 				elseif not row.specEdit:HasFocus() then
 					row.specEdit:SetText(d.spec or "")
@@ -1622,7 +1565,7 @@ do
 	}
 end
 
--- Plan raid nights ---------------------------------------------------------------
+-- Plan raid nights
 
 do
 	local list, form, attendance
@@ -1633,19 +1576,18 @@ do
 		t.hour, t.min, t.sec = 20, 0, 0
 		local g = ns.G()
 		local team = g and Store.Team()
-		-- Sign-ups as the last raid night planned had them
+		-- Default sign-ups from the last raid night planned
 		local last
 		for _, past in ipairs({ true, false }) do
 			for _, e in ipairs(Share.Events(past)) do
 				if not last or e.at > last.at then last = e end
 			end
 		end
-		-- The same hour tomorrow, also on the night the clocks change
+		-- The same hour tomorrow, also across a daylight saving change
 		local at = ns.AddDays(time(t), 1)
 		return { at = at, to = at + 3 * 3600, ns = last ~= nil and last.ns == true, name = team and team.raid or "Barrow Deeps", note = "" }
 	end
 
-	-- The night moves, by a day or by its start, and its end moves with it
 	local function Move(at)
 		draft.to = draft.to + (at - draft.at)
 		draft.at = at
@@ -1745,7 +1687,6 @@ do
 		form.time:SetPoint("TOPLEFT", 166, -94)
 		Field(form, "End", 302, -80)
 		form.to = UI.Stepper(form, 120, function(step)
-			-- It ends after it starts, and the same night
 			draft.to = math.max(draft.at + 1800, math.min(draft.at + 12 * 3600, draft.to + step * 1800))
 			UI.Refresh()
 		end)
@@ -1755,9 +1696,9 @@ do
 		form.note:SetPoint("TOPLEFT", 18, -140)
 		form.note:SetMaxLetters(200)
 		form.note:HookScript("OnTextChanged", function(self) if draft then draft.note = self:GetText() end end)
-		-- Sign-ups in the addon, or only the raid night told: the guild may sign up somewhere else
+		-- Off means only the night is announced: the guild may sign up elsewhere
 		Field(form, "Sign-ups", 14, -172)
-		-- Picked for a raid night that is already planned, it is saved at once
+		-- Picked for a raid night already planned, it is saved at once
 		local function Signs(off)
 			draft.ns = off
 			if picked then Share.SaveEvent(picked, draft.at, draft.name, draft.note, draft.to, draft.ns) end
@@ -1806,13 +1747,13 @@ do
 	}
 end
 
--- Notices ----------------------------------------------------------------------
+-- Notices
 
 do
 	local list, title, text, alertChip
 	local asAlert, version = false, {}
 
-	-- Members whose addon is older than a version, by the last hello heard from each
+	-- By the last hello heard from each member
 	local function Older(wanted)
 		local g, n = ns.G(), 0
 		for name, peer in pairs(g and g.peers or {}) do
@@ -1829,7 +1770,7 @@ do
 		list:SetData(rows)
 		UI.Lit(alertChip, asAlert)
 		alertChip.text:SetText(asAlert and "Alert: on" or "Alert: off")
-		-- The version the officers ask for: this officer's own, or the one another officer asked for
+		-- This officer's own version, or the one another officer asked for
 		local wanted = Store.Opt("mv")
 		local asking = type(wanted) == "string" and wanted ~= ""
 		local mine = ns.VersionDay(ns.VERSION) ~= nil
@@ -1850,7 +1791,6 @@ do
 	end
 
 	local function Build(page)
-		-- The posted notices on the left, the new one on the right, as on the other officers' pages
 		local listW = 300
 		local formW, formH = W - listW - PAD * 2, 250
 		local form = UI.Card(page, nil, formW, formH)
@@ -1879,7 +1819,7 @@ do
 				ns.Print("A notice needs a headline.")
 			end
 		end)
-		-- A notice waits on the Home page to be read. Posted as an alert, every member's addon shows it once.
+		-- Posted as an alert, every member's addon shows it once
 		alertChip = UI.Button(form, "Alert: off", 110, 24, "chip")
 		alertChip:SetPoint("LEFT", post, "RIGHT", 8, 0)
 		alertChip:SetScript("OnClick", function()
@@ -1888,7 +1828,6 @@ do
 		end)
 		UI.Tip(alertChip, "Post it as an alert", "Every member with the addon gets it once in a box, with a sound, when they are next online. Without it the notice waits on the Home page.")
 
-		-- Under it: the version of the addon the officers ask everyone to run
 		local ask = UI.Card(page, nil, formW, 104)
 		ask:SetPoint("TOPLEFT", listW + PAD, -8 - formH - 10)
 		local askHead = UI.Text(ask, "title", C.accent)
@@ -1929,7 +1868,7 @@ do
 	ns.noticeForm = { version = version, alert = function() return alertChip end }
 end
 
--- Make a poll -------------------------------------------------------------------
+-- Make a poll
 
 do
 	local list, question, length
@@ -1947,7 +1886,6 @@ do
 	end
 
 	local function Build(page)
-		-- The polls on the left, the new one on the right
 		local listW = 300
 		local formW, formH = W - listW - PAD * 2, 278
 		local form = UI.Card(page, nil, formW, formH)
@@ -2013,8 +1951,7 @@ do
 	}
 end
 
--- One setting: its name, what it does, and a button showing how it is set now.
--- Used by the personal settings.
+-- One setting row, used by the personal settings
 local ROW_H = 60
 
 local function SettingRow(page, x, y, width, title, onClick)
@@ -2034,8 +1971,7 @@ local function SettingRow(page, x, y, width, title, onClick)
 	return { button = button, note = note }
 end
 
--- Any member's wishlist, with the same tools a member has for their own, and over it the lock, the lock
--- time and how loot is handed out
+-- Any member's wishlist, with the lock, the lock time and the loot rules over it
 do
 	local rows, when, rules = { lock = {}, at = {}, tie = {}, first = {} }, nil, nil
 	local TOP = 178
@@ -2056,13 +1992,12 @@ do
 		rows.at.note:SetText(locked and "" or set and ("Locks %s"):format(date("%a %d %b %H:%M", set)) or "No lock time")
 		rows.lock.button.text:SetText(g and g.settings.lock and "Unlock wishlists" or "Lock wishlists")
 		local seal = Store.SealInfo()
-		-- Before a lock: whether a list could reach the officers at all, as the addon's whisper to itself found
+		-- Before a lock: whether lists could reach the officers, per the addon's whisper to itself
 		local carried, code = ns.Comm.Whispers()
 		local note = "Not locked. " .. (carried == true and "Whispers between addons work here: locked lists can reach the officers."
 			or carried == false and ("The game carries no whispers between addons here%s: locked lists could not reach the officers."):format(code and (" (answer " .. code .. ")") or "")
 			or "Whispers between addons are being tested.")
 		if seal then
-			-- How many lists were sealed, how many of them are on this computer, and how many others wait
 			note = ("Locked by %s, %s. %d list%s sealed, %d here%s.%s %s"):format(seal.by or "an officer", date("%d %b %H:%M", seal.at),
 				seal.lists, seal.lists == 1 and "" or "s", seal.held, seal.late > 0 and (", %d to take in"):format(seal.late) or "",
 				seal.eby and (" Changed by " .. seal.eby .. ".") or "",
@@ -2073,7 +2008,6 @@ do
 			note = "Locked by " .. (g.settings.by or "an officer") .. ". Nobody can change their wishlist until it is unlocked."
 		end
 		rows.lock.note:SetText(note)
-		-- The two rules the officers can change, for the whole guild at once
 		local roll = Store.Opt("tie") ~= "loot"
 		rows.tie.text:SetText(roll and "Same number: /roll 100" or "Same number: least loot")
 		local lines = {}
@@ -2081,7 +2015,6 @@ do
 		rules:SetText(table.concat(lines, "\n"))
 	end
 
-	-- One line: its name and state on the left, its button on the right
 	local function Line(page, y, title, onClick)
 		local name = UI.Text(page, "bold")
 		name:SetPoint("TOPLEFT", 16, y)
@@ -2123,8 +2056,7 @@ do
 		local head = UI.Text(page, "bold", C.accent)
 		head:SetPoint("TOPLEFT", 16, -92)
 		head:SetText("How loot is handed out")
-		-- One of the rules is the officers' to change. A change reaches every member's addon as it is made:
-		-- nobody has to update for it.
+		-- A change reaches every member's addon as it is made: nobody has to update
 		rows.tie = UI.Button(page, "", 170, 20)
 		rows.tie:SetPoint("TOPLEFT", W - 16 - 170, -88)
 		rows.tie:SetScript("OnClick", function() Store.SetOpt("tie", Store.Opt("tie") == "loot" and "roll" or "loot") end)
@@ -2145,8 +2077,8 @@ do
 	ns.lockRules = function() return rules end
 end
 
--- Guild wishlists: every raider's whole list at a glance, team by team. The officers' alone: a member who saw
--- who wants what could choose which nights to come.
+-- Guild wishlists, team by team. Officers only: a member who saw who wants what could pick
+-- which nights to come.
 do
 	local list
 	local ICON, GAP = 24, 3
@@ -2156,7 +2088,6 @@ do
 		return icon
 	end
 
-	-- The items of one list, as the strip shows them: what is still wanted with its number, what was received
 	local function Strip(name)
 		local out = {}
 		for place, id in ipairs(Store.List(name)) do
@@ -2166,8 +2097,8 @@ do
 		return out
 	end
 
-	-- Why a member's list is not here: nothing is locked, the member's addon is too old to hand it over, or the
-	-- member has not been online with an officer since the lock
+	-- Why a list is missing: nothing locked, the addon too old to hand it over, or not online
+	-- with an officer since the lock
 	local function Why(name)
 		local seal = Store.SealInfo()
 		if not seal then return Store.Unsealed() and "Locked, not sealed yet" or "Shown when the wishlists are locked" end
@@ -2183,7 +2114,7 @@ do
 		local function Add(name, sub)
 			local items = Strip(name)
 			local count = Store.Count(name)
-			-- A list that is not the sealed one waits here: shown as it is, to be taken into the lock or left
+			-- A list that is not the sealed one waits here, to be taken into the lock or left out
 			local waits = #items == 0 and late[name] or nil
 			if waits then
 				for i, id in ipairs(waits.items) do items[i] = { id = id, late = true } end
@@ -2209,7 +2140,6 @@ do
 			end
 			head.headingNote = head.filled == 1 and "1 raider" or (head.filled .. " raiders")
 		end
-		-- Members with a list who have no place on a team
 		local others = {}
 		for name in pairs(Store.Wishers()) do
 			if not placed[name] and (Store.Count(name) > 0 or late[name]) then others[#others + 1] = name end
@@ -2268,7 +2198,6 @@ do
 					UI.Open("wishes")
 				end)
 				UI.Tip(row.edit, "Change this member's wishlist")
-				-- For a list that is not the sealed one: into the lock, or left out of it
 				row.leave = UI.Button(row, "Leave", 52, 22)
 				row.leave:SetPoint("RIGHT", -12, 0)
 				row.leave:SetScript("OnClick", function()
@@ -2300,7 +2229,6 @@ do
 				row.more:SetText(#items > room and ("+%d"):format(#items - room) or "")
 				row.cells.items:SetText(d.hidden and d.why or "")
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
-				-- A list that waits is taken or left; any other can be changed
 				local waits = d.waits ~= nil
 				row.edit:SetShown(d.name ~= nil and not waits)
 				row.take:SetShown(waits)
@@ -2328,9 +2256,8 @@ do
 	ns.Pages[#ns.Pages + 1] = ns.RaidBoard
 end
 
--- Officers: Raid guide ------------------------------------------------------
--- Every raid of the guide can be changed and new ones added: its name, size, the map inside, its entrances
--- and its bosses with their models and texts. What is saved reaches the whole guild.
+-- Officers: Raid guide
+-- Saved changes reach the whole guild.
 
 do
 	local Guide = ns.Guide
@@ -2365,7 +2292,7 @@ do
 		return v and v >= 1 and math.floor(v) or nil
 	end
 
-	-- The fields show the raid picked, read again only when another raid is picked or it was saved
+	-- Fields are read again only when another raid is picked or it was saved
 	local function LoadRaid(raid)
 		loadedRaid = raid and raid.id or NEW
 		form.size = raid and raid.s or 10
@@ -2492,7 +2419,6 @@ do
 			UI.Refresh()
 		end)
 
-		-- The raid on the left
 		local leftW = 370
 		form = CreateFrame("Frame", nil, page)
 		form:SetPoint("TOPLEFT", PAD, -40)
@@ -2531,7 +2457,6 @@ do
 			row.label = UI.Edit(form, 90, 22, "Label")
 			row.label:SetPoint("TOPLEFT", 226, y)
 			row.label:SetMaxLetters(30)
-			-- Where the officer stands now
 			row.here = UI.Button(form, "Here", 44, 22)
 			row.here:SetPoint("TOPLEFT", 322, y)
 			row.here:SetScript("OnClick", function()
@@ -2562,7 +2487,6 @@ do
 			end)
 		end)
 
-		-- Its bosses under it
 		local listTop = 40 + 222
 		list = UI.Table(page, leftW + PAD, H - listTop - 30, {
 			{ key = "num", title = "", w = 18, align = "RIGHT", color = C.muted },
@@ -2598,7 +2522,6 @@ do
 			if raid and pickedBoss then Guide.MoveBoss(raid.id, pickedBoss, 1) end
 		end)
 
-		-- The boss on the right
 		local bx = leftW + PAD * 3
 		local bw = W - bx - PAD
 		boss = CreateFrame("Frame", nil, page)
@@ -2616,7 +2539,6 @@ do
 		boss.npc = UI.Edit(boss, 72, 22, "")
 		boss.npc:SetPoint("TOPLEFT", 4, -76)
 		boss.npc:SetMaxLetters(8)
-		-- The boss the officer has targeted, its number and its name
 		local target = UI.Button(boss, "Target", 58, 22)
 		target:SetPoint("TOPLEFT", 80, -76)
 		target:SetScript("OnClick", function()
@@ -2667,15 +2589,14 @@ do
 	}
 end
 
--- Officer settings --------------------------------------------------------------
--- What the officers set for the whole guild. The ranks that raid: only they, the officers and the guild master
--- see the Raids tab, the raid fields on Home and the wishlist reminders. Any number of ranks can be picked.
+-- Officer settings
+-- Only raiding ranks, officers and the guild master see raid content. Any number of ranks.
 
 do
 	local pick, label
 	local chips = {}
 
-	-- The ranks under the officers: those always see the raid content
+	-- Ranks under the officers: officers always see the raid content
 	local function Ranks()
 		local out, officer = {}, ns.OfficerRank()
 		for _, rank in ipairs(ns.GuildRanks()) do
@@ -2762,7 +2683,7 @@ do
 		if pick then
 			pick:SetPoint("TOPLEFT", W - 16 - 240, -10)
 		else
-			-- Where the client has no dropdown: one chip a rank, and what is picked under them
+			-- Clients without the dropdown: one chip per rank
 			local x = 16
 			for _, rank in ipairs(Ranks()) do
 				local width = math.floor(24 + #rank[2] * 6.4)
@@ -2788,13 +2709,12 @@ do
 	}
 end
 
--- Settings -----------------------------------------------------------------------
+-- Settings
 
 do
 	local rows, main, mainPick = {}, nil, nil
 	-- The name is typed instead of picked: the box shows where the dropdown was
 	local typing = false
-	-- Waiting for the key to bind, and what the last change said
 	local capturing, keyNote = false, nil
 	local KEY_NOTE = "Click, then press a key or a combination, such as Ctrl-L. Right-click removes it."
 
@@ -2816,7 +2736,6 @@ do
 		end
 	end
 
-	-- Waits for the next key on the button itself, and binds it
 	local function Capture(button, on)
 		capturing = on
 		button:EnableKeyboard(on)
@@ -2898,7 +2817,7 @@ do
 			self:ClearFocus()
 		end)
 		main:HookScript("OnEditFocusLost", Save)
-		-- The main picked from the guild's members, in their class colors; a name from outside the guild is typed
+		-- A name from outside the guild is typed
 		mainPick = UI.Dropdown(page, 140, function(root)
 			if root.SetScrollMode then root:SetScrollMode(320) end
 			local now = ns.db.ui.main
@@ -2933,7 +2852,6 @@ do
 			note:SetText("Leave it at None on your main. Pick your main from the guild, or type a name.")
 		end
 
-		-- A key of your own that opens and closes the window
 		rows.key = SettingRow(page, right, Y(4), colW, "Key to open and close", function(self, button)
 			if button == "RightButton" then
 				Capture(self, false)
@@ -2941,7 +2859,7 @@ do
 			elseif capturing then
 				Capture(self, false)
 			elseif type(InCombatLockdown) == "function" and InCombatLockdown() then
-				-- The game lets no addon take the keys in combat
+				-- The game lets no addon bind keys in combat
 				keyNote = "Keys cannot be changed in combat."
 				UI.Refresh()
 			else

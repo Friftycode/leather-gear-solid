@@ -10,7 +10,7 @@ local function Icon(id)
 	return icon
 end
 
--- As the game's money frame shows it: each coin with its own icon, the empty ones left out
+-- Like the game's money frame: each coin with its own icon, empty ones left out
 local COINS = { { 10000, "Gold" }, { 100, "Silver" }, { 1, "Copper" } }
 local function Money(copper)
 	local parts = {}
@@ -23,14 +23,13 @@ local function Money(copper)
 	return table.concat(parts, "  ")
 end
 
--- Guild bank -----------------------------------------------------------------
--- The bank as a member last saw it, so anyone can look anywhere. Tabs on the left, the picked tab's items
--- on the right; a search looks through every tab at once.
+-- Guild bank
+-- The bank as a member last saw it, so anyone can look anywhere.
 
 do
 	local tabs, items, search, gold, goldSeen, foot, log, logChip
 	local picked
-	-- The picked tab's items, or what its log says was put in and taken out
+	-- False shows the picked tab's items, true its log
 	local logs = false
 	local GOLD = "gold"
 
@@ -43,7 +42,7 @@ do
 			rows[#rows + 1] = { n = tab.n, name = tab.name, nameSub = ("%d items, seen %s by %s"):format(count, UI.Ago(tab.t), tab.by) }
 			if tab.n == picked then found = tab end
 		end
-		-- The gold has no items, only a log: a line of its own under the tabs once someone has read it
+		-- The gold has no items, only a log: its own row once someone has read it
 		local goldLog = Bank.Log(GOLD)
 		if goldLog then
 			rows[#rows + 1] = { n = GOLD, name = "Gold", nameSub = ("%d entries, seen %s by %s"):format(#goldLog.e, UI.Ago(goldLog.t), goldLog.by) }
@@ -106,7 +105,6 @@ do
 		search = UI.Edit(page, 220, 22, "Search the whole bank", "search")
 		search:SetPoint("TOPLEFT", listW + PAD + 4, -9)
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
-		-- The bank's gold on the right, apart from the search, and when and by whom it was seen under it
 		gold = UI.Text(page, "body", C.text)
 		gold:SetPoint("TOPRIGHT", -PAD, -6)
 		gold:SetWidth(W - listW - 4 - 220 - 24 - PAD * 2)
@@ -117,7 +115,7 @@ do
 		goldSeen:SetWidth(W - listW - 4 - 220 - 24 - PAD * 2)
 		goldSeen:SetJustifyH("RIGHT")
 		goldSeen:SetWordWrap(false)
-		-- Who saw it is a long name: it waits in the tooltip
+		-- Who saw it is a long name, so it goes in the tooltip
 		local hover = CreateFrame("Frame", nil, page)
 		hover:SetPoint("TOPRIGHT", -PAD, -4)
 		hover:SetSize(160, 32)
@@ -143,7 +141,6 @@ do
 			end,
 		})
 		tabs:SetPoint("TOPLEFT")
-		-- Under the tabs, the game's own button: the picked tab's items, or its log
 		logChip = UI.Button(page, "Show log", listW - 24, 22)
 		logChip:SetPoint("BOTTOMLEFT", 12, 8)
 		logChip:SetScript("OnClick", function()
@@ -195,9 +192,8 @@ do
 	}
 end
 
--- Groups -----------------------------------------------------------------------
--- Forming a group for a dungeon or a raid inside the guild: say what and which roles are missing, and
--- guildmates answer with one click.
+-- Groups
+-- Guildmates form a dungeon or raid group and others answer with one click.
 
 do
 	local list, answers, form, live, what, start, close
@@ -339,7 +335,7 @@ do
 	}
 end
 
--- Polls ------------------------------------------------------------------------
+-- Polls
 
 do
 	local list, card, make
@@ -385,7 +381,7 @@ do
 				row.bar:SetWidth(math.max(1, math.floor(card.barW * (total > 0 and counts[i] / total or 0))))
 			end
 		end
-		-- A vote a guildmate passed on, that neither its member nor an officer has said, is not counted
+		-- A vote relayed by a guildmate counts only once its member or an officer confirms it
 		local apart = unsure > 0 and ((unsure == 1 and " 1 vote is" or (" %d votes are"):format(unsure)) .. " unconfirmed and not counted.") or ""
 		card.hint:SetText(not found and "" or (open and (mine and "Your vote is counted. You can change it until the poll ends." or "Click an answer to vote.") or "This poll is closed.") .. apart)
 		ns.pollCard = card

@@ -1,7 +1,7 @@
 local _, ns = ...
 
--- Every recipe of every profession, from the game's own tables: spell, the item it makes (0 for an enchant),
--- the item's quality and the recipe's name. Generated; not edited by hand.
+-- Every recipe of every profession, from the game's own tables: spell, the item it makes
+-- (0 for an enchant), the item's quality and the recipe's name. Generated; not edited by hand.
 ns.Recipes = {
 	order = { "Alchemy", "Blacksmithing", "Enchanting", "Engineering", "Leatherworking", "Tailoring", "Mining", "Cooking", "First Aid", "Herbalism", "Skinning", "Fishing" },
 	list = {

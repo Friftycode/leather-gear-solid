@@ -5,8 +5,8 @@ local MIN_QUALITY, SAME_DROP = 4, 120
 
 ns.drops = {}
 
--- A link names its quality itself: by number on this client ("|cnIQ4:"), by color on older ones. Nothing is
--- assumed for an item the client cannot tell the quality of, or every such drop would count as epic.
+-- Quality comes from the link: a number on this client ("|cnIQ4:"), a color on older ones.
+-- Unknown quality stays nil, or every such drop would count as epic.
 local HEX = { ["9d9d9d"] = 0, ffffff = 1, ["1eff00"] = 2, ["0070dd"] = 3, a335ee = 4, ff8000 = 5, e6cc80 = 6 }
 local function Quality(id, link)
 	if link then
@@ -62,14 +62,12 @@ ns.On("START_LOOT_ROLL", function(rollID)
 end)
 ns.On("CHAT_MSG_LOOT", function(text)
 	if ns.IsSecret(text) or type(text) ~= "string" then return end
-	-- With the color in front of it, which is where the quality is written
+	-- Keep the color prefix: the quality is read from it
 	Seen(text:match("|c[^|]*|Hitem:.-|h.-|h") or text:match("|Hitem:.-|h.-|h"))
 end)
 
--- Rolls ------------------------------------------------------------------------
--- Once an officer has announced a drop, every roll in the group is kept for it: the officers' Raid drops
--- page shows who of those on the same number rolled what, and each roll that should not have been made.
--- Only an officer's addon keeps them, and none of it is sent anywhere.
+-- Rolls
+-- Only an officer's addon keeps them, after a drop is announced; none of it is sent anywhere.
 ns.rolls = { list = {} }
 
 local rollPattern
@@ -82,7 +80,7 @@ local function RollPattern()
 	return rollPattern
 end
 
--- The roller as the member list or the group names them: the game may say the first name alone
+-- The roll message may give the first name alone; map it to the full name
 local function Roller(name)
 	if ns.roster[name] then return name end
 	local group, found = ns.Group(), nil
@@ -109,7 +107,7 @@ ns.On("CHAT_MSG_SYSTEM", function(text)
 	if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
 end)
 
--- A small notice when something from a wishlist drops ------------------------
+-- Wishlist drop notice
 
 local toast
 
@@ -152,11 +150,11 @@ ns.Listen("DROP", function(id)
 	end
 end)
 
--- Wishlist lines on every item tooltip ---------------------------------------
+-- Wishlist lines on item tooltips
 
 local function AddLines(tooltip, id)
 	if not id or not ns.G() then return end
-	-- Officers see everyone who wants the item; a member only where it stands on their own list
+	-- Privacy: officers see every wanter; a member sees only their own entry
 	local wanters = Store.Wanters(id)
 	if not ns.IsOfficer(ns.Me()) then
 		local mine = {}

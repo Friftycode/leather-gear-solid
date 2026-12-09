@@ -1,8 +1,7 @@
 name: keep-alive release
 
-# Same setup as bis-forever and ai-quest-helper: runs daily and cuts a release
-# only when the repo has been idle for 5+ days, so the addon never shows as out
-# of date. A manual run always releases.
+# Runs daily and releases only when the repo has been idle for 5+ days, so the
+# addon never shows as out of date on CurseForge. A manual run always releases.
 on:
   schedule:
     - cron: "41 12 * * *"

@@ -4,9 +4,8 @@ local Share = ns.Share
 local Bank = {}
 ns.Bank = Bank
 
--- The game lets an addon read the guild bank only while it is open at the banker. So whoever opens it
--- records what their rank can see, and that picture is shared: every member can look at the bank anywhere.
--- A tab is as true as its last visitor, so each one says who saw it and when.
+-- The game shows the guild bank only at the banker, so each visitor shares what their rank sees.
+-- A tab is only as fresh as its last visitor, so each records who saw it and when.
 
 local SLOTS = 98
 local GUILD_BANKER = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.GuildBanker or 10
@@ -32,8 +31,8 @@ Share.Define({
 	end,
 })
 
--- The bank's own log, as its last visitor read it: who put in, took out or moved what, a tab at a time, and
--- the gold. The game tells how long ago to the hour, so that is how exact the time is.
+-- The bank log per tab and for the gold, as its last visitor read it.
+-- The game gives times only to the hour.
 local LOG_MAX = 25
 local KINDS = { d = true, w = true, m = true, r = true, b = true }
 Bank.KIND = { d = "Deposited", w = "Withdrew", m = "Moved", r = "Repair", b = "Bought a tab" }
@@ -64,7 +63,6 @@ function Bank.Enabled()
 	return ns.db ~= nil and ns.db.ui.bankShare ~= false
 end
 
--- Every tab somebody has seen, in order, and the gold
 function Bank.Tabs()
 	local g, tabs = ns.G(), {}
 	for id, r in pairs(g and g.bank or {}) do
@@ -173,11 +171,11 @@ local function ReadMoneyLog()
 	return entries
 end
 
--- The sweep: one tab asked for at a time, read when the game says its slots came
+-- The sweep queries one tab at a time and reads it when the game says its slots arrived
 local open, queue, waiting = false, {}, nil
 local Next
 
--- A log is asked for and read when the game says it came, or shortly after if it says nothing
+-- A log is read when the game says it arrived, or after a timeout if it says nothing
 local logWait
 local function LogDone()
 	local w = logWait
@@ -210,7 +208,7 @@ local function Read(fromEvent)
 	end
 	local g = ns.G()
 	local have = g and g.bank and g.bank["tab" .. w.tab]
-	-- A tab that held items and now reads empty is asked for once more before it is believed
+	-- A tab that held items and now reads empty is queried once more before it is believed
 	if items and #items == 0 and have and #have.items > 0 and not w.confirmed then
 		w.confirmed = true
 		pcall(QueryGuildBankTab, w.tab)
@@ -226,7 +224,7 @@ function Next()
 	local tab = table.remove(queue, 1)
 	if not tab or not open then
 		waiting = nil
-		-- Every tab read: the gold's log last, once a visit
+		-- The gold's log goes last, once a visit
 		if open and queue.gold then
 			queue.gold = nil
 			AskLog(nil, function() end)
@@ -291,7 +289,6 @@ ns.On("GUILDBANKBAGSLOTS_CHANGED", function()
 			if open and not waiting and ok and type(tab) == "number" and tab > 0 then
 				local items = ReadTab(tab, true)
 				if items then Save(tab, items) end
-				-- And what the log now says of it
 				if not logWait then AskLog(tab, function() end) end
 			end
 		end)
