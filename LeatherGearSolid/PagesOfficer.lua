@@ -38,15 +38,18 @@ do
 		["Druid:Balance"] = "Spell_Nature_StarFall", ["Druid:Feral"] = "Ability_Racial_BearForm",
 		["Druid:Offspec Tank"] = "Ability_Racial_BearForm", ["Druid:Restoration"] = "Spell_Nature_HealingTouch",
 	}
-	local COLS, CARD_W, CARD_H, GAP, STEP = 4, 232, 30, 10, 33
-	local INNER_W = COLS * CARD_W + (COLS - 1) * GAP
-	local GROUP_H = 18 + 5 * STEP + 12
+	local COLS, CARD_W, CARD_H, GAP, STEP = 4, 228, 30, 14, 36
+	-- Each team sits on a faint card of its own, with room inside it
+	local PAD_IN = 16
+	local INNER_W = COLS * CARD_W + (COLS - 1) * GAP + 2 * PAD_IN
+	local GROUP_H = 24 + 5 * STEP + 10
 	local BASE, EMPTY, FRIEND, HELD = { 1, 1, 1, 0.06 }, { 0, 0, 0, 0.35 }, { 0.30, 0.85, 0.35, 0.28 }, { 1, 0.82, 0, 0.26 }
 	local win, scroll, content, benchArea, benchToggle, search, ghost
 	-- Beside the window: every guild member without a row, by name and the rank the game gives them
 	local SIDE_W, SIDE_ROW = 280, 20
 	local side, sideCount, sideRows, sideOffset, sideNames = nil, nil, {}, 0, {}
 	local cards, labels, used, usedLabels = {}, {}, 0, 0
+	local boxes, usedBoxes = {}, 0
 	local held, target, hover
 	local friends, placedAt = {}, {}
 	local benchShown = true
@@ -329,7 +332,7 @@ do
 			c.bg:SetColorTexture(color[1], color[2], color[3], color[4])
 			UI.SetBorder(c, edge)
 		end
-		UI.SetBorder(benchArea, target == benchArea and C.accent or C.line)
+		UI.SetBorder(benchArea, target == benchArea and C.accent or { C.line[1], C.line[2], C.line[3], 0.45 })
 		for _, r in ipairs(sideRows) do
 			local color = { 1, 1, 1, 0 }
 			if r.who and set[r.who] then color = FRIEND end
@@ -385,16 +388,36 @@ do
 				if row.p and not placedAt[row.p] then placedAt[row.p] = ("%s, row %d"):format(team.name, i) end
 			end
 		end
-		local y = 0
+		local y, level = 0, (content:GetFrameLevel() or 1) + 1
+		usedBoxes = 0
+		local function TeamBox(top, height)
+			usedBoxes = usedBoxes + 1
+			local box = boxes[usedBoxes]
+			if not box then
+				box = CreateFrame("Frame", nil, content)
+				UI.Box(box, { 1, 1, 1, 0.025 }, { C.line[1], C.line[2], C.line[3], 0.45 })
+				boxes[usedBoxes] = box
+			end
+			box:ClearAllPoints()
+			box:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -top)
+			box:SetSize(INNER_W, height)
+			box:SetFrameLevel(level)
+			box:Show()
+			return box
+		end
 		for _, team in ipairs(teams) do
 			local filled = 0
 			for _, row in ipairs(team.rows) do if row.p then filled = filled + 1 end end
-			Label(team.name, 0, y, "title", C.accent)
-			Label(Roles(team.rows, 1, #team.rows) .. ("     %d / %d"):format(filled, #team.rows), INNER_W, y + 4, "body", C.sec, "RIGHT")
-			y = y + 26
+			local top0 = y
+			y = y + PAD_IN
+			local name = Label(team.name, PAD_IN, y, "title", C.accent)
+			local wide = name:GetStringWidth()
+			Label(Roles(team.rows, 1, #team.rows), PAD_IN + (type(wide) == "number" and wide or 80) + 18, y + 4, "body", C.sec)
+			Label(("%d / %d"):format(filled, #team.rows), INNER_W - PAD_IN, y + 4, "body", C.muted, "RIGHT")
+			y = y + 34
 			local groups = math.ceil(#team.rows / 5)
 			for gi = 1, groups do
-				local x = ((gi - 1) % COLS) * (CARD_W + GAP)
+				local x = PAD_IN + ((gi - 1) % COLS) * (CARD_W + GAP)
 				local top = y + math.floor((gi - 1) / COLS) * GROUP_H
 				Label(("Group %d    "):format(gi) .. Roles(team.rows, (gi - 1) * 5 + 1, gi * 5), x + CARD_W / 2, top, "bold", C.sec, "CENTER")
 				for k = 1, 5 do
@@ -402,13 +425,16 @@ do
 					local row = team.rows[at]
 					if row then
 						local c = Use()
-						c:SetPoint("TOPLEFT", content, "TOPLEFT", x, -(top + 18 + (k - 1) * STEP))
+						c:SetPoint("TOPLEFT", content, "TOPLEFT", x, -(top + 22 + (k - 1) * STEP))
 						FillRow(c, row, team, at)
 					end
 				end
 			end
-			y = y + math.ceil(groups / COLS) * GROUP_H + 6
+			y = y + math.ceil(groups / COLS) * GROUP_H + PAD_IN - 10
+			TeamBox(top0, y - top0)
+			y = y + 20
 		end
+		for i = usedBoxes + 1, #boxes do boxes[i]:Hide() end
 
 		-- The bench: raiders without a row
 		local names = {}
@@ -423,26 +449,28 @@ do
 			return a < b
 		end)
 		local benchTop = y
+		y = y + PAD_IN
 		benchToggle:ClearAllPoints()
-		benchToggle:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+		benchToggle:SetPoint("TOPLEFT", content, "TOPLEFT", PAD_IN, -y)
 		benchToggle.text:SetText(benchShown and "Hide bench" or "Show bench")
-		Label(("%d on the bench"):format(#names), 128, y + 4, "small", C.muted)
-		y = y + 30
+		Label(("%d on the bench"):format(#names), PAD_IN + 124, y + 4, "small", C.muted)
+		y = y + 34
 		if benchShown then
 			local cells = math.max(COLS, math.ceil((#names + 1) / COLS) * COLS)
 			for i = 1, cells do
 				local c = Use()
-				c:SetPoint("TOPLEFT", content, "TOPLEFT", ((i - 1) % COLS) * (CARD_W + GAP), -(y + math.floor((i - 1) / COLS) * STEP))
+				c:SetPoint("TOPLEFT", content, "TOPLEFT", PAD_IN + ((i - 1) % COLS) * (CARD_W + GAP), -(y + math.floor((i - 1) / COLS) * STEP))
 				FillBench(c, names[i])
 			end
 			y = y + math.ceil(cells / COLS) * STEP
 		end
+		y = y + PAD_IN - 6
 		benchArea:ClearAllPoints()
-		benchArea:SetPoint("TOPLEFT", content, "TOPLEFT", -6, -(benchTop - 6))
-		benchArea:SetSize(INNER_W + 12, y - benchTop + 12)
+		benchArea:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -benchTop)
+		benchArea:SetSize(INNER_W, y - benchTop)
 		benchArea:SetFrameLevel((content:GetFrameLevel() or 1) + 1)
 		benchArea:Show()
-		y = y + 12
+		y = y + 16
 		for i = used + 1, #cards do cards[i]:Hide() end
 		for i = usedLabels + 1, #labels do labels[i]:Hide() end
 		content:SetHeight(y)
@@ -467,7 +495,7 @@ do
 		UI.Box(win, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
 		tinsert(UISpecialFrames, "LeatherGearSolidTeamEditor")
 		local title = UI.Text(win, "title", C.accent)
-		title:SetPoint("TOPLEFT", 20, -14)
+		title:SetPoint("TOPLEFT", 26, -18)
 		title:SetText("Edit raid teams")
 		local hint = UI.Text(win, "small", C.muted)
 		hint:SetPoint("LEFT", title, "RIGHT", 16, -1)
@@ -476,8 +504,8 @@ do
 		close:SetPoint("TOPRIGHT", -4, -4)
 
 		scroll = CreateFrame("ScrollFrame", nil, win)
-		scroll:SetPoint("TOPLEFT", 26, -48)
-		scroll:SetPoint("BOTTOMRIGHT", -26, 12)
+		scroll:SetPoint("TOPLEFT", 26, -56)
+		scroll:SetPoint("BOTTOMRIGHT", -26, 18)
 		content = CreateFrame("Frame", nil, scroll)
 		content:SetSize(INNER_W, 10)
 		scroll:SetScrollChild(content)
@@ -491,7 +519,7 @@ do
 		-- Let go on the bench, a player leaves the teams; the rows stay, open
 		benchArea = CreateFrame("Button", nil, content)
 		benchArea.bench = true
-		UI.Box(benchArea, { 0, 0, 0, 0.22 }, C.line)
+		UI.Box(benchArea, { 1, 1, 1, 0.025 }, { C.line[1], C.line[2], C.line[3], 0.45 })
 		benchArea:SetScript("OnClick", function(self)
 			if not held then return end
 			local from = held
