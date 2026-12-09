@@ -626,3 +626,461 @@ do
 		end,
 	}
 end
+
+-- Raid guide ---------------------------------------------------------------------
+-- In this file and not one of its own: the game only finds a new file of an addon when it starts, so a member
+-- who updates while the game runs and reloads would be without it.
+do
+	local Guide = ns.Guide
+	local PAD = 12
+	local ROLE_OF = { Tank = "tk", ["Off-tank"] = "tk", Healer = "hl", DPS = "dp" }
+
+	-- A map of the game's own drawn into the page, from its tiles, with pins on it at map coordinates
+	local function MapView(parent, w, h)
+		local v = CreateFrame("Frame", nil, parent)
+		v:SetSize(w, h)
+		UI.Panel(v, 0.6)
+		local canvas = CreateFrame("Frame", nil, v)
+		canvas:SetPoint("CENTER")
+		canvas:SetSize(w - 8, h - 8)
+		if canvas.SetClipsChildren then canvas:SetClipsChildren(true) end
+		local none = UI.Text(v, "body", C.muted)
+		none:SetPoint("CENTER")
+		none:SetText("No map")
+		local tiles, pins = {}, {}
+
+		local function Pin(i)
+			if pins[i] then return pins[i] end
+			local pin = CreateFrame("Frame", nil, canvas)
+			pin:SetSize(14, 14)
+			pin:SetFrameLevel(canvas:GetFrameLevel() + 5)
+			local dot = pin:CreateTexture(nil, "OVERLAY")
+			dot:SetAllPoints()
+			if UI.HasAtlas("Waypoint-MapPin-Untracked") then
+				pin:SetSize(22, 22)
+				dot:SetAtlas("Waypoint-MapPin-Untracked")
+			else
+				dot:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 1)
+			end
+			pin.label = UI.Text(pin, "bold", C.accent)
+			pin.label:SetPoint("LEFT", pin, "RIGHT", 3, 0)
+			if pin.label.SetShadowOffset then pin.label:SetShadowOffset(1, -1) end
+			pins[i] = pin
+			return pin
+		end
+
+		-- pins: { { x, y, label } } in map coordinates of 0 to 100
+		function v.Draw(_, map, list)
+			for _, t in ipairs(tiles) do t:Hide() end
+			for _, p in ipairs(pins) do p:Hide() end
+			local drawn = Guide.HasArt(map)
+			local textures
+			if drawn then
+				local ok, got = pcall(C_Map.GetMapArtLayerTextures, map, 1)
+				textures = ok and type(got) == "table" and #got > 0 and got or nil
+				drawn = textures ~= nil
+			end
+			none:SetShown(not drawn)
+			canvas:SetShown(drawn)
+			if not drawn then return false end
+			local layer = C_Map.GetMapArtLayers(map)[1]
+			local lw, lh = layer.layerWidth, layer.layerHeight
+			local tw, th = layer.tileWidth or 256, layer.tileHeight or 256
+			local scale = math.min((w - 8) / lw, (h - 8) / lh)
+			canvas:SetSize(lw * scale, lh * scale)
+			local cols = math.max(1, math.ceil(lw / tw))
+			for i, file in ipairs(textures) do
+				local t = tiles[i] or canvas:CreateTexture(nil, "ARTWORK")
+				tiles[i] = t
+				local c, r = (i - 1) % cols, math.floor((i - 1) / cols)
+				t:ClearAllPoints()
+				t:SetSize(tw * scale, th * scale)
+				t:SetPoint("TOPLEFT", c * tw * scale, -r * th * scale)
+				t:SetTexture(file)
+				t:Show()
+			end
+			for i, spot in ipairs(list or {}) do
+				local pin = Pin(i)
+				pin:ClearAllPoints()
+				pin:SetPoint("CENTER", canvas, "TOPLEFT", lw * scale * spot[1] / 100, -lh * scale * spot[2] / 100)
+				pin.label:SetText(spot[3] or "")
+				pin:Show()
+			end
+			return true
+		end
+		return v
+	end
+
+	-- A boss in three dimensions: drag to turn it, the wheel to come closer
+	local function ModelView(parent, w, h)
+		local ok, m = pcall(CreateFrame, "PlayerModel", nil, parent)
+		if not ok or not m then return nil end
+		m:SetSize(w, h)
+		local facing, zoom = 0, 1
+		m:EnableMouse(true)
+		m:EnableMouseWheel(true)
+		-- Turned only while the mouse holds it: nothing runs every frame otherwise
+		local function Turn(self)
+			local x = GetCursorPosition()
+			facing = facing + (x - self.dragX) * 0.012
+			self.dragX = x
+			pcall(self.SetFacing, self, facing)
+		end
+		local function Let(self)
+			self.dragX = nil
+			self:SetScript("OnUpdate", nil)
+		end
+		m:SetScript("OnMouseDown", function(self)
+			self.dragX = GetCursorPosition()
+			self:SetScript("OnUpdate", Turn)
+		end)
+		m:SetScript("OnMouseUp", Let)
+		m:SetScript("OnHide", Let)
+		m:SetScript("OnMouseWheel", function(self, delta)
+			zoom = math.max(0.4, math.min(2.5, zoom - delta * 0.1))
+			pcall(self.SetCamDistanceScale, self, zoom)
+		end)
+		-- What it shows, kept so a boss the game has not loaded yet is shown once it has
+		function m:Show3D(boss)
+			local key = boss and ((boss.d and ("d" .. boss.d)) or (boss.npc and ("n" .. boss.npc))) or nil
+			self:SetShown(key ~= nil)
+			if not key then
+				self.key = nil
+				return
+			end
+			if key ~= self.key then
+				self.key = key
+				facing, zoom = 0, 1
+				pcall(self.ClearModel, self)
+			end
+			if boss.d then pcall(self.SetDisplayInfo, self, boss.d) else pcall(self.SetCreature, self, boss.npc) end
+			pcall(self.SetFacing, self, facing)
+			pcall(self.SetCamDistanceScale, self, zoom)
+		end
+		return m
+	end
+
+	-- Instances ------------------------------------------------------------------
+	-- Pick a raid. Its bosses on the left; the picked one on the right, turning in 3D, with what tanks, healers
+	-- and damage dealers should know. Entrance shows where the way in is on the zone's map, Map the raid's own.
+
+	do
+		local pick, bosses, detail, model, roleChips, roleText, entranceView, mapView, viewChips, spotChips, floorPick, worldButton
+		local raidChips, floorChips = {}, {}
+		local VIEWS = { { "bosses", "Bosses" }, { "entrance", "Entrance" }, { "map", "Map" } }
+		local state = { boss = nil, spot = 1, floor = 1 }
+
+		local function Ui()
+			ns.db.ui.guide = ns.db.ui.guide or {}
+			return ns.db.ui.guide
+		end
+
+		local function Current()
+			local raids = Guide.Raids()
+			local id = Ui().raid
+			for _, raid in ipairs(raids) do
+				if raid.id == id then return raid, raids end
+			end
+			return raids[1], raids
+		end
+
+		-- The role the player has on the raid team, else the one picked last, else Tank
+		local function Role()
+			if Ui().role then return Ui().role end
+			local me = ns.Me()
+			local ok, list = pcall(Store.Teams)
+			for _, team in ipairs(ok and list or {}) do
+				for _, row in ipairs(team.rows or {}) do
+					if row.p == me and ROLE_OF[row.r] then return ROLE_OF[row.r] end
+				end
+			end
+			return "tk"
+		end
+
+		local function View()
+			return Ui().view or "bosses"
+		end
+
+		local function SetRaid(id)
+			Ui().raid = id
+			state.boss, state.spot, state.floor = nil, 1, 1
+			UI.Refresh()
+		end
+
+		-- A text as high as it is with its lines wrapped, measured with room to spare: one put into a height
+		-- it does not fit is cut there and then says the height it was cut to
+		local function Fit(text, value)
+			text:SetHeight(1000)
+			text:SetText(value or "")
+			local high = (value and value ~= "") and math.ceil(text:GetStringHeight() or 14) or 1
+			text:SetHeight(math.max(1, high))
+		end
+
+		-- A heading and its text under what came before, or nothing when there is nothing to say
+		local function Part(head, text, value, after)
+			local has = value ~= nil and value ~= ""
+			head:SetShown(has)
+			text:SetShown(has)
+			if not has then return after end
+			head:ClearAllPoints()
+			head:SetPoint("TOPLEFT", after, "BOTTOMLEFT", 0, -14)
+			Fit(text, value)
+			return text
+		end
+
+		local function Refresh()
+			local raid = Current()
+			if pick then
+				pcall(pick.GenerateMenu, pick)
+				pick:Relabel()
+			end
+			for id, chip in pairs(raidChips) do UI.Lit(chip, raid ~= nil and raid.id == id) end
+			local view = View()
+			for key, chip in pairs(viewChips) do UI.Lit(chip, key == view) end
+			bosses:SetShown(view == "bosses")
+			detail:SetShown(view == "bosses")
+			entranceView:SetShown(view == "entrance")
+			mapView:SetShown(view == "map")
+			for _, chip in ipairs(spotChips) do chip:Hide() end
+			for _, chip in ipairs(floorChips) do chip:Hide() end
+			if floorPick then floorPick:Hide() end
+			worldButton:SetShown(view ~= "bosses" and raid ~= nil)
+			if not raid then
+				bosses:SetData({})
+				detail:Hide()
+				return
+			end
+
+			if view == "bosses" then
+				local rows, picked = {}, nil
+				for i, boss in ipairs(raid.b) do
+					rows[#rows + 1] = { id = boss.id, num = i, name = boss.n }
+					if boss.id == state.boss then picked = boss end
+				end
+				picked = picked or raid.b[1]
+				state.boss = picked and picked.id or nil
+				bosses:SetData(rows)
+				detail:SetShown(picked ~= nil)
+				if not picked then return end
+				detail.name:SetText(picked.n)
+				if model then model:Show3D(picked) end
+				local role = Role()
+				for key, chip in pairs(roleChips) do
+					UI.Lit(chip, key == role)
+					chip:SetOn(picked[key] ~= nil)
+				end
+				Fit(roleText, picked[role])
+				-- An item with a version for each faction, as the Head of Onyxia, is named once
+				local names, named = {}, {}
+				for _, id in ipairs(picked.it or {}) do
+					local name, _, quality = ns.Item(id)
+					if not named[name] then
+						named[name] = true
+						local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+						names[#names + 1] = (color and color.hex or "") .. name .. (color and color.hex and "|r" or "")
+					end
+				end
+				-- Each part right under the one before, and a part with nothing to say not at all
+				local last = Part(detail.abilitiesHead, detail.abilities, picked.ab, roleText)
+				Part(detail.lootHead, detail.loot, #names > 0 and table.concat(names, "\n") or nil, last)
+			elseif view == "entrance" then
+				local spots = raid.e or {}
+				state.spot = math.min(state.spot, math.max(1, #spots))
+				for i, e in ipairs(spots) do
+					local chip = spotChips[i]
+					if chip and #spots > 1 then
+						chip.text:SetText(e.n and e.n ~= "" and e.n or e.z)
+						UI.Lit(chip, i == state.spot)
+						chip:Show()
+					end
+				end
+				local e = spots[state.spot]
+				local map = e and Guide.ZoneMap(e.z)
+				local pins = {}
+				for _, other in ipairs(spots) do
+					if map and Guide.ZoneMap(other.z) == map then pins[#pins + 1] = { other.x, other.y, other.n or "" } end
+				end
+				entranceView:Draw(map, pins)
+				entranceView.where:SetText(e and ("%s  %.1f, %.1f"):format(e.z, e.x, e.y) or "")
+				worldButton.go = map and function() Guide.ShowOnWorldMap(map, e.x, e.y) end or nil
+				worldButton:SetOn(map ~= nil)
+			else
+				local floors = Guide.Floors(raid)
+				state.floor = math.min(state.floor, math.max(1, #floors))
+				if #floors > 1 then
+					if floorPick then
+						pcall(floorPick.GenerateMenu, floorPick)
+						floorPick:Relabel()
+						floorPick:Show()
+					else
+						for i, f in ipairs(floors) do
+							local chip = floorChips[i]
+							if chip then
+								chip.text:SetText(f.name ~= "" and f.name or ("Floor " .. i))
+								UI.Lit(chip, i == state.floor)
+								chip:Show()
+							end
+						end
+					end
+				end
+				local floor = floors[state.floor]
+				mapView:Draw(floor and floor.id)
+				worldButton.go = floor and function() Guide.ShowOnWorldMap(floor.id) end or nil
+				worldButton:SetOn(floor ~= nil and Guide.HasArt(floor.id))
+			end
+		end
+
+		local function Build(page)
+			local raids = Guide.Raids()
+			pick = UI.Dropdown(page, 300, function(root)
+				for _, raid in ipairs(Guide.Raids()) do
+					root:CreateRadio(Guide.Title(raid), function() local now = Current() return now ~= nil and now.id == raid.id end, function() SetRaid(raid.id) end)
+				end
+			end, function()
+				local raid = Current()
+				return raid and Guide.Title(raid) or "No raids"
+			end)
+			if pick then
+				pick:SetPoint("TOPLEFT", PAD, -6)
+			else
+				local x = PAD
+				for _, raid in ipairs(raids) do
+					local width = math.floor(24 + #raid.n * 6.4)
+					local chip = UI.Button(page, raid.n, width, 22, "chip")
+					chip:SetPoint("TOPLEFT", x, -8)
+					chip:SetScript("OnClick", function() SetRaid(raid.id) end)
+					raidChips[raid.id] = chip
+					x = x + width + 6
+				end
+			end
+			viewChips = {}
+			for i, v in ipairs(VIEWS) do
+				local chip = UI.Button(page, v[2], 86, 22, "chip")
+				chip:SetPoint("TOPRIGHT", -PAD - (#VIEWS - i) * 90, -8)
+				chip:SetScript("OnClick", function()
+					Ui().view = v[1]
+					UI.Refresh()
+				end)
+				viewChips[v[1]] = chip
+			end
+			local top = 40
+
+			-- Bosses: the list, and the picked one
+			local listW = 220
+			bosses = UI.Table(page, listW, H - top, {
+				{ key = "num", title = "", w = 18, align = "RIGHT", color = C.muted },
+				{ key = "name", title = "Boss" },
+			}, 22, {
+				empty = "No bosses yet.",
+				selected = function(d) return d.id == state.boss end,
+				onClick = function(d)
+					state.boss = d.id
+					UI.Refresh()
+				end,
+			})
+			bosses:SetPoint("TOPLEFT", 0, -top)
+			detail = CreateFrame("Frame", nil, page)
+			detail:SetPoint("TOPLEFT", listW + PAD, -top)
+			detail:SetSize(W - listW - PAD * 2, H - top)
+			detail.name = UI.Text(detail, "title", C.accent)
+			detail.name:SetPoint("TOPLEFT", 0, -4)
+			local modelW = 250
+			local stage = CreateFrame("Frame", nil, detail)
+			stage:SetSize(modelW, H - top - 34)
+			stage:SetPoint("TOPLEFT", 0, -30)
+			UI.Panel(stage, 0.45)
+			model = ModelView(stage, modelW - 8, H - top - 42)
+			if model then model:SetPoint("CENTER") end
+			local textX = modelW + 16
+			local textW = W - listW - PAD * 2 - textX
+			roleChips = {}
+			for i, role in ipairs(Guide.ROLES) do
+				local chip = UI.Button(detail, role[2], 84, 22, "chip")
+				chip:SetPoint("TOPLEFT", textX + (i - 1) * 90, -30)
+				chip:SetScript("OnClick", function()
+					Ui().role = role[1]
+					UI.Refresh()
+				end)
+				roleChips[role[1]] = chip
+			end
+			roleText = UI.Text(detail, "body", C.text)
+			roleText:SetPoint("TOPLEFT", textX, -64)
+			roleText:SetWidth(textW)
+			roleText:SetJustifyH("LEFT")
+			roleText:SetJustifyV("TOP")
+			if roleText.SetSpacing then roleText:SetSpacing(3) end
+			-- Under it what the files hold of the boss: its spells, and the items tied to it
+			local function Section(title, anchor)
+				local head = UI.Text(detail, "bold", C.accent)
+				head:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -14)
+				head:SetText(title)
+				local text = UI.Text(detail, "body", C.sec)
+				text:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -4)
+				text:SetWidth(textW)
+				text:SetJustifyH("LEFT")
+				text:SetJustifyV("TOP")
+				if text.SetSpacing then text:SetSpacing(2) end
+				return head, text
+			end
+			detail.abilitiesHead, detail.abilities = Section("Abilities", roleText)
+			detail.lootHead, detail.loot = Section("Loot", detail.abilities)
+			-- Entrance and Map: a map over the page, its picker above it, and the way to the world map under it
+			local mapH = H - top - 34
+			entranceView = MapView(page, W - PAD * 2, mapH)
+			entranceView:SetPoint("TOPLEFT", PAD, -top)
+			entranceView.where = UI.Text(entranceView, "small", C.sec)
+			entranceView.where:SetPoint("TOPLEFT", entranceView, "BOTTOMLEFT", 2, -10)
+			mapView = MapView(page, W - PAD * 2, mapH)
+			mapView:SetPoint("TOPLEFT", PAD, -top)
+			spotChips = {}
+			for i = 1, 3 do
+				local chip = UI.Button(page, "", 120, 22, "chip")
+				chip:SetPoint("BOTTOMLEFT", PAD + 220 + (i - 1) * 126, 4)
+				chip:SetScript("OnClick", function()
+					state.spot = i
+					UI.Refresh()
+				end)
+				chip:Hide()
+				spotChips[i] = chip
+			end
+			floorPick = UI.Dropdown(page, 200, function(root)
+				local raid = Current()
+				for i, f in ipairs(raid and Guide.Floors(raid) or {}) do
+					root:CreateRadio(f.name ~= "" and f.name or ("Floor " .. i), function() return state.floor == i end, function()
+						state.floor = i
+						UI.Refresh()
+					end)
+				end
+			end, function()
+				local raid = Current()
+				local f = raid and Guide.Floors(raid)[state.floor]
+				return f and f.name ~= "" and f.name or ("Floor " .. state.floor)
+			end)
+			if floorPick then
+				floorPick:SetPoint("BOTTOMLEFT", PAD, 2)
+				floorPick:Hide()
+			else
+				for i = 1, 6 do
+					local chip = UI.Button(page, "", 110, 22, "chip")
+					chip:SetPoint("BOTTOMLEFT", PAD + (i - 1) * 116, 4)
+					chip:SetScript("OnClick", function()
+						state.floor = i
+						UI.Refresh()
+					end)
+					chip:Hide()
+					floorChips[i] = chip
+				end
+			end
+			worldButton = UI.Button(page, "World map", 120, 22)
+			worldButton:SetPoint("BOTTOMRIGHT", -PAD, 4)
+			worldButton:SetScript("OnClick", function(self) if self.go then self.go() end end)
+			ns.guidePage = { bosses = bosses, detail = detail, roleText = roleText, roleChips = roleChips, model = model, entrance = entranceView,
+				map = mapView, set = SetRaid, view = function(v) Ui().view = v UI.Refresh() end, pick = function(id) state.boss = id UI.Refresh() end }
+		end
+
+		ns.Pages[#ns.Pages + 1] = {
+			key = "instances", group = "Raids", section = "Instances", nav = "Raid guide", title = "Raid guide",
+			build = Build, refresh = Refresh,
+		}
+	end
+end

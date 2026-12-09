@@ -2168,6 +2168,345 @@ do
 	ns.Pages[#ns.Pages + 1] = ns.RaidBoard
 end
 
+-- Officers: Raid guide ------------------------------------------------------
+-- Every raid of the guide can be changed and new ones added: its name, size, the map inside, its entrances
+-- and its bosses with their models and texts. What is saved reaches the whole guild.
+
+do
+	local Guide = ns.Guide
+	local pick, form, boss, list
+	local sizeChips, spots, raidChips = {}, {}, {}
+	local picked, pickedBoss, loadedRaid, loadedBoss
+	local NEW = "\001new"
+
+	local function Raid()
+		if picked == NEW then return nil end
+		local raids = Guide.Raids()
+		for _, raid in ipairs(raids) do
+			if raid.id == picked then return raid end
+		end
+		picked = raids[1] and raids[1].id or NEW
+		return raids[1]
+	end
+
+	local function Boss(raid)
+		for _, b in ipairs(raid and raid.b or {}) do
+			if b.id == pickedBoss then return b end
+		end
+	end
+
+	local function Number(edit)
+		local v = tonumber((edit:GetText():gsub(",", ".")))
+		return v
+	end
+
+	local function Whole(edit)
+		local v = Number(edit)
+		return v and v >= 1 and math.floor(v) or nil
+	end
+
+	-- The fields show the raid picked, read again only when another raid is picked or it was saved
+	local function LoadRaid(raid)
+		loadedRaid = raid and raid.id or NEW
+		form.size = raid and raid.s or 10
+		form.name:SetText(raid and raid.n or "")
+		form.map:SetText(raid and (raid.mi and tostring(raid.mi) or raid.m) or "")
+		for i, row in ipairs(spots) do
+			local e = raid and raid.e and raid.e[i]
+			row.zone:SetText(e and e.z or "")
+			row.x:SetText(e and tostring(e.x) or "")
+			row.y:SetText(e and tostring(e.y) or "")
+			row.label:SetText(e and e.n or "")
+		end
+	end
+
+	local FIELDS = { { "tk", "Tank" }, { "hl", "Healer" }, { "dp", "DPS" }, { "ab", "Abilities" } }
+
+	local function LoadBoss(b)
+		loadedBoss = b and b.id or NEW
+		boss.name:SetText(b and b.n or "")
+		boss.npc:SetText(b and b.npc and tostring(b.npc) or "")
+		boss.display:SetText(b and b.d and tostring(b.d) or "")
+		local items = {}
+		for _, id in ipairs(b and b.it or {}) do items[#items + 1] = tostring(id) end
+		boss.items:SetText(table.concat(items, ", "))
+		for _, field in ipairs(FIELDS) do boss[field[1]]:SetText(b and b[field[1]] or "") end
+	end
+
+	local function SaveRaid()
+		local raid = Raid()
+		local entrances = {}
+		for _, row in ipairs(spots) do
+			local zone, x, y = row.zone:GetText():match("^%s*(.-)%s*$"), Number(row.x), Number(row.y)
+			if zone ~= "" and x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100 then
+				entrances[#entrances + 1] = { z = zone, x = x, y = y, n = row.label:GetText() }
+			end
+		end
+		local mapText = form.map:GetText():match("^%s*(.-)%s*$")
+		local mapId = tonumber(mapText)
+		local order = raid and raid.o or (#Guide.Raids() + 1)
+		local id = Guide.SaveRaid(raid and raid.id or nil, { n = form.name:GetText(), s = form.size, o = order, e = entrances,
+			m = not mapId and mapText ~= "" and mapText or nil, mi = mapId and mapId >= 1 and math.floor(mapId) or nil })
+		if id then
+			picked, loadedRaid = id, nil
+			UI.Refresh()
+		end
+	end
+
+	local function SaveBoss()
+		local raid = Raid()
+		if not raid then return end
+		local b = Boss(raid)
+		local fields = { o = b and b.o or (#raid.b + 1), n = boss.name:GetText(), npc = Whole(boss.npc), d = Whole(boss.display), it = boss.items:GetText() }
+		for _, field in ipairs(FIELDS) do fields[field[1]] = boss[field[1]]:GetText() end
+		local id = Guide.SaveBoss(raid.id, b and b.id or nil, fields)
+		if id then
+			pickedBoss, loadedBoss = id, nil
+			UI.Refresh()
+		end
+	end
+
+	local function Refresh()
+		local raid = Raid()
+		if pick then
+			pcall(pick.GenerateMenu, pick)
+			pick:Relabel()
+		end
+		for id, chip in pairs(raidChips) do UI.Lit(chip, id == picked) end
+		if loadedRaid ~= (raid and raid.id or NEW) then LoadRaid(raid) end
+		for size, chip in pairs(sizeChips) do UI.Lit(chip, size == form.size) end
+		form.save.text:SetText(raid and "Save raid" or "Add raid")
+		form.remove:SetShown(raid ~= nil)
+
+		local rows = {}
+		for i, b in ipairs(raid and raid.b or {}) do rows[#rows + 1] = { id = b.id, num = i, name = b.n } end
+		list:SetData(rows)
+		list:SetShown(raid ~= nil)
+		list.tools:SetShown(raid ~= nil)
+		local b = Boss(raid)
+		if pickedBoss ~= NEW and not b then
+			pickedBoss = raid and raid.b[1] and raid.b[1].id or NEW
+			b = Boss(raid)
+		end
+		boss:SetShown(raid ~= nil)
+		if loadedBoss ~= (b and b.id or NEW) then LoadBoss(b) end
+		boss.title:SetText(b and b.n or "New boss")
+		boss.save.text:SetText(b and "Save boss" or "Add boss")
+		boss.remove:SetShown(b ~= nil)
+		list.up:SetOn(b ~= nil and rows[1] ~= nil and rows[1].id ~= b.id)
+		list.down:SetOn(b ~= nil and rows[#rows] ~= nil and rows[#rows].id ~= b.id)
+	end
+
+	local function Build(page)
+		pick = UI.Dropdown(page, 260, function(root)
+			for _, raid in ipairs(Guide.Raids()) do
+				root:CreateRadio(Guide.Title(raid), function() return picked == raid.id end, function()
+					picked, pickedBoss = raid.id, nil
+					UI.Refresh()
+				end)
+			end
+		end, function()
+			local raid = Raid()
+			return raid and Guide.Title(raid) or "New raid"
+		end)
+		if pick then
+			pick:SetPoint("TOPLEFT", PAD, -6)
+		else
+			local x = PAD
+			for _, raid in ipairs(Guide.Raids()) do
+				local width = math.floor(24 + #raid.n * 6.4)
+				local chip = UI.Button(page, raid.n, width, 22, "chip")
+				chip:SetPoint("TOPLEFT", x, -8)
+				chip:SetScript("OnClick", function()
+					picked, pickedBoss = raid.id, nil
+					UI.Refresh()
+				end)
+				raidChips[raid.id] = chip
+				x = x + width + 6
+			end
+		end
+		local new = UI.Button(page, "New raid", 110, 22, "primary")
+		new:SetPoint("TOPRIGHT", -PAD, -8)
+		new:SetScript("OnClick", function()
+			picked, pickedBoss = NEW, NEW
+			UI.Refresh()
+		end)
+
+		-- The raid on the left
+		local leftW = 370
+		form = CreateFrame("Frame", nil, page)
+		form:SetPoint("TOPLEFT", PAD, -40)
+		form:SetSize(leftW, 250)
+		Field(form, "Name", 0, 0)
+		form.name = UI.Edit(form, 220, 22, "Raid name")
+		form.name:SetPoint("TOPLEFT", 4, -14)
+		form.name:SetMaxLetters(Guide.NAME_MAX)
+		Field(form, "Players", 236, 0)
+		for i, size in ipairs(Guide.SIZES) do
+			local chip = UI.Button(form, tostring(size), 40, 22, "chip")
+			chip:SetPoint("TOPLEFT", 236 + (i - 1) * 44, -14)
+			chip:SetScript("OnClick", function()
+				form.size = size
+				UI.Refresh()
+			end)
+			sizeChips[size] = chip
+		end
+		Field(form, "Map inside, name or number", 0, -44)
+		form.map = UI.Edit(form, 220, 22, "As the raid's name")
+		form.map:SetPoint("TOPLEFT", 4, -58)
+		form.map:SetMaxLetters(60)
+		Field(form, "Entrances: zone, x, y, label", 0, -88)
+		for i = 1, 3 do
+			local y = -102 - (i - 1) * 26
+			local row = {}
+			row.zone = UI.Edit(form, 120, 22, "Zone")
+			row.zone:SetPoint("TOPLEFT", 4, y)
+			row.zone:SetMaxLetters(40)
+			row.x = UI.Edit(form, 42, 22, "x")
+			row.x:SetPoint("TOPLEFT", 130, y)
+			row.x:SetMaxLetters(6)
+			row.y = UI.Edit(form, 42, 22, "y")
+			row.y:SetPoint("TOPLEFT", 178, y)
+			row.y:SetMaxLetters(6)
+			row.label = UI.Edit(form, 90, 22, "Label")
+			row.label:SetPoint("TOPLEFT", 226, y)
+			row.label:SetMaxLetters(30)
+			-- Where the officer stands now
+			row.here = UI.Button(form, "Here", 44, 22)
+			row.here:SetPoint("TOPLEFT", 322, y)
+			row.here:SetScript("OnClick", function()
+				if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetMapInfo and C_Map.GetPlayerMapPosition) then return end
+				local map = C_Map.GetBestMapForUnit("player")
+				local info = type(map) == "number" and C_Map.GetMapInfo(map)
+				local ok, pos = pcall(C_Map.GetPlayerMapPosition, map, "player")
+				if not (info and ok and pos and pos.GetXY) then return end
+				local x, yy = pos:GetXY()
+				row.zone:SetText(info.name or "")
+				row.x:SetText(("%.1f"):format(x * 100))
+				row.y:SetText(("%.1f"):format(yy * 100))
+			end)
+			spots[i] = row
+		end
+		form.save = UI.Button(form, "Save raid", 120, 24, "primary")
+		form.save:SetPoint("TOPLEFT", 0, -186)
+		form.save:SetScript("OnClick", SaveRaid)
+		form.remove = UI.Button(form, "Remove raid", 120, 24, "ghost")
+		form.remove:SetPoint("TOPLEFT", 128, -186)
+		form.remove:SetScript("OnClick", function()
+			local raid = Raid()
+			if not raid then return end
+			UI.Confirm("Remove " .. raid.n .. "?", "It goes from the raid guide for the whole guild.", "Remove", function()
+				Guide.RemoveRaid(raid.id)
+				picked, pickedBoss = nil, nil
+				UI.Refresh()
+			end)
+		end)
+
+		-- Its bosses under it
+		local listTop = 40 + 222
+		list = UI.Table(page, leftW + PAD, H - listTop - 30, {
+			{ key = "num", title = "", w = 18, align = "RIGHT", color = C.muted },
+			{ key = "name", title = "Boss" },
+		}, 20, {
+			empty = "No bosses yet.",
+			selected = function(d) return d.id == pickedBoss end,
+			onClick = function(d)
+				pickedBoss = d.id
+				UI.Refresh()
+			end,
+		})
+		list:SetPoint("TOPLEFT", 0, -listTop)
+		list.tools = CreateFrame("Frame", nil, page)
+		list.tools:SetSize(leftW, 24)
+		list.tools:SetPoint("BOTTOMLEFT", PAD, 2)
+		local add = UI.Button(list.tools, "Add boss", 100, 22)
+		add:SetPoint("LEFT")
+		add:SetScript("OnClick", function()
+			pickedBoss = NEW
+			UI.Refresh()
+		end)
+		list.up = UI.Button(list.tools, "Move up", 90, 22)
+		list.up:SetPoint("LEFT", 106, 0)
+		list.up:SetScript("OnClick", function()
+			local raid = Raid()
+			if raid and pickedBoss then Guide.MoveBoss(raid.id, pickedBoss, -1) end
+		end)
+		list.down = UI.Button(list.tools, "Move down", 90, 22)
+		list.down:SetPoint("LEFT", 202, 0)
+		list.down:SetScript("OnClick", function()
+			local raid = Raid()
+			if raid and pickedBoss then Guide.MoveBoss(raid.id, pickedBoss, 1) end
+		end)
+
+		-- The boss on the right
+		local bx = leftW + PAD * 3
+		local bw = W - bx - PAD
+		boss = CreateFrame("Frame", nil, page)
+		boss:SetPoint("TOPLEFT", bx, -40)
+		boss:SetSize(bw, H - 40)
+		boss.title = UI.Text(boss, "bold", C.accent)
+		boss.title:SetPoint("TOPLEFT", 0, 0)
+		boss.title:SetWidth(bw)
+		boss.title:SetWordWrap(false)
+		Field(boss, "Name", 0, -20)
+		boss.name = UI.Edit(boss, bw - 8, 22, "Boss name")
+		boss.name:SetPoint("TOPLEFT", 4, -34)
+		boss.name:SetMaxLetters(Guide.NAME_MAX)
+		Field(boss, "NPC number", 0, -62)
+		boss.npc = UI.Edit(boss, 72, 22, "")
+		boss.npc:SetPoint("TOPLEFT", 4, -76)
+		boss.npc:SetMaxLetters(8)
+		-- The boss the officer has targeted, its number and its name
+		local target = UI.Button(boss, "Target", 58, 22)
+		target:SetPoint("TOPLEFT", 80, -76)
+		target:SetScript("OnClick", function()
+			local npc, name = Guide.TargetNpc()
+			if not npc then return end
+			boss.npc:SetText(tostring(npc))
+			if name and boss.name:GetText() == "" then boss.name:SetText(name) end
+		end)
+		UI.Tip(target, "Target", "The number of the creature you have targeted.")
+		Field(boss, "Display", 146, -62)
+		boss.display = UI.Edit(boss, 72, 22, "")
+		boss.display:SetPoint("TOPLEFT", 150, -76)
+		boss.display:SetMaxLetters(8)
+		Field(boss, "Loot item numbers", 230, -62)
+		boss.items = UI.Edit(boss, bw - 234, 22, "")
+		boss.items:SetPoint("TOPLEFT", 234, -76)
+		boss.items:SetMaxLetters(120)
+		local y = -104
+		for _, field in ipairs(FIELDS) do
+			Field(boss, field[2], 0, y)
+			local edit, box = UI.NoteArea(boss, bw, 3, "", field[1] == "ab" and Guide.ABILITIES_MAX or Guide.ROLE_MAX)
+			box:SetPoint("TOPLEFT", 0, y - 14)
+			boss[field[1]] = edit
+			y = y - 14 - 54 - 6
+		end
+		boss.save = UI.Button(boss, "Save boss", 120, 24, "primary")
+		boss.save:SetPoint("TOPLEFT", 0, y - 4)
+		boss.save:SetScript("OnClick", SaveBoss)
+		boss.remove = UI.Button(boss, "Remove boss", 120, 24, "ghost")
+		boss.remove:SetPoint("TOPLEFT", 128, y - 4)
+		boss.remove:SetScript("OnClick", function()
+			local raid = Raid()
+			local b = Boss(raid)
+			if not b then return end
+			UI.Confirm("Remove " .. b.n .. "?", nil, "Remove", function()
+				Guide.RemoveBoss(raid.id, b.id)
+				pickedBoss = nil
+				UI.Refresh()
+			end)
+		end)
+		ns.guideEdit = { form = form, boss = boss, list = list, spots = spots, sizes = sizeChips, saveRaid = SaveRaid, saveBoss = SaveBoss,
+			pick = function(id) picked, pickedBoss = id, nil UI.Refresh() end, pickBoss = function(id) pickedBoss = id UI.Refresh() end,
+			new = function() picked, pickedBoss = NEW, NEW UI.Refresh() end }
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "guideedit", group = "Officers", nav = "Raid guide", title = "Raid guide", build = Build, refresh = Refresh,
+	}
+end
+
 -- Officer settings --------------------------------------------------------------
 -- What the officers set for the whole guild. The ranks that raid: only they, the officers and the guild master
 -- see the Raids tab, the raid fields on Home and the wishlist reminders. Any number of ranks can be picked.

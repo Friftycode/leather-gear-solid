@@ -489,7 +489,7 @@ local function Named(name)
 	return type(name) == "string" and name ~= "" and #name <= 48
 end
 
-Share.Define, Share.Put, Share.Text, Share.Member, Share.Named = Define, Put, Text, Member, Named
+Share.Define, Share.Put, Share.Text, Share.Member, Share.Named, Share.Said = Define, Put, Text, Member, Named, Said
 
 -- Notices ------------------------------------------------------------------
 

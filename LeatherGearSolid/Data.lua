@@ -4,7 +4,7 @@ local _, ns = ...
 -- of the client until they open, so theirs is learned from drops, by the raid it fell in.
 -- A fourth field marks an item the item database does not list for Forever's Onyxia: it dropped there in
 -- Classic, and whether it still does is not known until the raid has been done.
-ns.SEED_VERSION = 4
+ns.SEED_VERSION = 5
 ns.SEED = {
 	{ 17966, "Onyxia Hide Backpack", "Onyxia's Lair" },
 	{ 17068, "Deathbringer", "Onyxia's Lair", true },
@@ -142,6 +142,18 @@ ns.SEED = {
 	{ 280991, "Grovekeeper Gauntlets", "Tier 1 set" },
 	{ 280989, "Grovekeeper Leggings", "Tier 1 set" },
 	{ 280990, "Grovekeeper Treads", "Tier 1 set" },
+	-- Hyjal Summit: items the game files hold for the raid, before any has dropped. Which boss drops each is
+	-- not known, but for the two the files tie to The Wild King and Tracker Stillwind.
+	{ 268967, "Token of the Wild King", "Hyjal Summit", true },
+	{ 278488, "Crown of the Wild King", "Hyjal Summit", true },
+	{ 254679, "Stillwind String", "Hyjal Summit", true },
+	{ 278229, "Soulrip", "Hyjal Summit", true },
+	{ 278224, "Yjn'raathma, Sword of the Still Wind", "Hyjal Summit", true },
+	{ 278219, "Storm Shot", "Hyjal Summit", true },
+	{ 278217, "Rotcleaver", "Hyjal Summit", true },
+	{ 278218, "Rumination", "Hyjal Summit", true },
+	{ 278223, "Fang of the Forlorn", "Hyjal Summit", true },
+	{ 280207, "Split", "Hyjal Summit", true },
 }
 
 -- The tier pieces from the first raids are not in the client until one has dropped: the game then knows

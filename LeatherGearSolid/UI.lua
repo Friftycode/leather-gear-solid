@@ -1566,7 +1566,7 @@ function UI.Toggle(key)
 	if frame and frame:IsShown() then frame:Hide() else UI.Open(type(key) == "string" and key or (ns.db and ns.db.ui.page)) end
 end
 
-for _, signal in ipairs({ "OPTIONS", "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW" }) do
+for _, signal in ipairs({ "GUIDE", "OPTIONS", "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW" }) do
 	ns.Listen(signal, UI.Refresh)
 end
 -- Every list, shown or not, the moment the catching up starts or is over

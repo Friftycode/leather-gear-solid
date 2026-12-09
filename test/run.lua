@@ -617,7 +617,7 @@ local listed, marked = Listed()
 check("the left list holds the pages of the picked tab", listed == 6 and marked == "members")
 check("there is a name tab for every group and one for the settings", #rawget(window, "tabs") == 5)
 rawget(window, "strip"):SetTab(2) Run(1)
-check("a name tab opens its own pages, the loot pages among the raid ones", Group() == "Raids" and Listed() == 5)
+check("a name tab opens its own pages, the loot pages among the raid ones", Group() == "Raids" and Listed() == 6)
 rawget(window, "strip"):SetTab(5) Run(1)
 check("the last name tab is the settings", A.ns.db.ui.page == "settings" and Listed() == 0)
 A.ns.UI.Open("members") Run(1)
@@ -634,14 +634,14 @@ check("the heading of the list folds it", Listed() == 0)
 Heads()[1]:Click() Run(1)
 check("and opens it again", Listed() == 6)
 A.ns.UI.Open("roster") Run(1)
-check("the raid tab lists its pages under two headings, Raid and Loot", #Heads() == 2 and Listed() == 5)
+check("the raid tab lists its pages under three headings, Raid, Loot and Instances", #Heads() == 3 and Listed() == 6)
 Heads()[2]:Click() Run(1)
-check("a heading folds its own part and leaves the other", Listed() == 3)
+check("a heading folds its own part and leaves the others", Listed() == 4)
 A.ns.UI.Open("settings") Run(1)
 check("the settings keep a heading and no list", #Heads() == 1 and Listed() == 0)
 A.ns.UI.Open("roster") Run(1)
 Heads()[2]:Click() Run(1)
-check("and the part opens again", Listed() == 5)
+check("and the part opens again", Listed() == 6)
 local outside, placed = {}, 0
 for _, c in ipairs({ A, B }) do
 	local W, H = c.ns.UI.CONTENT_W, c.ns.UI.CONTENT_H
@@ -3477,6 +3477,70 @@ do
 	check("home: your place says the team and its group of ten, and the role under it", row ~= nil and team.id == id
 		and tiles.place.value:GetText() == team.name .. ", Group 2" and tiles.place.sub:GetText() == "Healer")
 	St.TeamRemove(id) Run(10)
+end
+-- The raid guide: the raids the addon comes with, and what the officers change and add for the whole guild
+do
+	local Guide = B.ns.Guide
+	local raids = Guide.Raids()
+	check("guide: three raids, first to last, with their bosses", #raids == 3 and Guide.Title(raids[1]) == "Barrow Deeps (10 man, 8 bosses)"
+		and Guide.Title(raids[2]) == "Hyjal Summit (20 man, 13 bosses)" and Guide.Title(raids[3]) == "Onyxia's Lair (40 man, 1 boss)")
+	local hyjal = raids[2]
+	check("guide: what the game files hold comes with it: map, creatures, items and spells", hyjal.mi == 2981 and hyjal.b[13].n == "The Wild King"
+		and hyjal.b[13].npc == 250079 and hyjal.b[13].it[1] == 268967 and hyjal.b[13].ab ~= nil and raids[1].b[1].npc == 259867)
+	check("guide: the raid list is worked out once and kept", Guide.Raids() == raids)
+	check("guide: Onyxia has a model and a text for every role", raids[3].b[1].npc == 10184 and raids[3].b[1].tk and raids[3].b[1].hl and raids[3].b[1].dp)
+	B.ns.UI.Open("instances") Run(1)
+	local page = B.ns.guidePage
+	page.view("bosses") page.set("barrow") Run(1)
+	check("guide: the page opens on the first raid and its first boss", page.detail.name:GetText() == "Chillhowl" and #page.bosses.list == 8)
+	page.set("onyxia") Run(1)
+	check("guide: another raid, its boss and the text for the role picked", page.detail.name:GetText() == "Onyxia" and page.roleText:GetText():find("Phase 1", 1, true) ~= nil)
+	for _, view in ipairs({ "entrance", "map", "bosses" }) do page.view(view) Run(1) end
+	check("guide: a member cannot change it", not B.ns.Guide.SaveBoss("barrow", "barrow/1", { n = "Mine" }) and Guide.Raids()[1].b[1].n == "Chillhowl")
+
+	A.ns.UI.Open("guideedit") Run(1)
+	local edit = A.ns.guideEdit
+	edit.pick("barrow") Run(1)
+	edit.pickBoss("barrow/1") Run(1)
+	check("guide: an officer's form holds the boss picked", edit.boss.name:GetText() == "Chillhowl")
+	edit.boss.tk:SetText("Face it away from the raid.")
+	edit.boss.ab:SetText("Frost Breath in front.")
+	edit.boss.items:SetText("277172, 999001, 999001")
+	edit.boss.npc:SetText("123456")
+	edit.saveBoss() Run(3)
+	local chill = Guide.Raids()[1].b[1]
+	check("guide: what an officer writes for a boss reaches every member", chill.tk == "Face it away from the raid." and chill.npc == 123456 and chill.n == "Chillhowl"
+		and chill.ab == "Frost Breath in front." and #chill.it == 2 and chill.it[2] == 999001)
+	page.set("barrow") Run(1)
+	page.pick("barrow/1") Run(1)
+	check("guide: and shows on the member's page", page.roleText:GetText() == "" or page.roleText:GetText() == "Face it away from the raid.")
+	A.ns.Guide.MoveBoss("barrow", "barrow/1", 1) Run(3)
+	local order = Guide.Raids()[1].b
+	check("guide: a boss moved down changes places with the next", order[1].n == "Khalith the Dreadspinner" and order[2].n == "Chillhowl" and #order == 8)
+	A.ns.Guide.RemoveBoss("barrow", "barrow/8") Run(3)
+	check("guide: a boss removed goes for everyone", #Guide.Raids()[1].b == 7)
+
+	edit.new() Run(1)
+	edit.form.name:SetText("Molten Core")
+	edit.form.size = 40
+	edit.spots[1].zone:SetText("Burning Steppes")
+	edit.spots[1].x:SetText("29,4")
+	edit.spots[1].y:SetText("38.5")
+	edit.saveRaid() Run(3)
+	local mc
+	for _, raid in ipairs(Guide.Raids()) do if raid.n == "Molten Core" then mc = raid end end
+	check("guide: an officer adds a raid, and every member has it", mc ~= nil and mc.s == 40 and mc.e[1] and mc.e[1].z == "Burning Steppes" and mc.e[1].x == 29.4 and #Guide.Raids() == 4)
+	edit.boss.name:SetText("Lucifron")
+	edit.saveBoss() Run(3)
+	mc = Guide.Raid(mc.id)
+	check("guide: and a boss in it", #mc.b == 1 and mc.b[1].n == "Lucifron")
+	A.ns.Guide.RemoveRaid(mc.id) Run(3)
+	check("guide: a raid removed goes for everyone", Guide.Raid(mc.id) == nil and #Guide.Raids() == 3)
+	-- A member's own made-up guide is not taken by anyone
+	B.ns.Share.Put("Z", "hyjal/fake", { by = "Brom Ashdown", r = "hyjal", o = 1, n = "Fake boss" }) Run(3)
+	local fake = false
+	for _, boss in ipairs(A.ns.Guide.Raid("hyjal").b) do if boss.n == "Fake boss" then fake = true end end
+	check("guide: a boss a member made up reaches no officer", not fake)
 end
 -- Every dropdown on every page, opened, and every choice in it picked, by an officer and by a member
 do

@@ -2281,7 +2281,8 @@ local function OnCatalog(g, m)
 			if have then
 				-- Two who learned the same drop on their own settle on one stamp, or they would ask each other forever
 				if r.t > have.t then have.t = r.t end
-			elseif n < 800 then
+			-- Room for the loot of many raids to come, and a ceiling against a list made up to fill memory
+			elseif n < 1500 then
 				g.catalog[r.i] = { t = r.t, s = type(r.s) == "string" and r.s:sub(1, 40) or "" }
 				n, changed = n + 1, true
 			end
