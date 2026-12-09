@@ -224,6 +224,7 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 	-- The guild's ranks as the game sets a new guild up: five of them, the first two read and speak in officer
 	-- chat. c.officerRanks moves that line; c.officerChat is who the game then lets hear the officers' channel.
 	env.GuildControlGetNumRanks = function() return c.ranks or 5 end
+	env.GuildControlGetRankName = function(order) return c.rankNames and c.rankNames[order] or ("Rank" .. (order - 1)) end
 	env.C_GuildInfo.GuildControlGetRankFlags = function(order)
 		if c.ranksUnread then return nil end
 		local reads = c.readsOfficerChat and c.readsOfficerChat(order - 1)

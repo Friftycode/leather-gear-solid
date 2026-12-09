@@ -466,6 +466,43 @@ function ns.IsOfficer(name)
 	return g ~= nil and index ~= nil and index <= ns.OfficerRank()
 end
 
+-- The guild's ranks from the top down, as { index, name }; index 0 is the guild master
+function ns.GuildRanks()
+	local out = {}
+	if not (GuildControlGetNumRanks and GuildControlGetRankName) then return out end
+	for i = 1, math.min(GuildControlGetNumRanks() or 0, 10) do
+		local ok, name = pcall(GuildControlGetRankName, i)
+		if ok and type(name) == "string" and name ~= "" and not ns.IsSecret(name) then out[#out + 1] = { i - 1, name } end
+	end
+	return out
+end
+
+-- The ranks that see raid content, as a set of rank indexes, and whether the officers picked them. Until they
+-- do, every rank named for raiding; where the guild has none, nil: everyone does.
+function ns.RaiderRanks()
+	local text = ns.Store and ns.Store.Opt("raiders")
+	if type(text) == "string" then
+		local set = {}
+		for n in text:gmatch("%d+") do set[tonumber(n)] = true end
+		return set, true
+	end
+	local set, any = {}, false
+	for _, rank in ipairs(ns.GuildRanks()) do
+		if rank[2]:lower():find("raid", 1, true) then set[rank[1]], any = true, true end
+	end
+	return any and set or nil, false
+end
+
+-- Whether a member sees the raid content: the Raids tab, the raid fields on Home and the wishlist reminders.
+-- Officers and the guild master always do. While the rank is not known yet, nothing is taken away.
+function ns.IsRaider(name)
+	name = name or ns.Me()
+	if not ns.G() or ns.IsOfficer(name) then return true end
+	local set, index = ns.RaiderRanks(), RankIndex(name)
+	if not set or index == nil then return true end
+	return set[index] == true
+end
+
 -- The icon after a name: the game's own, from the role the game gives the member. Where the game does not
 -- say, the guild master and the officer ranks get it.
 local LEADER, ASSISTANT = "Interface\\GroupFrame\\UI-Group-LeaderIcon", "Interface\\GroupFrame\\UI-Group-AssistantIcon"

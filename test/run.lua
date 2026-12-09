@@ -3348,6 +3348,27 @@ do
 	-- One, which a test sent on purpose to see it refused
 	check("no wishlist was said to the whole guild (" .. whole .. " guild messages)", lists == 1 and sealsWithLists == 0 and whole > 500)
 end
+-- Raid content only for the ranks that raid: picked by the officers, any number of them
+do
+	check("raiders: with no rank named for raiding, everyone sees the raid content", B.ns.IsRaider() and A.ns.IsRaider())
+	local names = { "Guild Master", "Officer", "Member", "Raider", "Initiate" }
+	A.rankNames, B.rankNames, D.rankNames = names, names, names
+	check("raiders: until the officers pick, the rank named Raider raids and Member does not", B.ns.IsRaider() and not D.ns.IsRaider() and A.ns.IsRaider())
+	A.ns.UI.Open("officerset") Run(1)
+	A.ns.raidersPick.toggle(2) Run(3)
+	check("raiders: an officer ticks Member too, and every member's addon has it", D.ns.IsRaider() and B.ns.IsRaider() and A.ns.raidersPick.label() == "Member, Raider")
+	A.ns.raidersPick.all(false) Run(3)
+	check("raiders: none picked, only the officers see the raid content", not B.ns.IsRaider() and not D.ns.IsRaider() and A.ns.IsRaider() and A.ns.raidersPick.label() == "Officers only")
+	B.ns.UI.Open("home") Run(1)
+	check("raiders: a member who does not raid has no raid fields on Home and no wishlist line", not B.ns.homeTiles.place:IsShown())
+	B.ns.UI.Open("roster") Run(1)
+	check("raiders: the raid pages do not open for a member who does not raid", B.ns.db.ui.page == "home")
+	A.ns.raidersPick.toggle(3) Run(3)
+	B.ns.UI.Open("home") Run(1)
+	check("raiders: picked again, the raid fields come back", B.ns.IsRaider() and B.ns.homeTiles.place:IsShown() and not D.ns.IsRaider())
+	A.ns.Store.SetOpt("raiders", nil) Run(3)
+	A.rankNames, B.rankNames, D.rankNames = nil, nil, nil
+end
 check("no lua errors at end", not ERRORS)
 -- Then what a changed addon, an older version, a second character or an officer who was away can do, each in
 -- a guild of its own

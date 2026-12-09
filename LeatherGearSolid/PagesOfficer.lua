@@ -1319,6 +1319,127 @@ do
 	ns.Pages[#ns.Pages + 1] = ns.RaidBoard
 end
 
+-- Officer settings --------------------------------------------------------------
+-- What the officers set for the whole guild. The ranks that raid: only they, the officers and the guild master
+-- see the Raids tab, the raid fields on Home and the wishlist reminders. Any number of ranks can be picked.
+
+do
+	local pick, label
+	local chips = {}
+
+	-- The ranks under the officers: those always see the raid content
+	local function Ranks()
+		local out, officer = {}, ns.OfficerRank()
+		for _, rank in ipairs(ns.GuildRanks()) do
+			if rank[1] > officer then out[#out + 1] = rank end
+		end
+		return out
+	end
+
+	local function Picked()
+		local set, out = ns.RaiderRanks(), {}
+		for _, rank in ipairs(Ranks()) do
+			if not set or set[rank[1]] then out[rank[1]] = true end
+		end
+		return out
+	end
+
+	local function Save(set)
+		local list = {}
+		for _, rank in ipairs(Ranks()) do
+			if set[rank[1]] then list[#list + 1] = rank[1] end
+		end
+		Store.SetOpt("raiders", #list > 0 and table.concat(list, ",") or "none")
+	end
+
+	local function Toggle(index)
+		local set = Picked()
+		set[index] = not set[index] or nil
+		Save(set)
+	end
+
+	local function SetAll(on)
+		local set = {}
+		if on then
+			for _, rank in ipairs(Ranks()) do set[rank[1]] = true end
+		end
+		Save(set)
+	end
+
+	local function Label()
+		local set, names, ranks = Picked(), {}, Ranks()
+		for _, rank in ipairs(ranks) do
+			if set[rank[1]] then names[#names + 1] = rank[2] end
+		end
+		if #names == 0 then return "Officers only" end
+		if #names == #ranks then return "All ranks" end
+		return table.concat(names, ", ")
+	end
+
+	local function Stay()
+		return MenuResponse and MenuResponse.Refresh or nil
+	end
+
+	local function Refresh()
+		if pick then
+			pcall(pick.GenerateMenu, pick)
+			pick:Relabel()
+		end
+		local set = Picked()
+		for index, chip in pairs(chips) do UI.Lit(chip, set[index] == true) end
+		if label then label:SetText(Label()) end
+	end
+
+	local function Build(page)
+		local name = UI.Text(page, "bold")
+		name:SetPoint("TOPLEFT", 16, -14)
+		name:SetText("Ranks that raid")
+		pick = UI.Dropdown(page, 240, function(root)
+			root:CreateButton("Select all", function()
+				SetAll(true)
+				return Stay()
+			end)
+			root:CreateButton("Unselect all", function()
+				SetAll(false)
+				return Stay()
+			end)
+			if root.CreateDivider then root:CreateDivider() end
+			for _, rank in ipairs(Ranks()) do
+				root:CreateCheckbox(rank[2], function() return Picked()[rank[1]] == true end, function()
+					Toggle(rank[1])
+					return Stay()
+				end)
+			end
+		end, Label)
+		if pick then
+			pick:SetPoint("TOPLEFT", W - 16 - 240, -10)
+		else
+			-- Where the client has no dropdown: one chip a rank, and what is picked under them
+			local x = 16
+			for _, rank in ipairs(Ranks()) do
+				local width = math.floor(24 + #rank[2] * 6.4)
+				local chip = UI.Button(page, rank[2], width, 22, "chip")
+				chip:SetPoint("TOPLEFT", x, -36)
+				chip:SetScript("OnClick", function() Toggle(rank[1]) end)
+				chips[rank[1]] = chip
+				x = x + width + 6
+			end
+			label = UI.Text(page, "small", C.sec)
+			label:SetPoint("TOPLEFT", 16, -64)
+		end
+		local rule = UI.Line(page)
+		rule:SetHeight(1)
+		rule:SetPoint("TOPLEFT", 16, pick and -44 or -84)
+		rule:SetWidth(W - 32)
+		ns.raidersPick = { toggle = Toggle, all = SetAll, label = Label }
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "officerset", group = "Officers", nav = "Settings", title = "Officer settings",
+		build = Build, refresh = Refresh,
+	}
+end
+
 -- Settings -----------------------------------------------------------------------
 
 do

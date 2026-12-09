@@ -1208,15 +1208,19 @@ end
 
 local function Refresh()
 	if not frame or not frame:IsShown() then return end
-	local g, officer = ns.G(), ns.IsOfficer(ns.Me())
-	-- A rank that stopped counting as an officer leaves the officers' pages
+	local g, officer, raider = ns.G(), ns.IsOfficer(ns.Me()), ns.IsRaider()
+	-- A rank that stopped counting as an officer leaves the officers' pages, one that does not raid the raids'
 	if ns.Pages[current].group == "Officers" and not officer then current = 1 end
+	if ns.Pages[current].group == "Raids" and not raider then
+		current = 1
+		ns.db.ui.page = ns.Pages[1].key
+	end
 	local page = ns.Pages[current]
 	local group = page.group or SETTINGS
 
 	local x = 0
 	for _, tab in ipairs(frame.tabs) do
-		local shown = tab.name ~= "Officers" or officer
+		local shown = (tab.name ~= "Officers" or officer) and (tab.name ~= "Raids" or raider)
 		tab:SetShown(shown)
 		if shown then
 			tab:ClearAllPoints()
@@ -1303,7 +1307,7 @@ local function Refresh()
 	frame.guild:SetText(type(guild) == "string" and not ns.IsSecret(guild) and members > 0
 		and ("%s   %d members, %d online"):format(guild, members, here) or "")
 	local seal, lockAt = ns.Store.SealInfo(), ns.Store.LockAt()
-	frame.lock:SetShown(g ~= nil and (ns.Store.Locked() or lockAt ~= nil))
+	frame.lock:SetShown(g ~= nil and raider and (ns.Store.Locked() or lockAt ~= nil))
 	frame.lock:SetText(seal and ("Wishlists locked by %s, %s   seal %s"):format(seal.by or "an officer", date("%H:%M", seal.at), seal.code)
 		or ns.Store.Locked() and "Wishlists are locked" or lockAt and ("Wishlists lock " .. date("%a %d %b, %H:%M", lockAt)) or "")
 	local holder = frame.pages[current]
@@ -1562,7 +1566,7 @@ function UI.Toggle(key)
 	if frame and frame:IsShown() then frame:Hide() else UI.Open(type(key) == "string" and key or (ns.db and ns.db.ui.page)) end
 end
 
-for _, signal in ipairs({ "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW" }) do
+for _, signal in ipairs({ "OPTIONS", "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW" }) do
 	ns.Listen(signal, UI.Refresh)
 end
 -- Every list, shown or not, the moment the catching up starts or is over
@@ -1838,6 +1842,7 @@ do
 		local now = ns.Now()
 		if not at or at <= now or at - now > SOON then return end
 		local me, when = ns.Me(), date("%a %d %b, %H:%M", at)
+		if not ns.IsRaider(me) then return end
 		local n = Store.Count(me)
 		if n == 0 then
 			if Store.Placed()[me] then
@@ -1857,6 +1862,7 @@ do
 		local whispers = Comm.Whispers()
 		local me = ns.Me()
 		if not ns.IsOfficer(me) then
+			if not ns.IsRaider(me) then return end
 			if (state == "waiting" or state == "unsent") and whispers == false then
 				Alerts.Push("w:" .. at .. ":" .. Day(), "Your wishlist cannot reach the officers",
 					"The game does not carry private messages between addons here, so the addon cannot hand your wishlist to the officers.\nTell an officer.")

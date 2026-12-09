@@ -47,9 +47,25 @@ end
 -- and what changed in the guild.
 
 do
-	local motd, todo, notices, news, banner
+	local motd, todo, notices, news, banner, rightX, shownRaider
 	local tiles = {}
-	local BANNER_H = 56
+	local BANNER_H, TILE_H = 56, 56
+
+	-- A member who does not raid has no raid fields along the top: the rest of the page moves up into their room
+	local function Layout(raider)
+		shownRaider = raider
+		for _, tile in pairs(tiles) do tile:SetShown(raider) end
+		local lift = raider and 0 or (TILE_H + 8)
+		banner:ClearAllPoints()
+		banner:SetPoint("TOPLEFT", PAD + 4, -8 - TILE_H - 8 + lift)
+		local top = -8 - TILE_H - 8 - BANNER_H - 12 + lift
+		notices:ClearAllPoints()
+		notices:SetPoint("TOPLEFT", PAD + 4, top)
+		notices.height = H + top - 8
+		notices:SetHeight(notices.height)
+		todo:ClearAllPoints()
+		todo:SetPoint("TOPLEFT", rightX, top)
+	end
 
 	local function Tone(text, color)
 		text:SetTextColor(color[1], color[2], color[3])
@@ -70,8 +86,9 @@ do
 	local function ForYou()
 		local g, me, out = ns.G(), ns.Me(), {}
 		if not g then return { { text = "You are not in a guild." } } end
+		local raider = ns.IsRaider(me)
 		local event = Share.Events()[1]
-		if event and not event.ns and not Share.Answer(event.id, me) then
+		if raider and event and not event.ns and not Share.Answer(event.id, me) then
 			out[#out + 1] = { text = "Answer for " .. event.name .. ", " .. ns.When(event.at), action = "Answer", page = "nights" }
 		end
 		for _, poll in ipairs(Share.Polls()) do
@@ -87,7 +104,7 @@ do
 		if forming > 0 then
 			out[#out + 1] = { text = forming .. (forming == 1 and " guild group is looking for players" or " guild groups are looking for players"), action = "See", page = "groups" }
 		end
-		if #Store.List(me) == 0 then
+		if raider and #Store.List(me) == 0 then
 			out[#out + 1] = { text = "Your loot wishlist is empty", action = "Fill in", page = "wish" }
 		end
 		if ns.IsOfficer(me) then
@@ -108,6 +125,8 @@ do
 
 	local function Refresh()
 		local g, me = ns.G(), ns.Me()
+		local raider = ns.IsRaider(me)
+		if raider ~= shownRaider then Layout(raider) end
 		local text = ns.MOTD()
 		-- One line or two: the label and the text sit in the middle of the box, with the same room above and
 		-- under them. Measured with room to spare, as a text says the height it was cut to.
@@ -203,7 +222,7 @@ do
 	local function Build(page)
 		local full = W - PAD * 2 - 8
 		-- The player's own standing first: four fields along the top, each the way to its page
-		local tileW, tileH = math.floor((full - 18) / 4), 56
+		local tileW, tileH = math.floor((full - 18) / 4), TILE_H
 		local function Tile(i, key, title, target)
 			local tile = CreateFrame("Button", nil, page)
 			tile:SetSize(tileW, tileH)
@@ -268,7 +287,7 @@ do
 		local gap = 28
 		local rightW = 300
 		local leftW = full - gap - rightW
-		local rightX = PAD + 4 + leftW + gap
+		rightX = PAD + 4 + leftW + gap
 
 		-- The officers' notices have the wide column, with room to read them
 		local noticesH = H + top - 8
