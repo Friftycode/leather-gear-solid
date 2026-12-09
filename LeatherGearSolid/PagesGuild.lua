@@ -71,6 +71,15 @@ do
 		text:SetTextColor(color[1], color[2], color[3])
 	end
 
+	-- A field's value in the large font, or a size smaller where it would not fit the field
+	local function Value(tile, text)
+		local value = tile.value
+		value:SetFontObject("GameFontNormalLarge")
+		value:SetText(text)
+		local wide = value:GetStringWidth()
+		if type(wide) == "number" and wide > tile:GetWidth() - 18 then value:SetFontObject("GameFontNormal") end
+	end
+
 	-- How long until a raid night, counted in days of the calendar
 	local function Until(at)
 		local now = ns.Now()
@@ -158,24 +167,21 @@ do
 		-- The five fields along the top: the next raid, the player's place, class and spec, the Onyxia key and
 		-- the wishlist
 		local event = Share.Events()[1]
-		tiles.raid.value:SetText(event and date("%a %d %b", event.at) or "None planned")
+		Value(tiles.raid, event and date("%a %d %b", event.at) or "None planned")
 		Tone(tiles.raid.value, event and C.accent or C.muted)
 		tiles.raid.sub:SetText(event and (date("%H:%M", event.at) .. ", " .. Until(event.at)) or "")
 		tiles.raid.tip = event and { event.name, ns.When(event.at, event.to) .. ((event.note and event.note ~= "") and ("\n" .. event.note) or "") } or false
 		local row, team, at
 		if g then row, team, at = Store.PlaceOf(me) end
-		tiles.place.value:SetText(row and (team.name .. ", " .. row.r) or "Not placed")
+		-- The team and which ten of it the place is in, and under it the role
+		Value(tiles.place, row and (team.name .. (#team.rows > 10 and (", Group " .. math.ceil(at / 10)) or "")) or "Not placed")
 		Tone(tiles.place.value, row and C.text or C.muted)
-		-- Which ten of the team the place is in, and whether the player leads the raid
-		local where = {}
-		if row and #team.rows > 10 then where[#where + 1] = "Group " .. math.ceil(at / 10) end
-		if row and row.ld then where[#where + 1] = #where > 0 and "raid lead" or "Raid lead" end
-		tiles.place.sub:SetText(row and (#where > 0 and table.concat(where, ", ") or team.raid or "") or "")
+		tiles.place.sub:SetText(row and (row.r .. (row.ld and ", raid lead" or "")) or "")
 		-- The class is the game's; the spec is what the officers set, and only they can change it
 		local m = ns.roster[me]
 		local class = m and m.class or (UnitClass and UnitClass("player")) or ""
 		local spec = g and Share.SpecOf(me)
-		tiles.spec.value:SetText(spec or "Not set")
+		Value(tiles.spec, spec or "Not set")
 		if spec then
 			tiles.spec.value:SetTextColor(ns.ClassColor(me))
 		else
@@ -183,10 +189,10 @@ do
 		end
 		tiles.spec.sub:SetText(class)
 		local key = Share.OnyxiaText(Share.Profile(me), "Yes", "No")
-		tiles.key.value:SetText(key ~= "" and key or "No")
+		Value(tiles.key, key ~= "" and key or "No")
 		Tone(tiles.key.value, (key == "Yes" or key == "Worn") and C.good or (key == "In bag" or key == "In bank") and C.amber or C.bad)
 		local wished = g and Store.Count(me) or 0
-		tiles.wish.value:SetText(wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty")
+		Value(tiles.wish, wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty")
 		Tone(tiles.wish.value, wished > 0 and C.text or C.amber)
 		local lockAt = Store.LockAt()
 		tiles.wish.sub:SetText(Store.Locked() and (ns.DeliveryText and ns.DeliveryText(true) or "Locked") or lockAt and ("Locks " .. date("%d %b, %H:%M", lockAt)) or "")

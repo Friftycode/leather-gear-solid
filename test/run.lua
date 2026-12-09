@@ -3397,6 +3397,17 @@ do
 	local place = B.ns.Store.PlaceOf("Brom Ashdown")
 	local expect = place and B.ns.Store.RowSpec(place) or "Discipline"
 	check("home: the spec an officer sets shows on the member's Home, with the class under it", tiles.spec.value:GetText() == expect and tiles.spec.sub:GetText() == "Priest")
+	-- An officer puts the member in the second ten of a team of twenty, as Healer
+	local St = A.ns.Store
+	local id = St.TeamAdd(20)
+	St.View(id)
+	St.RaidRole(14, "Healer")
+	St.RaidPlayer(14, "Brom Ashdown") Run(10)
+	B.ns.UI.Refresh() Run(1)
+	local row, team = B.ns.Store.PlaceOf("Brom Ashdown")
+	check("home: your place says the team and its group of ten, and the role under it", row ~= nil and team.id == id
+		and tiles.place.value:GetText() == team.name .. ", Group 2" and tiles.place.sub:GetText() == "Healer")
+	St.TeamRemove(id) Run(10)
 end
 -- Every dropdown on every page, opened, and every choice in it picked, by an officer and by a member
 do
