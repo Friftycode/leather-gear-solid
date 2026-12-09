@@ -43,6 +43,9 @@ do
 	local GROUP_H = 18 + 5 * STEP + 12
 	local BASE, EMPTY, FRIEND, HELD = { 1, 1, 1, 0.06 }, { 0, 0, 0, 0.35 }, { 0.30, 0.85, 0.35, 0.28 }, { 1, 0.82, 0, 0.26 }
 	local win, scroll, content, benchArea, benchToggle, search, ghost
+	-- Beside the window: every guild member without a row, by name and the rank the game gives them
+	local SIDE_W, SIDE_ROW = 280, 20
+	local side, sideCount, sideRows, sideOffset, sideNames = nil, nil, {}, 0, {}
 	local cards, labels, used, usedLabels = {}, {}, 0, 0
 	local held, target, hover
 	local friends, placedAt = {}, {}
@@ -87,6 +90,12 @@ do
 
 	-- The row or the bench under the mouse
 	local function Under()
+		if side and side:IsShown() and side:IsMouseOver() then
+			for _, r in ipairs(sideRows) do
+				if r:IsShown() and r.who and r:IsMouseOver() then return r end
+			end
+			return side
+		end
 		if not scroll or not scroll:IsMouseOver() then return nil end
 		for i = 1, used do
 			local c = cards[i]
@@ -305,6 +314,48 @@ do
 			UI.SetBorder(c, edge)
 		end
 		UI.SetBorder(benchArea, target == benchArea and C.accent or C.line)
+		for _, r in ipairs(sideRows) do
+			local color = { 1, 1, 1, 0 }
+			if r.who and set[r.who] then color = FRIEND end
+			if r == held then color = HELD elseif r == target then color = { 1, 0.82, 0, 0.12 } end
+			r.bg:SetColorTexture(color[1], color[2], color[3], color[4])
+		end
+		if side then UI.SetBorder(side, (target == side or (target and target.side)) and C.accent or C.line) end
+	end
+
+	-- The list beside the window: who in the guild has no row, those of the highest rank first. The rank is
+	-- the one the game has for the member, as the guild names its ranks.
+	local function FillSide()
+		if not side then return end
+		local text = (search:GetText() or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+		sideNames = {}
+		for name, m in pairs(ns.roster) do
+			if not placedAt[name] and (text == "" or name:lower():find(text, 1, true) or (m.rank or ""):lower():find(text, 1, true)) then
+				sideNames[#sideNames + 1] = name
+			end
+		end
+		table.sort(sideNames, function(a, b)
+			local ma, mb = ns.roster[a], ns.roster[b]
+			if (ma.rankIndex or 99) ~= (mb.rankIndex or 99) then return (ma.rankIndex or 99) < (mb.rankIndex or 99) end
+			return a < b
+		end)
+		sideOffset = math.max(0, math.min(sideOffset, #sideNames - #sideRows))
+		sideCount:SetText(("%d without a row"):format(#sideNames))
+		for i, r in ipairs(sideRows) do
+			local name = sideNames[sideOffset + i]
+			r.who = name
+			r:SetShown(name ~= nil)
+			if name then
+				local m = ns.roster[name]
+				r.class = ClassOf(name)
+				r.spec = Share.SpecOf and Share.SpecOf(name) or nil
+				r.name:SetText(name)
+				r.name:SetTextColor(ns.ClassColor(name))
+				r.name:SetAlpha(m.online and 1 or 0.55)
+				r.rank:SetText(m.rank or "")
+			end
+		end
+		Paint()
 	end
 
 	Build = function()
@@ -343,18 +394,10 @@ do
 			y = y + math.ceil(groups / COLS) * GROUP_H + 6
 		end
 
-		-- The bench: raiders without a row, or anyone in the guild by the search
-		local text = search:GetText() or ""
-		text = text:lower():gsub("^%s+", ""):gsub("%s+$", "")
+		-- The bench: raiders without a row
 		local names = {}
 		for name in pairs(ns.roster) do
-			if not placedAt[name] then
-				if text ~= "" then
-					if name:lower():find(text, 1, true) then names[#names + 1] = name end
-				elseif ns.IsRaider(name) then
-					names[#names + 1] = name
-				end
-			end
+			if not placedAt[name] and ns.IsRaider(name) then names[#names + 1] = name end
 		end
 		table.sort(names, function(a, b)
 			local ma, mb = ns.roster[a], ns.roster[b]
@@ -367,9 +410,7 @@ do
 		benchToggle:ClearAllPoints()
 		benchToggle:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
 		benchToggle.text:SetText(benchShown and "Hide bench" or "Show bench")
-		search:ClearAllPoints()
-		search:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -y)
-		Label(("%d %s"):format(#names, text ~= "" and "found" or "on the bench"), 128, y + 4, "small", C.muted)
+		Label(("%d on the bench"):format(#names), 128, y + 4, "small", C.muted)
 		y = y + 30
 		if benchShown then
 			local cells = math.max(COLS, math.ceil((#names + 1) / COLS) * COLS)
@@ -390,14 +431,15 @@ do
 		for i = usedLabels + 1, #labels do labels[i]:Hide() end
 		content:SetHeight(y)
 		if held and not held:IsShown() then held = nil end
-		Paint()
+		FillSide()
 	end
 
 	local function Make()
 		win = CreateFrame("Frame", "LeatherGearSolidTeamEditor", UIParent)
 		local tall = UIParent:GetHeight()
 		win:SetSize(INNER_W + 52, math.min(780, math.max(440, (type(tall) == "number" and tall or 800) - 60)))
-		win:SetPoint("CENTER")
+		-- The window and the list beside it, centred together
+		win:SetPoint("CENTER", -SIDE_W / 2, 0)
 		win:SetFrameStrata("DIALOG")
 		win:SetToplevel(true)
 		win:EnableMouse(true)
@@ -446,8 +488,77 @@ do
 			benchShown = not benchShown
 			Build()
 		end)
-		search = UI.Edit(content, 200, 22, "Search the guild", "search")
-		search:HookScript("OnTextChanged", function() if win:IsShown() then Build() end end)
+		side = CreateFrame("Frame", nil, win)
+		side:SetPoint("TOPLEFT", win, "TOPRIGHT", -1, 0)
+		side:SetPoint("BOTTOMLEFT", win, "BOTTOMRIGHT", -1, 0)
+		side:SetWidth(SIDE_W)
+		side:EnableMouse(true)
+		side.bench = true
+		UI.Box(side, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
+		local sideTitle = UI.Text(side, "bold", C.accent)
+		sideTitle:SetPoint("TOPLEFT", 14, -16)
+		sideTitle:SetText("Guild members")
+		sideCount = UI.Text(side, "small", C.muted)
+		sideCount:SetPoint("LEFT", sideTitle, "RIGHT", 10, -1)
+		-- One close button for the two, at the far right
+		close:ClearAllPoints()
+		close:SetPoint("TOPRIGHT", side, "TOPRIGHT", -4, -4)
+		search = UI.Edit(side, SIDE_W - 28, 22, "Search name or rank", "search")
+		search:SetPoint("TOPLEFT", 16, -40)
+		search:HookScript("OnTextChanged", function()
+			sideOffset = 0
+			if win:IsShown() then FillSide() end
+		end)
+		local nameHead = UI.Label(side, "Name")
+		nameHead:SetPoint("TOPLEFT", 16, -72)
+		local rankHead = UI.Label(side, "Rank")
+		rankHead:SetPoint("TOPLEFT", 16 + 150, -72)
+		local winTall = win:GetHeight()
+		local fit = math.max(8, math.floor(((type(winTall) == "number" and winTall or 600) - 100) / SIDE_ROW))
+		for i = 1, fit do
+			local r = CreateFrame("Button", nil, side)
+			r:SetSize(SIDE_W - 24, SIDE_ROW)
+			r:SetPoint("TOPLEFT", 12, -88 - (i - 1) * SIDE_ROW)
+			r.bg = UI.Fill(r, { 1, 1, 1, 0 })
+			r.name = UI.Text(r, "body")
+			r.name:SetPoint("LEFT", 4, 0)
+			r.name:SetWidth(144)
+			r.name:SetWordWrap(false)
+			r.rank = UI.Text(r, "small", C.sec)
+			r.rank:SetPoint("LEFT", 154, 0)
+			r.rank:SetPoint("RIGHT", -4, 0)
+			r.rank:SetWordWrap(false)
+			r.bench, r.side = true, true
+			r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+			r:RegisterForDrag("LeftButton")
+			r:SetScript("OnDragStart", Carry)
+			r:SetScript("OnDragStop", Release)
+			r:SetScript("OnClick", Clicked)
+			r:SetScript("OnEnter", function(self)
+				hover = self.who
+				Paint()
+				Tip(self)
+			end)
+			r:SetScript("OnLeave", function()
+				hover = nil
+				Paint()
+				GameTooltip:Hide()
+			end)
+			sideRows[i] = r
+		end
+		side:EnableMouseWheel(true)
+		side:SetScript("OnMouseWheel", function(_, delta)
+			sideOffset = math.max(0, sideOffset - delta * 3)
+			FillSide()
+		end)
+		-- A click on the list with a player picked takes the player off the teams
+		side:SetScript("OnMouseUp", function(self)
+			if not held or held.side then return end
+			local from = held
+			held = nil
+			Paint()
+			Drop(from, self)
+		end)
 
 		ghost = CreateFrame("Frame", nil, UIParent)
 		ghost:SetSize(CARD_W, CARD_H)
@@ -497,6 +608,7 @@ do
 		end,
 		Drop = Drop,
 		Click = Clicked,
+		Side = function() return sideRows, sideNames end,
 	}
 end
 
@@ -608,6 +720,34 @@ do
 			-- A note still being written is saved on the player it was begun on before the card shows another
 			if card.note.who and card.note.who ~= row.p and card.note:HasFocus() then card.note:ClearFocus() end
 			card.noteBox:SetShown(row.p ~= nil)
+			local who, info = row.p, card.info
+			local m = who and ns.roster[who]
+			local profile = who and Share.Profile(who)
+			local spec = Store.RowSpec(row)
+			local class = m and m.class or row.pc
+			info.Class:SetText(who and ((class or "") .. (spec and ("  " .. spec) or "")) or ("Open, wants " .. (row.c[1] and table.concat(row.c, ", ") or "any class")))
+			if who then info.Class:SetTextColor(ns.ClassColor(who)) else info.Class:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
+			info.Row:SetText(("%s, %s row %d, group %d"):format(row.r, raid and raid.name or "", picked, math.ceil(picked / 5)))
+			info.Rank:SetText(m and (m.rank .. ((m.level or 0) > 0 and ("  level " .. m.level) or "")) or (who and "Not in the guild" or ""))
+			info.Status:SetText(m and (m.online and ("Online" .. (m.zone ~= "" and (", " .. m.zone) or "")) or (m.away and (m.away >= 48 and ("Offline, %d days"):format(math.floor(m.away / 24)) or ("Offline, %d hours"):format(math.max(1, math.floor(m.away)))) or "Offline")) or "")
+			info.Main:SetText(profile and profile.main and ("Alt of " .. profile.main) or (who and "Main" or ""))
+			local professions = who and Share.ProfessionText(who) or ""
+			info.Professions:SetText(professions ~= "" and professions or (who and "Not known" or ""))
+			local came, taken = 0, 0
+			if who then came, taken = Share.Attendance(who) end
+			info.Attendance:SetText(who and (taken > 0 and ("%d of %d raid nights"):format(came, taken) or "No raid nights yet") or "")
+			info["Onyxia key"]:SetText(who and Share.OnyxiaText(profile, "Yes", "Not known") or "")
+			local list = {}
+			for name in pairs(who and Share.FriendMap and Share.FriendMap()[who] or {}) do list[#list + 1] = name end
+			table.sort(list)
+			info.Friends:SetText(who and (#list > 0 and table.concat(list, ", ") or "None known") or "")
+			-- An open row has only what it wants and where it is
+			for i, key in ipairs(card.infoKeys) do
+				if i > 2 then
+					info[i]:SetShown(who ~= nil)
+					info[key]:SetShown(who ~= nil)
+				end
+			end
 			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
 			card.pickLabel:SetText(row.p and "Swap with another raider" or "Put a guild member here")
 			-- A place Add row put there over the team's size can be taken away again; no other can
@@ -850,6 +990,12 @@ do
 		local body = CreateFrame("Frame", nil, card)
 		body:SetAllPoints()
 		card.body = body
+		-- The panel tells about the player and changes nothing: rows are changed in Edit raid team. What changed
+		-- a row from here is kept out of sight, so the panel and the window share one way of doing each thing.
+		local tools = CreateFrame("Frame", nil, body)
+		tools:SetAllPoints()
+		tools:Hide()
+		card.tools = tools
 
 		-- Beside the place's number: who plays it, and whether they lead the raid
 		card.who = UI.Text(card, "title")
@@ -859,7 +1005,7 @@ do
 		card.tag:SetPoint("LEFT", card.who, "RIGHT", 10, -1)
 		-- The place emptied and kept, so the team keeps its size: alone at the bottom right, away from the
 		-- everyday buttons
-		local clear = UI.Button(body, "Clear row", 110, 22)
+		local clear = UI.Button(tools, "Clear row", 110, 22)
 		clear:SetPoint("BOTTOMRIGHT", -2, 8)
 		clear:SetScript("OnClick", function()
 			local row, at = Row(), picked
@@ -875,7 +1021,7 @@ do
 		UI.Tip(clear, "Clear this row", "The player, the classes wanted and the spec go. The row stays, so the team keeps its size.")
 		card.clear = clear
 		-- Only while the team has more places than a ten or a twenty: the place picked goes, back to its size
-		card.extra = UI.Button(body, "Remove extra row", 140, 22)
+		card.extra = UI.Button(tools, "Remove extra row", 140, 22)
 		card.extra:SetPoint("BOTTOMLEFT", 0, 8)
 		card.extra:SetScript("OnClick", function()
 			local row, at = Row(), picked
@@ -898,15 +1044,15 @@ do
 		-- wants, in three even columns that fit the panel.
 		local COL_W, COL_GAP, WANTS_Y = math.floor((RIGHT_W - 2 * 12) / 3), 12, -168
 		local function ColX(n) return (n - 1) * (COL_W + COL_GAP) end
-		local wantsRule = UI.Line(body)
+		local wantsRule = UI.Line(tools)
 		wantsRule:SetHeight(1)
 		wantsRule:SetPoint("TOPLEFT", 0, WANTS_Y + 10)
 		wantsRule:SetPoint("TOPRIGHT", 0, WANTS_Y + 10)
-		local wants = UI.Text(body, "bold", C.accent)
+		local wants = UI.Text(tools, "bold", C.accent)
 		wants:SetPoint("TOPLEFT", 0, WANTS_Y)
 		wants:SetText("Selected row wants")
 		Field(body, "Role", ColX(1), WANTS_Y - 22)
-		card.role = UI.Dropdown(body, COL_W, function(root)
+		card.role = UI.Dropdown(tools, COL_W, function(root)
 			for _, role in ipairs(ROLES) do
 				root:CreateRadio(role, function()
 					local row = Row()
@@ -921,7 +1067,7 @@ do
 			card.role:SetPoint("TOPLEFT", ColX(1), WANTS_Y - 36)
 		else
 			for i, role in ipairs(ROLES) do
-				local b = UI.Button(body, role, role == "Off-tank" and 56 or 40, 22, "chip")
+				local b = UI.Button(tools, role, role == "Off-tank" and 56 or 40, 22, "chip")
 				b:SetPoint("TOPLEFT", ColX(1) + (i - 1) * 42 + (i > 2 and 16 or 0), WANTS_Y - 38)
 				b.role = role
 				b:SetScript("OnClick", function() Store.RaidRole(picked, role) end)
@@ -929,7 +1075,7 @@ do
 			end
 		end
 		Field(body, "Classes", ColX(2), WANTS_Y - 22)
-		card.classes = UI.Dropdown(body, COL_W, function(root)
+		card.classes = UI.Dropdown(tools, COL_W, function(root)
 			for _, class in ipairs(CLASSES) do
 				root:CreateCheckbox(class, function()
 					local row = Row()
@@ -949,7 +1095,7 @@ do
 			-- Where the client has no dropdown: one small chip a class, on two lines
 			for i, class in ipairs(CLASSES) do
 				local col, line = (i - 1) % 3, math.floor((i - 1) / 3)
-				local b = UI.Button(body, class:sub(1, 4), 44, 18, "chip")
+				local b = UI.Button(tools, class:sub(1, 4), 44, 18, "chip")
 				b:SetPoint("TOPLEFT", ColX(2) + col * 46, WANTS_Y - 38 - line * 20)
 				b.class = class
 				b:SetScript("OnClick", function() Store.RaidClass(picked, class) end)
@@ -957,7 +1103,7 @@ do
 			end
 		end
 		Field(body, "Spec", ColX(3), WANTS_Y - 22)
-		card.spec = UI.Edit(body, COL_W - 4, 22, "Holy, Ret ...")
+		card.spec = UI.Edit(tools, COL_W - 4, 22, "Holy, Ret ...")
 		card.spec:SetPoint("TOPLEFT", ColX(3) + 4, WANTS_Y - 38)
 		card.spec:SetMaxLetters(16)
 		-- What is typed belongs to the place it was begun on: with another place picked since, it is let go
@@ -979,7 +1125,7 @@ do
 		end)
 		card.spec:HookScript("OnEditFocusLost", SaveSpec)
 		-- The spec is picked from the wanted classes' own; typing is only for something else
-		card.specPick = UI.Dropdown(body, COL_W, function(root)
+		card.specPick = UI.Dropdown(tools, COL_W, function(root)
 			local row = Row()
 			local now = row and Store.RowSpec(row)
 			root:CreateRadio("Any spec", function() return now == nil end, function()
@@ -1016,23 +1162,37 @@ do
 
 		-- Who plays it: one button opens the guild's members to pick from, then the two for the player here
 		-- The three share the panel's width: the first takes what the other two leave
-		card.pick = UI.Button(body, "Put a guild member here", RIGHT_W - 228, 22)
+		card.pick = UI.Button(tools, "Put a guild member here", RIGHT_W - 228, 22)
 		card.pick:SetPoint("TOPLEFT", 0, -46)
 		card.pickLabel = card.pick.text
 		UI.Tip(card.pick, "Pick a guild member", "A raider who has a row changes rows with whoever is here, in this team or another. A member without a row takes this one.")
-		card.remove = UI.Button(body, "Remove player", 104, 22)
+		card.remove = UI.Button(tools, "Remove player", 104, 22)
 		card.remove:SetPoint("LEFT", card.pick, "RIGHT", 8, 0)
 		card.remove:SetScript("OnClick", function() Store.RaidPlayer(picked, nil) end)
 		UI.Tip(card.remove, "Remove the player from this row", "The row stays, open for someone else.")
 		-- The game's own button, as Remove player beside it: it says what a click does
-		card.lead = UI.Button(body, "Make raid lead", 108, 22)
+		card.lead = UI.Button(tools, "Make raid lead", 108, 22)
 		card.lead:SetPoint("LEFT", card.remove, "RIGHT", 6, 0)
 		card.lead:SetScript("OnClick", function() Store.RaidLead(picked) end)
 
 		-- What only officers and the guild master read about the player
 		-- Three rows in view; a longer note scrolls
 		card.note, card.noteBox = UI.NoteArea(body, RIGHT_W - 4, 3, nil, Store.NOTE_MAX)
-		card.noteBox:SetPoint("TOPLEFT", 0, -94)
+		card.noteBox:SetPoint("TOPLEFT", 0, -262)
+		-- About the player: one line each, the name of it on the left
+		card.info = {}
+		card.infoKeys = { "Class", "Row", "Rank", "Status", "Main", "Professions", "Attendance", "Onyxia key", "Friends" }
+		for i, key in ipairs(card.infoKeys) do
+			local name = UI.Text(body, "small", C.muted)
+			name:SetPoint("TOPLEFT", 0, -50 - (i - 1) * 21)
+			name:SetText(key)
+			local value = UI.Text(body, "body")
+			value:SetPoint("TOPLEFT", 96, -48 - (i - 1) * 21)
+			value:SetPoint("RIGHT", -4, 0)
+			value:SetWordWrap(false)
+			card.info[key] = value
+			card.info[i] = name
+		end
 		-- Named above the box whatever is in it: a note with no name on it is taken for one of the game's two
 		local noteName = UI.Label(card.noteBox, UI.NOTE)
 		noteName:SetPoint("BOTTOMLEFT", card.noteBox, "TOPLEFT", 0, 4)

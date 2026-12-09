@@ -2393,6 +2393,9 @@ do
 		end
 		check("edit teams: the window shows every row of every team", win and win:IsShown() and teamCards == rows, teamCards .. "/" .. rows)
 		check("edit teams: a card says the player and the friends in the group", from and from.name:GetText() == who)
+		local sideRows, sideNames = O.ns.TeamEditor.Side()
+		check("edit teams: beside the window, the guild members without a row with their rank from the game", #sideNames > 0 and sideRows[1].who == sideNames[1]
+			and sideRows[1].rank:GetText() == O.ns.roster[sideNames[1]].rank and not SO.PlaceOf(sideNames[1]))
 		-- Click the player, click the row: the player moves there
 		O.ns.TeamEditor.Click(from, "LeftButton")
 		O.ns.TeamEditor.Click(to, "LeftButton") Run(1)
@@ -2427,6 +2430,7 @@ do
 		SO.View(nil)
 	end
 	check("place panel: the player's name stands beside the place's number", card.title:GetText() == "Row " .. a and card.who:GetText() == SO.Team().rows[a].p)
+	check("place panel: tells about the player and changes nothing", card.tools ~= nil and not card.tools:IsShown() and card.info.Row:GetText():find("row " .. a, 1, true) ~= nil and card.info.Rank:GetText() ~= "")
 	card.pick:Click() Run(1)
 	local list, seenSelf, placedAfter = card.members.list, false, true
 	for i, d in ipairs(list) do
