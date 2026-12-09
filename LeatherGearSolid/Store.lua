@@ -1515,6 +1515,67 @@ function Store.RaidSwap(i, text)
 	return true
 end
 
+-- The window that edits every team at once names a row by its team and its number there, whatever team the
+-- pages look at. What is the player's goes with the player: the classes, the spec and the raid lead. The role
+-- is the row's and stays.
+local CARRIED = { "p", "pc", "pl", "ld", "c", "s", "sp" }
+
+-- A player dropped on another row: the two change rows, in one team or two. On an open row the player moves
+-- there and the row left is open.
+function Store.TeamSwap(fromId, i, toId, j)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) then return false end
+	Reconcile(g)
+	local a, b = TeamOf(g.teams, fromId), TeamOf(g.teams, toId)
+	if not a or not b or not a.rows[i] or not b.rows[j] or (a == b and i == j) then return false end
+	if not a.rows[i].p and not b.rows[j].p then return false end
+	a.rows = CleanRows(a.rows)
+	if b ~= a then b.rows = CleanRows(b.rows) end
+	local x, y = a.rows[i], b.rows[j]
+	for _, key in ipairs(CARRIED) do x[key], y[key] = y[key], x[key] end
+	Commit(g)
+	return true
+end
+
+-- A guild member without a row put on one. One who has a row already changes rows, as above; whoever was on
+-- the row is without one.
+function Store.TeamPut(name, id, j)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) or type(name) ~= "string" then return false end
+	Reconcile(g)
+	local team = TeamOf(g.teams, id)
+	if not team or not team.rows[j] or team.rows[j].p == name then return false end
+	for _, t in ipairs(g.teams.list) do
+		for k, row in ipairs(t.rows) do
+			if row.p == name then return Store.TeamSwap(t.id, k, id, j) end
+		end
+	end
+	team.rows = CleanRows(team.rows)
+	local here = team.rows[j]
+	local held = here.p ~= nil
+	Remember(here)
+	local m = ns.roster[name]
+	here.p, here.pc, here.pl, here.ld = name, m and m.class or nil, m and m.level or nil, nil
+	Bring(here, held)
+	Commit(g)
+	return true
+end
+
+-- A player taken off the teams: the row stays, open
+function Store.TeamTake(id, j)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) then return false end
+	Reconcile(g)
+	local team = TeamOf(g.teams, id)
+	if not team or not team.rows[j] or not team.rows[j].p then return false end
+	team.rows = CleanRows(team.rows)
+	local row = team.rows[j]
+	Remember(row)
+	row.p, row.pc, row.pl, row.ld = nil, nil, nil, nil
+	Commit(g)
+	return true
+end
+
 -- How many places the team being looked at has over a whole ten, twenty or forty: the ones Add row put
 -- there. Only those can be taken away again, so a team is never left short of its size.
 function Store.Extra()

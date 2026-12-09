@@ -14,6 +14,492 @@ local function Field(parent, text, x, y)
 	return label
 end
 
+-- Edit raid teams -------------------------------------------------------------
+-- Every team at once in a big window, each in its groups of five as the game's raid frames have them, and the
+-- raiders without a row on the bench under them. A player is dragged to a row, or clicked and then the row
+-- clicked. On another player the two change rows; on the bench the player leaves the teams. With the mouse on
+-- a player their friends light up, and the heart on a row counts the friends in the same group.
+
+do
+	local SPEC_ICON = {
+		["Warrior:Arms"] = "Ability_Warrior_SavageBlow", ["Warrior:Fury"] = "Ability_Warrior_InnerRage",
+		["Warrior:Protection"] = "Ability_Warrior_DefensiveStance", ["Warrior:Offspec Tank"] = "Ability_Warrior_DefensiveStance",
+		["Paladin:Holy"] = "Spell_Holy_HolyBolt", ["Paladin:Protection"] = "Spell_Holy_DevotionAura",
+		["Paladin:Retribution"] = "Spell_Holy_AuraOfLight", ["Paladin:Offspec Tank"] = "Spell_Holy_DevotionAura",
+		["Hunter:Beast Mastery"] = "Ability_Hunter_BeastTaming", ["Hunter:Marksmanship"] = "Ability_Marksmanship",
+		["Hunter:Survival"] = "Ability_Hunter_SwiftStrike",
+		["Rogue:Assassination"] = "Ability_Rogue_Eviscerate", ["Rogue:Combat"] = "Ability_BackStab", ["Rogue:Subtlety"] = "Ability_Stealth",
+		["Priest:Discipline"] = "Spell_Holy_PowerWordShield", ["Priest:Holy"] = "Spell_Holy_Renew", ["Priest:Shadow"] = "Spell_Shadow_ShadowWordPain",
+		["Shaman:Elemental"] = "Spell_Nature_Lightning", ["Shaman:Enhancement"] = "Spell_Nature_LightningShield",
+		["Shaman:Restoration"] = "Spell_Nature_MagicImmunity",
+		["Mage:Arcane"] = "Spell_Holy_MagicalSentry", ["Mage:Fire"] = "Spell_Fire_FlameBolt", ["Mage:Frost"] = "Spell_Frost_FrostBolt02",
+		["Warlock:Affliction"] = "Spell_Shadow_DeathCoil", ["Warlock:Demonology"] = "Spell_Shadow_Metamorphosis",
+		["Warlock:Destruction"] = "Spell_Shadow_RainOfFire",
+		["Druid:Balance"] = "Spell_Nature_StarFall", ["Druid:Feral"] = "Ability_Racial_BearForm",
+		["Druid:Offspec Tank"] = "Ability_Racial_BearForm", ["Druid:Restoration"] = "Spell_Nature_HealingTouch",
+	}
+	local COLS, CARD_W, CARD_H, GAP, STEP = 4, 232, 30, 10, 33
+	local INNER_W = COLS * CARD_W + (COLS - 1) * GAP
+	local GROUP_H = 18 + 5 * STEP + 12
+	local BASE, EMPTY, FRIEND, HELD = { 1, 1, 1, 0.06 }, { 0, 0, 0, 0.35 }, { 0.30, 0.85, 0.35, 0.28 }, { 1, 0.82, 0, 0.26 }
+	local win, scroll, content, benchArea, benchToggle, search, ghost
+	local cards, labels, used, usedLabels = {}, {}, 0, 0
+	local held, target, hover
+	local friends, placedAt = {}, {}
+	local benchShown = true
+	local Build, Paint
+
+	local function Hex(color)
+		return ("|cff%02x%02x%02x"):format(math.floor(color[1] * 255), math.floor(color[2] * 255), math.floor(color[3] * 255))
+	end
+
+	-- The class as the spec list spells it: Warrior, Death Knight is not in this game
+	local function ClassOf(name, fallback)
+		local m = name and ns.roster[name]
+		local file = m and m.classFile
+		if type(file) == "string" and file ~= "" then return file:sub(1, 1) .. file:sub(2):lower() end
+		return fallback
+	end
+
+	local function Icon(tex, class, spec)
+		local path = class and spec and SPEC_ICON[class .. ":" .. spec]
+		if path then
+			tex:SetTexture("Interface\\Icons\\" .. path)
+			tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+			return
+		end
+		local coords = class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class:upper()]
+		if coords then
+			tex:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
+			tex:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+			return
+		end
+		tex:SetColorTexture(0, 0, 0, 0.4)
+	end
+
+	local function Cursor()
+		if not GetCursorPosition then return nil end
+		local x, y = GetCursorPosition()
+		if type(x) ~= "number" then return nil end
+		local s = UIParent:GetEffectiveScale() or 1
+		return x / s, y / s
+	end
+
+	-- The row or the bench under the mouse
+	local function Under()
+		if not scroll or not scroll:IsMouseOver() then return nil end
+		for i = 1, used do
+			local c = cards[i]
+			if c:IsShown() and c:IsMouseOver() then return c end
+		end
+		if benchArea:IsShown() and benchArea:IsMouseOver() then return benchArea end
+	end
+
+	-- What is carried goes where it is let go. Nothing is changed when it is let go where it came from.
+	local function Drop(from, to)
+		if not from or not to or from == to or not from.who then return false end
+		if to.bench then
+			return from.id ~= nil and Store.TeamTake(from.id, from.at) or false
+		end
+		if not to.id then return false end
+		if from.id then return Store.TeamSwap(from.id, from.at, to.id, to.at) end
+		return Store.TeamPut(from.who, to.id, to.at)
+	end
+
+	local function Carry(c)
+		if not c.who then return end
+		held = c
+		Icon(ghost.icon, c.class, c.spec)
+		ghost.name:SetText(c.who)
+		ghost.name:SetTextColor(ns.ClassColor(c.who))
+		ghost:Show()
+		Paint()
+	end
+
+	local function Release()
+		if not ghost:IsShown() then return end
+		local to = Under()
+		ghost:Hide()
+		local from = held
+		held, target = nil, nil
+		Paint()
+		Drop(from, to)
+	end
+
+	-- A click picks a player up, and the next click puts them down; a right click lets go
+	local function Clicked(c, button)
+		if button == "RightButton" then
+			held = nil
+			return Paint()
+		end
+		if held then
+			local from = held
+			held = nil
+			Paint()
+			if from ~= c then Drop(from, c) end
+			return
+		end
+		if c.who then
+			held = c
+			Paint()
+		end
+	end
+
+	local function Tip(c)
+		if not c.who then return end
+		GameTooltip:SetOwner(c, "ANCHOR_RIGHT")
+		GameTooltip:SetText(c.who, ns.ClassColor(c.who))
+		local line = c.row and (c.row.r .. (c.spec and ("  " .. c.spec) or "")) or c.spec
+		if line then GameTooltip:AddLine(line, C.sec[1], C.sec[2], C.sec[3]) end
+		if c.row and c.row.ld then GameTooltip:AddLine("Raid lead", C.accent[1], C.accent[2], C.accent[3]) end
+		local list = {}
+		for name in pairs(friends[c.who] or {}) do list[#list + 1] = name end
+		table.sort(list)
+		if #list > 0 then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Friends", C.good[1], C.good[2], C.good[3])
+			for _, name in ipairs(list) do
+				local at = placedAt[name]
+				local r, g, b = ns.ClassColor(name)
+				GameTooltip:AddDoubleLine(name, at or "Bench", r, g, b, C.sec[1], C.sec[2], C.sec[3])
+			end
+		end
+		GameTooltip:Show()
+	end
+
+	local function NewCard()
+		local c = CreateFrame("Button", nil, content)
+		c:SetSize(CARD_W, CARD_H)
+		UI.Box(c, BASE, C.line)
+		c.icon = c:CreateTexture(nil, "ARTWORK")
+		c.icon:SetSize(CARD_H - 6, CARD_H - 6)
+		c.icon:SetPoint("LEFT", 3, 0)
+		c.name = UI.Text(c, "body")
+		c.name:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", 6, 1)
+		c.name:SetPoint("RIGHT", -36, 0)
+		c.name:SetWordWrap(false)
+		c.sub = UI.Text(c, "small", C.sec)
+		c.sub:SetPoint("BOTTOMLEFT", c.icon, "BOTTOMRIGHT", 6, -1)
+		c.sub:SetPoint("RIGHT", -36, 0)
+		c.sub:SetWordWrap(false)
+		c.num = UI.Text(c, "small", C.muted)
+		c.num:SetPoint("TOPRIGHT", -5, -3)
+		c.heart = c:CreateTexture(nil, "OVERLAY")
+		c.heart:SetSize(12, 12)
+		c.heart:SetPoint("BOTTOMRIGHT", -18, 3)
+		c.heart:SetTexture("Interface\\FriendsFrame\\UI-Toast-FriendOnlineIcon")
+		c.hearts = UI.Text(c, "small", C.good)
+		c.hearts:SetPoint("LEFT", c.heart, "RIGHT", 2, 0)
+		c:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		c:RegisterForDrag("LeftButton")
+		c:SetScript("OnDragStart", Carry)
+		c:SetScript("OnDragStop", Release)
+		c:SetScript("OnClick", Clicked)
+		c:SetScript("OnEnter", function(self)
+			hover = self.who
+			Paint()
+			Tip(self)
+		end)
+		c:SetScript("OnLeave", function()
+			hover = nil
+			Paint()
+			GameTooltip:Hide()
+		end)
+		return c
+	end
+
+	local function Use()
+		used = used + 1
+		local c = cards[used]
+		if not c then
+			c = NewCard()
+			cards[used] = c
+		end
+		c:ClearAllPoints()
+		c:Show()
+		c.id, c.at, c.row, c.who, c.bench, c.class, c.spec = nil, nil, nil, nil, nil, nil, nil
+		c:SetFrameLevel((content:GetFrameLevel() or 1) + 3)
+		return c
+	end
+
+	local function Label(text, x, y, kind, color, align)
+		usedLabels = usedLabels + 1
+		local fs = labels[usedLabels]
+		if not fs then
+			fs = UI.Text(content, "small")
+			labels[usedLabels] = fs
+		end
+		fs:SetFontObject(kind == "title" and "GameFontNormalLarge" or kind == "bold" and "GameFontNormal" or "GameFontHighlightSmall")
+		fs:SetTextColor(color[1], color[2], color[3])
+		fs:ClearAllPoints()
+		fs:SetPoint(align == "CENTER" and "TOP" or align == "RIGHT" and "TOPRIGHT" or "TOPLEFT", content, "TOPLEFT", x, -y)
+		fs:SetText(text)
+		fs:Show()
+		return fs
+	end
+
+	local function FillRow(c, row, team, at)
+		c.id, c.at, c.row, c.who = team.id, at, row, row.p
+		c.class = row.p and ClassOf(row.p, row.pc) or row.c[1]
+		c.spec = Store.RowSpec(row)
+		Icon(c.icon, row.p and c.class or nil, row.p and c.spec or nil)
+		local rc = (ns.ROLE_COLOR or {})[row.r] or C.text
+		if row.p then
+			c.name:SetText(row.p)
+			c.name:SetTextColor(ns.ClassColor(row.p))
+			c.sub:SetText(Hex(rc) .. row.r .. "|r" .. (c.spec and ("  " .. c.spec) or "") .. (row.ld and "  |cffffd100Raid lead|r" or ""))
+		else
+			c.name:SetText("Open")
+			c.name:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+			c.sub:SetText(Hex(rc) .. row.r .. "|r" .. (row.c[1] and ("  " .. table.concat(row.c, ", ")) or ""))
+		end
+		c.num:SetText(tostring(at))
+		-- Friends in the same group of five
+		local n = 0
+		local mine = row.p and friends[row.p]
+		if mine then
+			local first = (math.ceil(at / 5) - 1) * 5 + 1
+			for k = first, first + 4 do
+				local other = team.rows[k]
+				if k ~= at and other and other.p and mine[other.p] then n = n + 1 end
+			end
+		end
+		c.heart:SetShown(n > 0)
+		c.hearts:SetText(n > 0 and tostring(n) or "")
+	end
+
+	local function FillBench(c, name)
+		c.bench, c.who = true, name
+		if not name then
+			Icon(c.icon)
+			c.name:SetText("")
+			c.sub:SetText("")
+		else
+			local m = ns.roster[name]
+			local known = Share.Raider and Share.Raider(name)
+			c.class = ClassOf(name, known and known.c)
+			c.spec = Share.SpecOf and Share.SpecOf(name) or nil
+			Icon(c.icon, c.class, c.spec)
+			c.name:SetText(name)
+			c.name:SetTextColor(ns.ClassColor(name))
+			c.sub:SetText((c.spec or c.class or "") .. (m and not m.online and "  |cff948a78offline|r" or ""))
+		end
+		c.num:SetText("")
+		local n = 0
+		for _ in pairs(name and friends[name] or {}) do n = n + 1 end
+		c.heart:SetShown(n > 0)
+		c.hearts:SetText(n > 0 and tostring(n) or "")
+	end
+
+	Paint = function()
+		if not win then return end
+		local lit = held and held.who or hover
+		local set = lit and friends[lit] or {}
+		for i = 1, used do
+			local c = cards[i]
+			local color, edge = c.who and BASE or EMPTY, C.line
+			if c.who and set[c.who] then color = FRIEND end
+			if c == held then color, edge = HELD, C.accent end
+			if c == target and c ~= held then edge = C.accent end
+			c.bg:SetColorTexture(color[1], color[2], color[3], color[4])
+			UI.SetBorder(c, edge)
+		end
+		UI.SetBorder(benchArea, target == benchArea and C.accent or C.line)
+	end
+
+	Build = function()
+		if not win or not win:IsShown() then return end
+		used, usedLabels = 0, 0
+		friends = Share.FriendMap and Share.FriendMap() or {}
+		placedAt = {}
+		local teams, main = Store.Teams()
+		for _, team in ipairs(teams) do
+			for i, row in ipairs(team.rows) do
+				if row.p and not placedAt[row.p] then placedAt[row.p] = ("%s, row %d"):format(team.name, i) end
+			end
+		end
+		local y = 0
+		for _, team in ipairs(teams) do
+			local filled = 0
+			for _, row in ipairs(team.rows) do if row.p then filled = filled + 1 end end
+			Label(team.name .. (team.id == main and "  |cff948a78Main|r" or ""), 0, y, "title", C.accent)
+			Label(("%d / %d"):format(filled, #team.rows), INNER_W, y + 4, "small", C.muted, "RIGHT")
+			y = y + 26
+			local groups = math.ceil(#team.rows / 5)
+			for gi = 1, groups do
+				local x = ((gi - 1) % COLS) * (CARD_W + GAP)
+				local top = y + math.floor((gi - 1) / COLS) * GROUP_H
+				Label(("Group %d"):format(gi), x + CARD_W / 2, top, "bold", C.sec, "CENTER")
+				for k = 1, 5 do
+					local at = (gi - 1) * 5 + k
+					local row = team.rows[at]
+					if row then
+						local c = Use()
+						c:SetPoint("TOPLEFT", content, "TOPLEFT", x, -(top + 18 + (k - 1) * STEP))
+						FillRow(c, row, team, at)
+					end
+				end
+			end
+			y = y + math.ceil(groups / COLS) * GROUP_H + 6
+		end
+
+		-- The bench: raiders without a row, or anyone in the guild by the search
+		local text = search:GetText() or ""
+		text = text:lower():gsub("^%s+", ""):gsub("%s+$", "")
+		local names = {}
+		for name in pairs(ns.roster) do
+			if not placedAt[name] then
+				if text ~= "" then
+					if name:lower():find(text, 1, true) then names[#names + 1] = name end
+				elseif ns.IsRaider(name) then
+					names[#names + 1] = name
+				end
+			end
+		end
+		table.sort(names, function(a, b)
+			local ma, mb = ns.roster[a], ns.roster[b]
+			if (ma.online and true or false) ~= (mb.online and true or false) then return ma.online and true or false end
+			local ca, cb = ma.classFile or "", mb.classFile or ""
+			if ca ~= cb then return ca < cb end
+			return a < b
+		end)
+		local benchTop = y
+		benchToggle:ClearAllPoints()
+		benchToggle:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+		benchToggle.text:SetText(benchShown and "Hide bench" or "Show bench")
+		search:ClearAllPoints()
+		search:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -y)
+		Label(("%d %s"):format(#names, text ~= "" and "found" or "on the bench"), 128, y + 4, "small", C.muted)
+		y = y + 30
+		if benchShown then
+			local cells = math.max(COLS, math.ceil((#names + 1) / COLS) * COLS)
+			for i = 1, cells do
+				local c = Use()
+				c:SetPoint("TOPLEFT", content, "TOPLEFT", ((i - 1) % COLS) * (CARD_W + GAP), -(y + math.floor((i - 1) / COLS) * STEP))
+				FillBench(c, names[i])
+			end
+			y = y + math.ceil(cells / COLS) * STEP
+		end
+		benchArea:ClearAllPoints()
+		benchArea:SetPoint("TOPLEFT", content, "TOPLEFT", -6, -(benchTop - 6))
+		benchArea:SetSize(INNER_W + 12, y - benchTop + 12)
+		benchArea:SetFrameLevel((content:GetFrameLevel() or 1) + 1)
+		benchArea:Show()
+		y = y + 12
+		for i = used + 1, #cards do cards[i]:Hide() end
+		for i = usedLabels + 1, #labels do labels[i]:Hide() end
+		content:SetHeight(y)
+		if held and not held:IsShown() then held = nil end
+		Paint()
+	end
+
+	local function Make()
+		win = CreateFrame("Frame", "LeatherGearSolidTeamEditor", UIParent)
+		local tall = UIParent:GetHeight()
+		win:SetSize(INNER_W + 52, math.min(780, math.max(440, (type(tall) == "number" and tall or 800) - 60)))
+		win:SetPoint("CENTER")
+		win:SetFrameStrata("DIALOG")
+		win:SetToplevel(true)
+		win:EnableMouse(true)
+		win:SetMovable(true)
+		win:SetClampedToScreen(true)
+		win:RegisterForDrag("LeftButton")
+		win:SetScript("OnDragStart", win.StartMoving)
+		win:SetScript("OnDragStop", win.StopMovingOrSizing)
+		UI.Box(win, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
+		tinsert(UISpecialFrames, "LeatherGearSolidTeamEditor")
+		local title = UI.Text(win, "title", C.accent)
+		title:SetPoint("TOPLEFT", 20, -14)
+		title:SetText("Edit raid teams")
+		local hint = UI.Text(win, "small", C.muted)
+		hint:SetPoint("LEFT", title, "RIGHT", 16, -1)
+		hint:SetText("Drag a player to a row, or click the player and then the row. On another player the two swap.")
+		local close = UI.Close(win, function() win:Hide() end)
+		close:SetPoint("TOPRIGHT", -4, -4)
+
+		scroll = CreateFrame("ScrollFrame", nil, win)
+		scroll:SetPoint("TOPLEFT", 26, -48)
+		scroll:SetPoint("BOTTOMRIGHT", -26, 12)
+		content = CreateFrame("Frame", nil, scroll)
+		content:SetSize(INNER_W, 10)
+		scroll:SetScrollChild(content)
+		scroll:EnableMouseWheel(true)
+		scroll:SetScript("OnMouseWheel", function(self, delta)
+			local most = math.max(0, (content:GetHeight() or 0) - (self:GetHeight() or 0))
+			local now = self:GetVerticalScroll() or 0
+			self:SetVerticalScroll(math.min(most, math.max(0, now - delta * 66)))
+		end)
+
+		-- Let go on the bench, a player leaves the teams; the rows stay, open
+		benchArea = CreateFrame("Button", nil, content)
+		benchArea.bench = true
+		UI.Box(benchArea, { 0, 0, 0, 0.22 }, C.line)
+		benchArea:SetScript("OnClick", function(self)
+			if not held then return end
+			local from = held
+			held = nil
+			Paint()
+			Drop(from, self)
+		end)
+		benchToggle = UI.Button(content, "Hide bench", 110, 22)
+		benchToggle:SetScript("OnClick", function()
+			benchShown = not benchShown
+			Build()
+		end)
+		search = UI.Edit(content, 200, 22, "Search the guild", "search")
+		search:HookScript("OnTextChanged", function() if win:IsShown() then Build() end end)
+
+		ghost = CreateFrame("Frame", nil, UIParent)
+		ghost:SetSize(CARD_W, CARD_H)
+		ghost:SetFrameStrata("TOOLTIP")
+		UI.Box(ghost, { C.raised[1], C.raised[2], C.raised[3], 0.95 }, C.accent)
+		ghost.icon = ghost:CreateTexture(nil, "ARTWORK")
+		ghost.icon:SetSize(CARD_H - 6, CARD_H - 6)
+		ghost.icon:SetPoint("LEFT", 3, 0)
+		ghost.name = UI.Text(ghost, "body")
+		ghost.name:SetPoint("LEFT", ghost.icon, "RIGHT", 6, 0)
+		ghost:Hide()
+		ghost:SetScript("OnUpdate", function(self)
+			local x, cy = Cursor()
+			if x then
+				self:ClearAllPoints()
+				self:SetPoint("LEFT", UIParent, "BOTTOMLEFT", x + 14, cy)
+			end
+			local t = Under()
+			if t ~= target then
+				target = t
+				Paint()
+			end
+		end)
+		win:SetScript("OnHide", function()
+			held, target, hover = nil, nil, nil
+			ghost:Hide()
+		end)
+		local function Again() if win:IsShown() then Build() end end
+		ns.Listen("RAID", Again)
+		ns.Listen("ROSTER", Again)
+		ns.Listen("PROFILES", Again)
+	end
+
+	ns.TeamEditor = {
+		Open = function()
+			if not ns.IsOfficer(ns.Me()) then return end
+			if not win then Make() end
+			win:Show()
+			win:Raise()
+			Build()
+		end,
+		Frame = function() return win end,
+		Cards = function()
+			local out = {}
+			for i = 1, used do out[i] = cards[i] end
+			return out
+		end,
+		Drop = Drop,
+		Click = Clicked,
+	}
+end
+
 -- Raid team setup -------------------------------------------------------------
 -- Read left to right: the places in the team, then the place you picked with the guild's members to put
 -- in it. Nothing is typed to place a player: you click the place, then the member.
@@ -217,6 +703,11 @@ do
 			end)
 			teamChips[i] = chip
 		end
+		-- Every team at once, in a window of its own with room to drag players between them
+		local editAll = UI.Button(page, "Edit raid team", 120, 22, "primary")
+		if pick then editAll:SetPoint("LEFT", pick, "RIGHT", 10, 0) else editAll:SetPoint("TOPLEFT", PAD + Store.MAX_TEAMS * 70, -4) end
+		editAll:SetScript("OnClick", function() ns.TeamEditor.Open() end)
+		UI.Tip(editAll, "Edit raid team", "Every team and the bench in one big window: drag players between rows and teams, and see who is friends with whom.")
 		removeTeam = UI.Button(page, "Delete team", 90, 22, "ghost")
 		removeTeam:SetPoint("TOPRIGHT", -PAD, -4)
 		removeTeam:SetScript("OnClick", function()

@@ -879,7 +879,18 @@ Define({
 		local mask = type(r.om) == "string" and total and #r.om == total and not r.om:find("[^01]") and r.om or nil
 		-- ow: where the key is. 1 worn, 0 in a bag, 2 in the bank
 		local worn = r.ony == true and (r.ow == 1 or r.ow == 0 or r.ow == 2) and r.ow or nil
-		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil, ow = worn, oq = done, ot = total, om = mask }
+		-- fr: the guildmates on the member's friend list, for the officers putting raid teams together
+		local friends
+		if type(r.fr) == "table" then
+			friends = {}
+			for i = 1, 60 do
+				local name = r.fr[i]
+				if type(name) ~= "string" then break end
+				if Named(name) then friends[#friends + 1] = Store.Name(name) end
+			end
+			if #friends == 0 then friends = nil end
+		end
+		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil, ow = worn, oq = done, ot = total, om = mask, fr = friends }
 	end,
 })
 
@@ -967,10 +978,52 @@ local function OnyxiaQuests()
 	return done, #chain, table.concat(mask)
 end
 
-local function Signature(skills, main, ony, oq, ot, om, ow)
+-- Guildmates on the character's friend list. A Battle.net friend is known by the character they play, so
+-- each one seen in the guild is kept for a month, and a friend who logs another character stays a friend.
+local FRIEND_DAYS = 30
+local function OwnFriends()
+	local seen, out, me = {}, {}, ns.Me()
+	local function Add(name)
+		name = type(name) == "string" and ns.Short(name) or nil
+		if name and name ~= me and ns.roster[name] and not seen[name] then
+			seen[name] = true
+			out[#out + 1] = name
+		end
+	end
+	local list = C_FriendList
+	if list and list.GetNumFriends and list.GetFriendInfoByIndex then
+		local ok, n = pcall(list.GetNumFriends)
+		for i = 1, ok and tonumber(n) or 0 do
+			local got, info = pcall(list.GetFriendInfoByIndex, i)
+			if got and type(info) == "table" then Add(info.name) end
+		end
+	end
+	local ui = ns.db and ns.db.ui
+	if ui then
+		if type(ui.bnFriends) ~= "table" then ui.bnFriends = {} end
+		local kept, now = ui.bnFriends, ns.Now()
+		if BNGetNumFriends and C_BattleNet and C_BattleNet.GetFriendAccountInfo then
+			local ok, n = pcall(BNGetNumFriends)
+			for i = 1, ok and tonumber(n) or 0 do
+				local got, info = pcall(C_BattleNet.GetFriendAccountInfo, i)
+				local game = got and type(info) == "table" and info.gameAccountInfo
+				local name = type(game) == "table" and type(game.characterName) == "string" and ns.Short(game.characterName)
+				if name and ns.roster[name] then kept[name] = now end
+			end
+		end
+		for name, t in pairs(kept) do
+			if type(t) ~= "number" or t < now - FRIEND_DAYS * DAY then kept[name] = nil else Add(name) end
+		end
+	end
+	table.sort(out)
+	while #out > 60 do out[#out] = nil end
+	return out
+end
+
+local function Signature(skills, main, ony, oq, ot, om, ow, fr)
 	local parts = {}
 	for i, entry in ipairs(skills) do parts[i] = entry[1] .. entry[2] end
-	return table.concat(parts, ",") .. "|" .. (main or "") .. "|" .. (ony and "1" or "0") .. (ow or "") .. "|" .. (oq or "") .. "/" .. (ot or "") .. "|" .. (om or "")
+	return table.concat(parts, ",") .. "|" .. (main or "") .. "|" .. (ony and "1" or "0") .. (ow or "") .. "|" .. (oq or "") .. "/" .. (ot or "") .. "|" .. (om or "") .. "|" .. table.concat(fr or {}, ",")
 end
 
 -- Sent only when something in it changed
@@ -988,10 +1041,40 @@ function Share.UpdateMe()
 	local oq, ot, om, ow
 	if ony then ow = WearsOnyxiaKey() else oq, ot, om = OnyxiaQuests() end
 	Share.keyAt = ow
+	-- Friends only once the guild's member list is there, so a friend is not taken for someone outside it
+	local fr = ns.rosterReady and OwnFriends() or (g.profiles and g.profiles[me] and g.profiles[me].fr)
+	if fr and #fr == 0 then fr = nil end
 	local have = g.profiles and g.profiles[me]
-	if have and Signature(have.p or {}, have.main, have.ony, have.oq, have.ot, have.om, have.ow) == Signature(skills, main, ony, oq, ot, om, ow) then return end
-	Put("P", me, { p = skills, main = main, ony = ony, ow = ow, oq = oq, ot = ot, om = om })
+	if have and Signature(have.p or {}, have.main, have.ony, have.oq, have.ot, have.om, have.ow, have.fr) == Signature(skills, main, ony, oq, ot, om, ow, fr) then return end
+	Put("P", me, { p = skills, main = main, ony = ony, ow = ow, oq = oq, ot = ot, om = om, fr = fr })
 end
+
+-- Who is friends with whom: a friend either way round counts, as one of the two may not run the addon.
+-- name -> { friend = true }
+function Share.FriendMap()
+	local g, out = ns.G(), {}
+	if not g or type(g.profiles) ~= "table" then return out end
+	local function Link(a, b)
+		if a == b then return end
+		out[a] = out[a] or {}
+		out[b] = out[b] or {}
+		out[a][b], out[b][a] = true, true
+	end
+	for name, p in pairs(g.profiles) do
+		if type(p) == "table" and type(p.fr) == "table" then
+			for _, friend in ipairs(p.fr) do Link(name, friend) end
+		end
+	end
+	return out
+end
+
+-- A friend added or gone: told the guild a little later, once the list has settled
+local function FriendsChanged()
+	if not ns.rosterReady then return end
+	ns.Debounce("friends", 20, Share.UpdateMe)
+end
+ns.On("FRIENDLIST_UPDATE", FriendsChanged)
+ns.On("BN_FRIEND_INFO_CHANGED", FriendsChanged)
 
 function Share.Profile(name)
 	local g = ns.G()

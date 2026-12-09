@@ -2356,6 +2356,52 @@ do
 		check("clear table: every row is emptied, its role kept", ok == true and empty and #SO.Team().rows == size)
 		check("clear table: a member cannot", A.ns.Store.RaidClearAll() == false or A.ns.IsOfficer(A.ns.Me()))
 		SO.SetRaid(kept) Run(1)
+		-- Edit raid team: every team in one window, players dragged between rows, teams and the bench
+		local view = SO.view
+		local id2 = SO.TeamAdd(10) Run(1)
+		local t1 = SO.Team(SO.Teams()[1].id)
+		local t2 = SO.Team(id2)
+		local i1
+		for i, row in ipairs(t1.rows) do if row.p and not i1 then i1 = i end end
+		local who, role1, role2 = t1.rows[i1].p, t1.rows[i1].r, t2.rows[3].r
+		check("edit teams: a player goes to another team's open row, the roles stay with the rows", SO.TeamSwap(t1.id, i1, id2, 3) == true
+			and SO.Team(id2).rows[3].p == who and SO.Team(t1.id).rows[i1].p == nil and SO.Team(id2).rows[3].r == role2 and SO.Team(t1.id).rows[i1].r == role1)
+		check("edit teams: taken off the teams, the row stays open", SO.TeamTake(id2, 3) == true and SO.Team(id2).rows[3].p == nil and #SO.Team(id2).rows == 10)
+		check("edit teams: put back from the bench", SO.TeamPut(who, t1.id, i1) == true and SO.Team(t1.id).rows[i1].p == who)
+		check("edit teams: a member cannot", A.ns.Store.TeamSwap(t1.id, i1, id2, 3) == false or A.ns.IsOfficer(A.ns.Me()))
+		-- Friends, either way round
+		local g = O.ns.G()
+		g.profiles = g.profiles or {}
+		local friend
+		for name in pairs(O.ns.roster) do if name ~= who and (not friend or name < friend) then friend = name end end
+		g.profiles[who] = g.profiles[who] or { t = 1, p = {} }
+		g.profiles[who].fr = { friend }
+		local map = O.ns.Share.FriendMap()
+		check("edit teams: friends either way round", friend ~= nil and map[who] ~= nil and map[who][friend] == true and map[friend][who] == true)
+		-- The window: a card for every row of every team, and the bench
+		O.ns.TeamEditor.Open() Run(1)
+		local win = O.ns.TeamEditor.Frame()
+		local rows, from, to = 0, nil, nil
+		for _, t in ipairs(SO.Teams()) do rows = rows + #t.rows end
+		local teamCards = 0
+		for _, c in ipairs(O.ns.TeamEditor.Cards()) do
+			if c.id then
+				teamCards = teamCards + 1
+				if c.id == t1.id and c.at == i1 then from = c end
+				if c.id == id2 and c.at == 1 then to = c end
+			end
+		end
+		check("edit teams: the window shows every row of every team", win and win:IsShown() and teamCards == rows, teamCards .. "/" .. rows)
+		check("edit teams: a card says the player and the friends in the group", from and from.name:GetText() == who)
+		-- Click the player, click the row: the player moves there
+		O.ns.TeamEditor.Click(from, "LeftButton")
+		O.ns.TeamEditor.Click(to, "LeftButton") Run(1)
+		check("edit teams: click and click moves a player to another team", SO.Team(id2).rows[1].p == who and SO.Team(t1.id).rows[i1].p == nil)
+		SO.TeamSwap(id2, 1, t1.id, i1) Run(1)
+		win:Hide()
+		SO.TeamRemove(id2) Run(1)
+		g.profiles[who].fr = nil
+		SO.View(view) Run(1)
 	end
 	do
 		-- Add row, every way round: a team over its size still works, and only the added place can go
