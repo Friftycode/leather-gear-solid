@@ -203,6 +203,28 @@ function UI.Tip(frame, title, line)
 	frame:HookScript("OnLeave", GameTooltip_Hide)
 end
 
+-- The raids a player is saved to, for a tooltip: each with its dead bosses, when it resets, and its raid ID
+-- beside those of the rest of the team. A member saved to another ID than the team cannot join the team there.
+function UI.AddLocks(tip, locks)
+	for i, lock in ipairs(locks) do
+		if i > 1 then tip:AddLine(" ") end
+		tip:AddDoubleLine("Saved to " .. lock.r, ("%d/%d bosses dead"):format(lock.c, lock.n), C.amber[1], C.amber[2], C.amber[3], C.sec[1], C.sec[2], C.sec[3])
+		for _, boss in ipairs(lock.b or {}) do
+			tip:AddLine("|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_8:12|t " .. boss, C.text[1], C.text[2], C.text[3])
+		end
+		tip:AddLine("Resets " .. date("%a %d %b, %H:%M", lock.at), C.muted[1], C.muted[2], C.muted[3])
+		if lock.id then
+			local text, c = "Raid ID " .. ("%.0f"):format(lock.id), C.muted
+			if (lock.mates or 0) > 0 then
+				text = text .. (lock.mates == 1 and ", the same as 1 more on the team" or (", the same as %d more on the team"):format(lock.mates))
+			elseif (lock.others or 0) > 0 then
+				text, c = text .. ", not the one the rest of the team is saved to", C.bad
+			end
+			tip:AddLine(text, c[1], c[2], c[3], true)
+		end
+	end
+end
+
 -- The game's own input box. plain true is for a few lines of text, which that box cannot hold;
 -- plain "search" is the game's search box, with its magnifying glass and its clear button.
 function UI.Edit(parent, width, height, placeholder, plain)
@@ -431,7 +453,10 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 			local steps = not (id or spell) and who and self.data.steps
 			-- And a line of the page's own about this player
 			local hint = not (id or spell) and who and self.data.hint
-			if note or steps or hint then
+			-- And the raids the player is saved to, with the bosses dead there
+			local saved = not (id or spell) and who and self.data.saved
+			if saved and #saved == 0 then saved = nil end
+			if note or steps or hint or saved then
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				GameTooltip:SetText(who, ns.ClassColor(who))
 				if steps then
@@ -445,8 +470,12 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 					end
 				end
 				if hint then GameTooltip:AddLine(hint, C.sec[1], C.sec[2], C.sec[3], true) end
-				if note then
+				if saved then
 					if steps or hint then GameTooltip:AddLine(" ") end
+					UI.AddLocks(GameTooltip, saved)
+				end
+				if note then
+					if steps or hint or saved then GameTooltip:AddLine(" ") end
 					GameTooltip:AddLine(UI.NOTE, C.muted[1], C.muted[2], C.muted[3])
 					GameTooltip:AddLine(note, 1, 1, 1, true)
 				end

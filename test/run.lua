@@ -2281,6 +2281,69 @@ do
 	end
 end
 do
+	-- raid lockouts: each member's addon reads its own, sends them with the profile, and they end at the reset
+	local SO = O.ns.Store
+	SO.View(nil)
+	local saved = {}
+	for _, c in ipairs(clients) do
+		if #saved < 2 and c ~= O and c.guild == O.guild and O.ns.roster[c.name] then
+			if not SO.Placed()[c.name] then
+				for i, row in ipairs(SO.Team().rows) do if not row.p then SO.RaidPlayer(i, c.name) break end end
+				Run(5)
+			end
+			if SO.Placed()[c.name] then saved[#saved + 1] = c end
+		end
+	end
+	local function Lock(c, id, reset, locked)
+		c.env.GetNumSavedInstances = function() return 1 end
+		c.env.GetSavedInstanceInfo = function()
+			return "Onyxia's Lair", id, reset, 9, locked ~= false, false, 0, true, 40, "40 Player", 1, 1, false, 249
+		end
+		c.env.GetSavedInstanceEncounterInfo = function(_, e) return e == 1 and "Onyxia" or nil, nil, e == 1 end
+		Event(c, "UPDATE_INSTANCE_INFO") Run(5)
+		c.ns.Share.UpdateMe() Run(30)
+	end
+	local function RowOf(name)
+		O.ns.UI.Open("roster") Run(1)
+		for _, d in ipairs(O.ns.raidTable.list or {}) do if d.name == name then return d end end
+	end
+	if #saved == 2 then
+		local a, b = saved[1], saved[2]
+		local row = RowOf(a.name)
+		check("lockouts: not known until the member's addon has told, and shown as such", row ~= nil and row.savedText == "?" and row.hint ~= nil, row and row.savedText)
+		Lock(a, 777, 3 * 86400)
+		row = RowOf(a.name)
+		local p = O.ns.Share.Profile(a.name)
+		check("lockouts: saved to a raid, the raid team says which, with the boss dead there",
+			row ~= nil and row.savedText == "Onyxia 1/1" and row.saved and row.saved[1].b[1] == "Onyxia" and p and p.sv and p.sv[1].id == 777, row and row.savedText)
+		Lock(b, 777, 3 * 86400)
+		row = RowOf(a.name)
+		check("lockouts: two saved to the same raid ID count each other", row ~= nil and row.saved and row.saved[1].mates == 1 and row.savedTone == O.ns.UI.C.amber)
+		Lock(b, 888, 3 * 86400)
+		row = RowOf(b.name)
+		check("lockouts: another raid ID than the rest of the team is told apart", row ~= nil and row.saved and row.saved[1].mates == 0 and row.saved[1].others == 1 and row.savedTone == O.ns.UI.C.bad)
+		-- An ended lockout stays in the game's list, not locked: it is not a lockout
+		Lock(b, 888, 3 * 86400, false)
+		row = RowOf(b.name)
+		check("lockouts: one the game lists as ended is not counted", row ~= nil and row.savedText == "-", row and row.savedText)
+		-- The reset passes: gone by itself, without a word from the member
+		Lock(a, 777, 600)
+		check("lockouts: before the reset it is there", RowOf(a.name).savedText == "Onyxia 1/1")
+		a.env.GetSavedInstanceInfo = nil
+		Run(700)
+		row = RowOf(a.name)
+		check("lockouts: after the reset it is gone by itself", row ~= nil and row.savedText == "-" and #O.ns.Share.Locks(O.ns.Share.Profile(a.name)) == 0, row and row.savedText)
+		-- A record says only what its own member's addon sent: a copy claiming more is cleaned
+		local bad = O.ns.Share.CleanLocks({ { r = "Onyxia's Lair", at = O.ns.Now() + 100 * 86400, n = 1 }, { r = 5, at = O.ns.Now() + 60 } })
+		check("lockouts: a lockout ending too far ahead, or with no raid name, is dropped", bad ~= nil and #bad == 0)
+		for _, c in ipairs(saved) do
+			c.env.GetNumSavedInstances, c.env.GetSavedInstanceInfo, c.env.GetSavedInstanceEncounterInfo = nil, nil, nil
+		end
+	else
+		check("lockouts: two team members to test with", false, #saved)
+	end
+end
+do
 	-- the place panel: the name beside the place, and a picker of everyone that changes two places
 	local SO = O.ns.Store
 	SO.View(nil)

@@ -3047,7 +3047,7 @@ function Store.SetNote(name, text)
 	if (have and have.text or "") == text then return true end
 	local t = math.max(ns.Now(), (have and have.t or 0) + 1)
 	notes[name] = { t = t, by = me, text = text, fr = have and have.fr or nil }
-	Comm.Send({ k = "NT", r = { { n = name, t = t, by = me, x = text, f = notes[name].fr } } }, nil, "OFFICER")
+	Comm.Send({ k = "NT", r = { { n = name, t = t, by = me, x = text, f = have and (notes[name].fr or {}) or nil } } }, nil, "OFFICER")
 	ns.Fire("NOTES")
 	return true
 end
@@ -3089,7 +3089,7 @@ function Store.SetNoteFriends(name, list)
 	if table.concat(have and have.fr or {}, ",") == table.concat(list or {}, ",") then return true end
 	local t = math.max(ns.Now(), (have and have.t or 0) + 1)
 	notes[name] = { t = t, by = me, text = have and have.text or "", fr = list }
-	Comm.Send({ k = "NT", r = { { n = name, t = t, by = me, x = notes[name].text, f = list } } }, nil, "OFFICER")
+	Comm.Send({ k = "NT", r = { { n = name, t = t, by = me, x = notes[name].text, f = list or {} } } }, nil, "OFFICER")
 	ns.Fire("NOTES")
 	ns.Fire("PROFILES")
 	return true
@@ -3098,7 +3098,7 @@ end
 local function SendNotes(g, since)
 	local list = {}
 	for name, n in pairs(Notes(g)) do
-		if n.t > since then list[#list + 1] = { n = name, t = n.t, by = n.by, x = n.text, f = n.fr } end
+		if n.t > since then list[#list + 1] = { n = name, t = n.t, by = n.by, x = n.text, f = n.fr or {} } end
 	end
 	for i = 1, #list, NOTE_BATCH do
 		local batch = {}
@@ -3134,7 +3134,11 @@ ns.Listen("OFFICER_MESSAGE", function(m, sender)
 				and type(r.by) == "string" and type(r.x) == "string" then
 				local have = notes[r.n]
 				if not have or have.t < r.t then
-					notes[r.n] = { t = r.t, by = Name(r.by), text = Trim(r.x, NOTE_MAX) or "", fr = CleanFriends(r.f) }
+					-- Friends always go with a note, an empty list when there are none. A note with no list at all
+					-- comes from an older version that does not know them: it keeps the friends already set.
+					local fr = CleanFriends(r.f)
+					if r.f == nil and have then fr = have.fr end
+					notes[r.n] = { t = r.t, by = Name(r.by), text = Trim(r.x, NOTE_MAX) or "", fr = fr }
 					changed = true
 				end
 			end

@@ -805,6 +805,11 @@ do
 			local onyxia = who and Share.OnyxiaText(profile, "Yes", "Not known")
 			Set("Onyxia key", onyxia, (onyxia == "Yes" or onyxia == "Worn") and C.good or (onyxia == "In bag" or onyxia == "In bank") and C.amber or C.muted)
 			Set("Raid lead", who and (row.ld and "Yes" or "No"), row.ld and C.accent or C.muted)
+			-- Saved to a raid, beside the rest of the team: another raid ID than theirs is a raid with another group
+			local locks, alone = Share.TeamLocks(who, Share.LockCounts(raid and raid.rows))
+			card.savedLocks = locks
+			Set("Saved", who and (not locks and "Not known" or #locks == 0 and "No" or Share.LocksText(locks)),
+				alone and C.bad or locks and #locks > 0 and C.amber or C.muted)
 			local professions = who and Share.ProfessionText(who) or ""
 			Set("Professions", professions ~= "" and professions or "Not known", professions == "" and C.muted or nil)
 			-- The friends read as names in their class colors; Change opens the box to type them in
@@ -1292,9 +1297,9 @@ do
 			value:SetWordWrap(false)
 			card.info[key], card.tiles[key] = value, f
 		end
-		local SHEET_Y, SHEET_H = -66, 26 + 5 * LINE_H + 6
+		local SHEET_Y, SHEET_H = -66, 26 + 6 * LINE_H + 6
 		local COLUMNS = {
-			{ "In the raid", { { "Team", "Team" }, { "Row", "Place" }, { "Role", "Role" }, { "Raid lead", "Raid lead" }, { "Attendance", "Attendance" } } },
+			{ "In the raid", { { "Team", "Team" }, { "Row", "Place" }, { "Role", "Role" }, { "Raid lead", "Raid lead" }, { "Attendance", "Attendance" }, { "Saved", "Saved" } } },
 			{ "In the guild", { { "Rank", "Rank" }, { "Level", "Level" }, { "Main or alt", "Main or alt" }, { "Status", "Status" }, { "Onyxia key", "Onyxia key" } } },
 		}
 		for c, column in ipairs(COLUMNS) do
@@ -1303,6 +1308,18 @@ do
 			if c == 2 then card.whoOnly[#card.whoOnly + 1] = s end
 			for i, f in ipairs(column[2]) do Field(s, f[1], f[2], -26 - (i - 1) * LINE_H) end
 		end
+
+		-- The Saved line tells the raids and bosses under the mouse
+		local savedLine = card.tiles.Saved
+		savedLine:EnableMouse(true)
+		savedLine:SetScript("OnEnter", function(self)
+			local locks = card.savedLocks
+			if not locks or #locks == 0 then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			UI.AddLocks(GameTooltip, locks)
+			GameTooltip:Show()
+		end)
+		savedLine:SetScript("OnLeave", GameTooltip_Hide)
 
 		-- Professions, on one line
 		local PROF_Y = SHEET_Y - SHEET_H - GAP

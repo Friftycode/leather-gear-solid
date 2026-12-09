@@ -68,6 +68,9 @@ do
 		end
 		local count = { Tank = { 0, 0 }, ["Off-tank"] = { 0, 0 }, Healer = { 0, 0 }, DPS = { 0, 0 } }
 		local signed, on = 0, 0
+		-- How many of the team are saved to each raid, and to each raid ID: one saved with another group has
+		-- an ID of their own, and cannot come into the team's raid until the reset
+		local ids = Share.LockCounts(raid and raid.rows or places)
 		-- Looked at whole, a team of more than ten shows each group of ten under its own heading
 		local whole = raid and not Store.part and #places > 10
 		local groupHead
@@ -88,7 +91,11 @@ do
 				online = row.p == me or (m and m.online) or false
 				if online then on = on + 1 end
 			end
+			local locks, alone = Share.TeamLocks(row.p, ids)
 			rows[#rows + 1] = {
+				saved = locks, savedTone = alone and C.bad or locks and #locks > 0 and C.amber or C.muted,
+				savedText = not row.p and "" or not locks and "?" or #locks == 0 and "-" or Share.LocksText(locks),
+				hint = row.p and not locks and "Saved raids not known: their Leather Gear Solid is older than this one, or not on." or nil,
 				role = row.r, name = row.p, player = row.p or "Open", online = online,
 				lead = row.ld and "Raid lead" or "", spec = Store.RowSpec(row) or "", wanted = ns.WantedText(row),
 				wish = not row.p and "" or wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty",
@@ -158,7 +165,8 @@ do
 			{ key = "player", title = "Player" },
 			{ key = "lead", title = "", w = 58, color = C.accent },
 			{ key = "spec", title = "Spec", w = 96 },
-			{ key = "wanted", title = "Class", w = 190 },
+			{ key = "wanted", title = "Class", w = 110 },
+			{ key = "savedText", title = "Saved", w = 80 },
 			{ key = "wish", title = "Wishlist", w = 64 },
 		}, ROW_H, {
 			empty = "The guild has no raid team yet. Officers set it up under Officers, Raid team.",
@@ -177,6 +185,8 @@ do
 				end
 				local wc = d.wish == "Empty" and C.amber or C.sec
 				row.cells.wish:SetTextColor(wc[1], wc[2], wc[3])
+				local sc = d.savedTone or C.muted
+				row.cells.savedText:SetTextColor(sc[1], sc[2], sc[3])
 			end,
 		})
 		list:SetPoint("TOPLEFT", 0, -top)

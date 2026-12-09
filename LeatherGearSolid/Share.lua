@@ -879,8 +879,10 @@ Define({
 		local mask = type(r.om) == "string" and total and #r.om == total and not r.om:find("[^01]") and r.om or nil
 		-- ow: where the key is. 1 worn, 0 in a bag, 2 in the bank
 		local worn = r.ony == true and (r.ow == 1 or r.ow == 0 or r.ow == 2) and r.ow or nil
-		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil, ow = worn, oq = done, ot = total, om = mask }
+		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil, ow = worn, oq = done, ot = total, om = mask, sv = Share.CleanLocks(r.sv) }
 	end,
+	-- An older version passes the profile on without the raids the member is saved to
+	fuller = function(have, rec) return have.sv == nil and rec.sv ~= nil end,
 })
 
 -- Classic lists professions as skill lines; a folded header hides them, so it is opened and folded again
@@ -967,10 +969,13 @@ local function OnyxiaQuests()
 	return done, #chain, table.concat(mask)
 end
 
-local function Signature(skills, main, ony, oq, ot, om, ow)
+local function Signature(skills, main, ony, oq, ot, om, ow, sv)
 	local parts = {}
 	for i, entry in ipairs(skills) do parts[i] = entry[1] .. entry[2] end
+	local saved = {}
+	for i, lock in ipairs(sv or {}) do saved[i] = lock.r .. ":" .. (lock.id or "") .. ":" .. lock.at .. ":" .. lock.c end
 	return table.concat(parts, ",") .. "|" .. (main or "") .. "|" .. (ony and "1" or "0") .. (ow or "") .. "|" .. (oq or "") .. "/" .. (ot or "") .. "|" .. (om or "")
+		.. "|" .. (sv and table.concat(saved, ",") or "?")
 end
 
 -- Sent only when something in it changed
@@ -989,8 +994,10 @@ function Share.UpdateMe()
 	if ony then ow = WearsOnyxiaKey() else oq, ot, om = OnyxiaQuests() end
 	Share.keyAt = ow
 	local have = g.profiles and g.profiles[me]
-	if have and Signature(have.p or {}, have.main, have.ony, have.oq, have.ot, have.om, have.ow) == Signature(skills, main, ony, oq, ot, om, ow) then return end
-	Put("P", me, { p = skills, main = main, ony = ony, ow = ow, oq = oq, ot = ot, om = om })
+	-- Until the game has said which raids this character is saved to, what was sent before stands
+	local sv = Share.CleanLocks(Share.ownLocks) or (have and Share.CleanLocks(have.sv))
+	if have and Signature(have.p or {}, have.main, have.ony, have.oq, have.ot, have.om, have.ow, Share.CleanLocks(have.sv)) == Signature(skills, main, ony, oq, ot, om, ow, sv) then return end
+	Put("P", me, { p = skills, main = main, ony = ony, ow = ow, oq = oq, ot = ot, om = om, sv = sv })
 end
 
 -- Friends ---------------------------------------------------------------------
@@ -1419,3 +1426,146 @@ ns.On("BAG_UPDATE_DELAYED", function()
 	-- Got or lost, or moved between a bag and the bank
 	if has ~= (Share.hadKey == true) or (has and WearsOnyxiaKey() ~= Share.keyAt) then ns.Debounce("profile", 5, Share.UpdateMe) end
 end)
+
+-- Raid lockouts ----------------------------------------------------------------
+-- Which raids the member is saved to, and which bosses are dead there. Only the member's own game can tell, so
+-- each addon reads its own and sends it with the profile. A lockout keeps the time it ends, so it is gone at
+-- the reset by itself, whether the member logs in again or not, whatever day the reset falls on.
+-- sv nil: not known (no addon, or an older one). sv {}: known, and saved to nothing.
+
+local LOCKS_MAX, BOSSES_MAX = 8, 20
+
+-- One lockout as it may be kept: the raid's name, its raid ID, when it ends, how many bosses and which are dead
+local function CleanLock(l, now)
+	if type(l) ~= "table" then return nil end
+	local name, at = Text(l.r, 40), math.floor(tonumber(l.at) or 0)
+	if not name or at <= now or at > now + 40 * DAY then return nil end
+	local total = math.max(0, math.min(BOSSES_MAX, math.floor(tonumber(l.n) or 0)))
+	local bosses = {}
+	if type(l.b) == "table" then
+		for i = 1, BOSSES_MAX do
+			local boss = Text(l.b[i], 40)
+			if not boss then break end
+			bosses[i] = boss
+		end
+	end
+	local id = tonumber(l.id)
+	local dead = math.max(#bosses, math.min(total, math.floor(tonumber(l.c) or 0)))
+	return { r = name, id = id and id > 0 and id < 2 ^ 53 and math.floor(id) or nil, at = at, n = math.max(total, dead), c = dead, b = bosses }
+end
+
+-- The lockouts still running, sorted by raid; nil when the list is not one
+function Share.CleanLocks(list)
+	if type(list) ~= "table" then return nil end
+	local out, now = {}, ns.Now()
+	for i = 1, LOCKS_MAX do
+		if list[i] == nil then break end
+		out[#out + 1] = CleanLock(list[i], now)
+	end
+	-- In one order whatever order they came in, so the same lockouts are never taken for a change
+	table.sort(out, function(a, b)
+		if a.r ~= b.r then return a.r < b.r end
+		if (a.id or 0) ~= (b.id or 0) then return (a.id or 0) < (b.id or 0) end
+		return a.at < b.at
+	end)
+	return out
+end
+
+-- What the game says this character is saved to. nil while the game cannot tell.
+local function ReadLocks()
+	if type(GetNumSavedInstances) ~= "function" or type(GetSavedInstanceInfo) ~= "function" then return nil end
+	local secret = type(issecretvalue) == "function" and issecretvalue
+	local ok, out = pcall(function()
+		local list, now = {}, ns.Now()
+		for i = 1, math.min(40, tonumber(GetNumSavedInstances()) or 0) do
+			local name, id, reset, _, locked, extended, _, isRaid, _, _, total, killed = GetSavedInstanceInfo(i)
+			if secret and (secret(name) or secret(id) or secret(reset) or secret(total) or secret(killed)) then error("secret") end
+			reset = tonumber(reset) or 0
+			-- An ended lockout stays in the game's list until the next login, marked as not locked
+			if type(name) == "string" and isRaid and (locked or extended) and reset > 0 and #list < LOCKS_MAX then
+				local bosses = {}
+				total = math.floor(tonumber(total) or 0)
+				if type(GetSavedInstanceEncounterInfo) == "function" then
+					for e = 1, math.min(total, BOSSES_MAX) do
+						local boss, _, dead = GetSavedInstanceEncounterInfo(i, e)
+						if dead and type(boss) == "string" and boss ~= "" then bosses[#bosses + 1] = boss end
+					end
+				end
+				-- To the minute: the same lockout read twice is the same lockout, and is not sent again
+				list[#list + 1] = { r = name, id = tonumber(id), at = math.floor((now + reset) / 60 + 0.5) * 60, n = total, c = math.max(#bosses, tonumber(killed) or 0), b = bosses }
+			end
+		end
+		return list
+	end)
+	return ok and out or nil
+end
+
+-- Asked of the server, answered by UPDATE_INSTANCE_INFO
+local function AskLocks()
+	if type(RequestRaidInfo) == "function" then pcall(RequestRaidInfo) end
+end
+-- At login, and after each loading screen: leaving a raid is one
+ns.On("PLAYER_ENTERING_WORLD", function() ns.After(8, AskLocks) end)
+-- A boss killed saves the whole group to the raid; the game knows a moment later
+for _, event in ipairs({ "BOSS_KILL", "ENCOUNTER_END" }) do
+	ns.On(event, function() ns.Debounce("locks", 6, AskLocks) end)
+end
+ns.On("UPDATE_INSTANCE_INFO", function()
+	local read = ReadLocks()
+	if not read then return end
+	Share.ownLocks = read
+	if Share.started then ns.Debounce("profile", 3, Share.UpdateMe) end
+end)
+
+-- The lockouts of a member: nil when not known, else those not yet reset
+function Share.Locks(profile)
+	return profile and Share.CleanLocks(profile.sv) or nil
+end
+
+-- How many of a team are saved to each raid and to each raid ID. The whole team, each player once, even
+-- where the page shows a part of it or the player has a place in both teams of a forty.
+function Share.LockCounts(rows)
+	local ids, seen = {}, {}
+	for _, row in ipairs(rows or {}) do
+		if row.p and not seen[row.p] then
+			seen[row.p] = true
+			for _, lock in ipairs(Share.Locks(Share.Profile(row.p)) or {}) do
+				local key = lock.r .. ":" .. tostring(lock.id)
+				ids[key] = (ids[key] or 0) + 1
+				ids[lock.r] = (ids[lock.r] or 0) + 1
+			end
+		end
+	end
+	return ids
+end
+
+-- A player's lockouts, each with how many more of the team share its raid ID and how many are saved to the
+-- raid on another ID. true as the second value when this player is on an ID none of the rest has.
+function Share.TeamLocks(name, ids)
+	local locks = name and Share.Locks(Share.Profile(name))
+	local alone = false
+	for _, lock in ipairs(locks or {}) do
+		local same = ids[lock.r .. ":" .. tostring(lock.id)] or 1
+		lock.mates, lock.others = same - 1, (ids[lock.r] or same) - same
+		if lock.mates == 0 and lock.others > 0 then alone = true end
+	end
+	return locks, alone
+end
+
+-- A raid's name short enough for a column
+function Share.RaidShort(name)
+	local lower = tostring(name or ""):lower()
+	if lower:find("onyxia", 1, true) then return "Onyxia" end
+	if lower:find("barrow", 1, true) then return "Barrow" end
+	if lower:find("hyjal", 1, true) then return "Hyjal" end
+	return (tostring(name or ""):match("^(%S+)")) or ""
+end
+
+-- One raid with how many bosses are dead, more than one by name only. "" when saved to nothing.
+function Share.LocksText(locks)
+	if not locks or #locks == 0 then return "" end
+	if #locks == 1 then return ("%s %d/%d"):format(Share.RaidShort(locks[1].r), locks[1].c, locks[1].n) end
+	local parts = {}
+	for i, lock in ipairs(locks) do parts[i] = Share.RaidShort(lock.r) end
+	return table.concat(parts, ", ")
+end
