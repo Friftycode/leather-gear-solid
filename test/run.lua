@@ -1579,11 +1579,11 @@ do
 		check("recipes page: the recipes someone knows, by name, with who knows them", Rows() == "Bolt of Runecloth,Dreamweave Circlet,Mooncloth"
 			and page.list.list[3].who:find("Mira Dale", 1, true) ~= nil and page.list.list[3].who:find("Olaf Reed", 1, true) ~= nil and page.list.list[3].tip == 14342
 			and page.list.list[1].who:find("Olaf Reed", 1, true) == nil)
-		check("recipes page: how many are known and how many nobody knows", page.modes[1].text:GetText() == "Known 3" and page.modes[2].text:GetText() == "Missing " .. (total - 3) and page.modes[1].lit and not page.modes[2].lit)
+		check("recipes page: how many are known and how many nobody knows", page.label(false) == "Known 3" and page.label(true) == "Missing " .. (total - 3) and not page.missing())
 		check("recipes page: how many can make it, and every one of them under the recipe's tooltip", page.list.list[3].count == 2 and page.list.list[3].tipLines[1]:find("Can make (2)", 1, true) ~= nil
 			and #page.list.list[3].tipLines == 3 and page.list.list[1].tipLines ~= nil)
 		check("recipes page: a short list has no scroll bar", not page.list.scrollBar:IsShown())
-		page.modes[2].handlers.OnClick(page.modes[2]) Run(1)
+		page.show(true) Run(1)
 		check("recipes page: a long list has a scroll bar", page.list.scrollBar:IsShown())
 		do
 			local thumb, down = page.list.scrollThumb, true
@@ -1611,8 +1611,8 @@ do
 			check("recipes page: one line an item, however many recipes make it", not twice and #page.list.list + 3 == n)
 			total = n
 		end
-		check("recipes page: one click lists what nobody knows yet", #page.list.list == total - 3 and page.list.list[1].who == "" and page.modes[2].lit and not Rows():find("Mooncloth,", 1, true))
-		page.modes[1].handlers.OnClick(page.modes[1]) Run(1)
+		check("recipes page: one click lists what nobody knows yet", #page.list.list == total - 3 and page.list.list[1].who == "" and page.missing() and not Rows():find("Mooncloth,", 1, true))
+		page.show(false) Run(1)
 		page.search:SetText("olaf") Run(1)
 		check("recipes page: a member's name finds what that member can make", Rows() == "Mooncloth")
 		page.search:SetText("circlet") Run(1)

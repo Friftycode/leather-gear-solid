@@ -933,9 +933,14 @@ end
 -- own addon tells. The recipes nobody knows yet are one click away.
 
 do
-	local list, search, foot, pick
+	local list, search, foot, pick, state
 	local chips, modes = {}, {}
 	local missing = false
+	-- How many lines are known and missing in the profession picked, for the Known / Missing dropdown
+	local counts = { 0, 0 }
+	local function StateText(isMissing)
+		return isMissing and ("Missing " .. counts[2]) or ("Known " .. counts[1])
+	end
 	local MUTED = "|cff8c8577"
 
 	local function Online(name)
@@ -1077,10 +1082,17 @@ do
 		end
 		list.empty:SetText(find ~= "" and "No match." or missing and "Nothing missing." or "No recipes known yet.")
 		list:SetData(rows)
-		modes[1].text:SetText("Known " .. known)
-		modes[2].text:SetText("Missing " .. lacking)
-		UI.Lit(modes[1], not missing)
-		UI.Lit(modes[2], missing)
+		counts[1], counts[2] = known, lacking
+		if modes[1] then
+			modes[1].text:SetText(StateText(false))
+			modes[2].text:SetText(StateText(true))
+			UI.Lit(modes[1], not missing)
+			UI.Lit(modes[2], missing)
+		end
+		if state then
+			pcall(state.GenerateMenu, state)
+			state:Relabel()
+		end
 		if pick then
 			pcall(pick.GenerateMenu, pick)
 			pick:Relabel()
@@ -1114,18 +1126,33 @@ do
 			end
 			x, y = PAD, y - 28
 		end
-		search = UI.Edit(page, 190, 22, "Recipe or member", "search")
-		search:SetPoint("TOPLEFT", x + 4, y + 3)
-		search:HookScript("OnTextChanged", function() UI.Refresh() end)
-		for i, isMissing in ipairs({ false, true }) do
-			local chip = UI.Button(page, "", 92, 22, "chip")
-			chip:SetPoint("TOPLEFT", x + 204 + (i - 1) * 96, y + 3)
-			chip:SetScript("OnClick", function()
-				missing = isMissing
-				UI.Refresh()
-			end)
-			modes[i] = chip
+		-- Known or Missing: a dropdown next to the profession's, Known first; chips where the client has none
+		state = pick and UI.Dropdown(page, 130, function(root)
+			for _, isMissing in ipairs({ false, true }) do
+				root:CreateRadio(StateText(isMissing), function() return missing == isMissing end, function()
+					missing = isMissing
+					UI.Refresh()
+				end)
+			end
+		end, function() return StateText(missing) end)
+		local searchX = x + 4
+		if state then
+			state:SetPoint("TOPLEFT", x, -4)
+			searchX = x + 150
+		else
+			for i, isMissing in ipairs({ false, true }) do
+				local chip = UI.Button(page, "", 92, 22, "chip")
+				chip:SetPoint("TOPLEFT", x + 204 + (i - 1) * 96, y + 3)
+				chip:SetScript("OnClick", function()
+					missing = isMissing
+					UI.Refresh()
+				end)
+				modes[i] = chip
+			end
 		end
+		search = UI.Edit(page, 190, 22, "Recipe or member", "search")
+		search:SetPoint("TOPLEFT", searchX, y + 3)
+		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		foot = UI.Note(page, "")
 		foot:SetPoint("TOPRIGHT", -PAD, y - 3)
 		local top = -y + 26
@@ -1150,7 +1177,14 @@ do
 			end,
 		})
 		list:SetPoint("TOPLEFT", 0, -top)
-		ns.recipesPage = { list = list, modes = modes, search = search }
+		ns.recipesPage = {
+			list = list, modes = modes, search = search, state = state,
+			label = StateText, missing = function() return missing end,
+			show = function(isMissing)
+				missing = isMissing
+				UI.Refresh()
+			end,
+		}
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
