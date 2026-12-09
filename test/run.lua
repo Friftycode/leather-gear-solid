@@ -1783,7 +1783,7 @@ do
 		del.handlers.OnClick(del, "LeftButton") Run(1)
 		local box = O.ns.UI.confirmBox
 		check("delete team: asks first, naming the team and its players", box:IsShown() and rawget(box.title, "text") == ("Delete %s?"):format(SO.Team(b).name) and SO.Team(b) ~= nil
-			and rawget(box.detail, "text"):find("players lose their places", 1, true) ~= nil)
+			and rawget(box.detail, "text"):find("players lose their rows", 1, true) ~= nil)
 		box.no.handlers.OnClick(box.no) Run(1)
 		check("delete team: Cancel keeps it", not box:IsShown() and SO.Team(b).id == b)
 		del.handlers.OnClick(del, "LeftButton") Run(1)
@@ -2337,14 +2337,32 @@ do
 				and #SO.Team().rows[n].c == 0 and SO.RowSpec(SO.Team().rows[n]) == nil and SO.Team().rows[n].r == role)
 			check("clear: a member cannot", A.ns.Store.RaidClear(1) == false or A.ns.IsOfficer(A.ns.Me()))
 		end
-		check("clear: the panel's button clears the place, it removes none", card.clear ~= nil and card.clear.text:GetText() == "Clear place")
+		check("clear: the panel's button clears the place, it removes none", card.clear ~= nil and card.clear.text:GetText() == "Clear row")
+		-- The whole table: every row emptied, each role kept, the size the same
+		local roles, size = {}, #SO.Team().rows
+		local kept = {}
+		for i, row in ipairs(SO.Team().rows) do
+			roles[i] = row.r
+			local copy = {}
+			for k, v in pairs(row) do copy[k] = type(v) == "table" and { unpack(v) } or v end
+			kept[i] = copy
+		end
+		SO.RaidClass(1, "Mage") SO.RaidSpec(1, "Frost")
+		local ok = SO.RaidClearAll() Run(1)
+		local empty = true
+		for i, row in ipairs(SO.Team().rows) do
+			if row.p or #row.c > 0 or SO.RowSpec(row) or row.r ~= roles[i] then empty = false end
+		end
+		check("clear table: every row is emptied, its role kept", ok == true and empty and #SO.Team().rows == size)
+		check("clear table: a member cannot", A.ns.Store.RaidClearAll() == false or A.ns.IsOfficer(A.ns.Me()))
+		SO.SetRaid(kept) Run(1)
 	end
 	do
-		-- Add a place, every way round: a team over its size still works, and only the added place can go
+		-- Add row, every way round: a team over its size still works, and only the added place can go
 		local size = #SO.Team().rows
 		check("places: a whole team has no place to take away", SO.Extra() == 0 and not card.extra:IsShown())
 		local n = SO.RaidAdd() Run(1)
-		check("places: Add a place makes the team one larger, and that one can be taken away", n == size + 1 and #SO.Team().rows == size + 1 and SO.Extra() == 1)
+		check("places: Add row makes the team one larger, and that one can be taken away", n == size + 1 and #SO.Team().rows == size + 1 and SO.Extra() == 1)
 		local parts, last = SO.Parts(SO.Team()), nil
 		for _, part in ipairs(parts) do if part.key:sub(1, 1) == "g" then last = part end end
 		check("places: the extra place is in a group of its own, and every group is found", last ~= nil and last.first == size + 1 and last.last == size + 1)
@@ -2362,7 +2380,7 @@ do
 		check("places: taken away, the team is its size again", #SO.Team().rows == size and SO.Extra() == 0)
 		SO.View(nil)
 	end
-	check("place panel: the player's name stands beside the place's number", card.title:GetText() == "Place " .. a and card.who:GetText() == SO.Team().rows[a].p)
+	check("place panel: the player's name stands beside the place's number", card.title:GetText() == "Row " .. a and card.who:GetText() == SO.Team().rows[a].p)
 	card.pick:Click() Run(1)
 	local list, seenSelf, placedAfter = card.members.list, false, true
 	for i, d in ipairs(list) do
@@ -2372,7 +2390,7 @@ do
 	check("place panel: the picker lists the guild, not the player already here, those without a place first", card.popup:IsShown() and #list > 3 and not seenSelf and placedAfter, #list)
 	local withPlace
 	for _, d in ipairs(list) do if d.placed then withPlace = d break end end
-	check("place panel: each line says where the member stands now", withPlace ~= nil and withPlace.where:find(", place ", 1, true) ~= nil and list[1].where ~= nil)
+	check("place panel: each line says where the member stands now", withPlace ~= nil and withPlace.where:find(", row ", 1, true) ~= nil and list[1].where ~= nil)
 	local pickedName = list[1].name
 	for _, r in ipairs(card.members.rows) do
 		if rawget(r, "data") == list[1] then r:Click("LeftButton") break end

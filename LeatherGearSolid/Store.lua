@@ -1515,7 +1515,7 @@ function Store.RaidSwap(i, text)
 	return true
 end
 
--- How many places the team being looked at has over a whole ten, twenty or forty: the ones Add a place put
+-- How many places the team being looked at has over a whole ten, twenty or forty: the ones Add row put
 -- there. Only those can be taken away again, so a team is never left short of its size.
 function Store.Extra()
 	if Store.view == FORTY then return 0 end
@@ -1534,6 +1534,17 @@ function Store.RaidClear(i)
 		if not row then return false end
 		Remember(row)
 		row.p, row.pc, row.pl, row.ld, row.sp, row.c, row.s = nil, nil, nil, nil, nil, {}, {}
+	end)
+end
+
+-- Every place of the team emptied and kept, as Clear row does one at a time: the roles and the rows stay
+function Store.RaidClearAll()
+	return Edit(function(rows)
+		if #rows == 0 then return false end
+		for _, row in ipairs(rows) do
+			Remember(row)
+			row.p, row.pc, row.pl, row.ld, row.sp, row.c, row.s = nil, nil, nil, nil, nil, {}, {}
+		end
 	end)
 end
 
@@ -1661,7 +1672,7 @@ _G.LeatherGearSolidTeamsForRecruiter = function()
 end
 
 -- The guild's teams are what this addon holds: what an officer changes here is how they stand. The
--- Recruiter's teams come over only when an officer asks for them, with Import Recruiter or by this call.
+-- Recruiter's teams come over only when an officer asks for them, through this call.
 _G.LeatherGearSolidImportRecruiter = function()
 	return Store.ImportRecruiter()
 end

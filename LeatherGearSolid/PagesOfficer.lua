@@ -19,7 +19,7 @@ end
 -- in it. Nothing is typed to place a player: you click the place, then the member.
 
 do
-	local slots, members, card, teamEdit, count, search, importButton, mainChip, removeTeam, pick, addPlace
+	local slots, members, card, teamEdit, count, search, mainChip, removeTeam, pick, addPlace, clearTeam
 	local roleButtons, classChips, teamChips, addChips = {}, {}, {}, {}
 	local picked, loaded
 	-- The teams sit on a strip of their own above the places
@@ -85,12 +85,19 @@ do
 		if not picked and #places > 0 then picked = 1 end
 		slots:SetData(rows)
 		count:SetText(signed .. " of " .. #places .. " filled")
-		importButton:SetShown(Store.HasRecruiter())
 		-- A forty is its two teams, and forty places is the most
 		addPlace:SetOn(raid ~= nil and not forty and #places < 40)
+		-- Named for the team, as wide as its name needs
+		clearTeam:SetShown(raid ~= nil)
+		if raid then
+			clearTeam.text:SetText(("Clear %s table"):format(raid.name or "team"))
+			local wide = clearTeam.text:GetStringWidth()
+			clearTeam:SetWidth(math.max(130, (type(wide) == "number" and wide or 0) + 32))
+			clearTeam:SetOn(signed > 0)
+		end
 
 		local row = Row()
-		card.title:SetText(row and ("Place " .. picked) or "No place picked")
+		card.title:SetText(row and ("Row " .. picked) or "No row selected")
 		-- Who plays it stands beside the place's number
 		card.who:SetText(row and (row.p or "Open") or "")
 		if row and row.p then card.who:SetTextColor(ns.ClassColor(row.p)) else card.who:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
@@ -117,7 +124,7 @@ do
 			card.noteBox:SetShown(row.p ~= nil)
 			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
 			card.pickLabel:SetText(row.p and "Swap with another raider" or "Put a guild member here")
-			-- A place Add a place put there over the team's size can be taken away again; no other can
+			-- A place Add row put there over the team's size can be taken away again; no other can
 			card.extra:SetShown(Store.Extra() > 0)
 			card.remove:SetOn(row.p ~= nil)
 			card.lead:SetOn(row.p ~= nil)
@@ -146,7 +153,7 @@ do
 				-- Without a place: the spec the officers last set for the player
 				local known = not at and Share.Raider(name)
 				local what = at and at.spec or (known and known.sp) or m.class or ""
-				local place = at and (at.team .. ", place " .. at.at) or "Not placed"
+				local place = at and (at.team .. ", row " .. at.at) or "No row"
 				if find == "" or (name .. " " .. (m.class or "") .. " " .. what .. " " .. place):lower():find(find, 1, true) then
 					list[#list + 1] = {
 						name = name, player = name, what = what, where = place, online = m.online, placed = at ~= nil,
@@ -218,7 +225,7 @@ do
 			local players = 0
 			for _, row in ipairs(team.rows) do if row.p then players = players + 1 end end
 			UI.Confirm(("Delete %s?"):format(team.name),
-				players > 0 and ("Its %d %s lose their places in it."):format(players, players == 1 and "player" or "players") or "It has nobody placed in it.",
+				players > 0 and ("Its %d %s lose their rows in it."):format(players, players == 1 and "player" or "players") or "It has nobody in it.",
 				"Delete team", function()
 					if Store.TeamRemove(team.id) then picked, loaded = nil, nil end
 				end)
@@ -262,7 +269,7 @@ do
 			chip:SetScript("OnClick", function()
 				if Store.TeamAdd(size) then picked, loaded = nil, nil end
 			end)
-			UI.Tip(chip, "New team", size .. " places")
+			UI.Tip(chip, "New team", size .. " rows")
 			addChips[i] = chip
 		end
 		local strip = UI.Line(page)
@@ -279,7 +286,7 @@ do
 			{ key = "player", title = "Player" },
 			{ key = "spec", title = "Spec", w = 84, font = "small", color = C.sec },
 		}, 18, {
-			empty = "No places yet. Add the first one below.",
+			empty = "No rows yet. Add the first one below.",
 			selected = function(d) return d.n == picked end,
 			onClick = function(d)
 				picked, loaded = d.n, nil
@@ -314,21 +321,27 @@ do
 		})
 		slots:SetPoint("TOPLEFT", 0, -38 - TOP)
 		ns.officerSlots = slots
-		local add = UI.Button(page, "Add a place", 110, 22, "primary")
+		local add = UI.Button(page, "Add row", 110, 22, "primary")
 		addPlace = add
 		add:SetPoint("BOTTOMLEFT", PAD, 7)
 		add:SetScript("OnClick", function()
 			local n = Store.RaidAdd()
 			if n then picked, loaded = n, nil end
 		end)
-		importButton = UI.Button(page, "Import Recruiter", 130, 22)
-		importButton:SetPoint("BOTTOMLEFT", PAD + 116, 7)
-		importButton:SetScript("OnClick", function()
-			UI.Confirm("Import the teams from the Recruiter?", "Every team here is replaced by the teams in your Recruiter addon.", "Import", function()
-				if Store.ImportRecruiter() then picked, loaded = nil, nil end
-			end)
+		-- Every player, class wanted and spec of the team goes; the roles and the rows stay
+		clearTeam = UI.Button(page, "Clear table", 130, 22)
+		clearTeam:SetPoint("BOTTOMLEFT", PAD + 116, 7)
+		clearTeam:SetScript("OnClick", function()
+			local team = Store.Team()
+			if not team then return end
+			local name = team.name or "team"
+			UI.Confirm(("Clear %s table?"):format(name),
+				("Every player, class wanted and spec in %s is cleared. The roles stay, and so do the rows."):format(name),
+				"Clear table", function()
+					if Store.RaidClearAll() then loaded = nil end
+				end)
 		end)
-		UI.Tip(importButton, "Import from the Recruiter addon", "Replaces the teams here with the Recruiter's. Nothing comes over by itself.")
+		UI.Tip(clearTeam, "Clear the table", "Empties every row of this team. The roles stay, so the team keeps its shape.")
 		local edge = UI.Line(page)
 		edge:SetWidth(1)
 		edge:SetPoint("TOPLEFT", SLOT_W, -TOP)
@@ -341,7 +354,7 @@ do
 		card:SetSize(RIGHT_W, H - TOP)
 		card.title = UI.Text(card, "title", C.accent)
 		card.title:SetPoint("TOPLEFT", 0, -10)
-		card.empty = UI.Note(card, "No place picked.")
+		card.empty = UI.Note(card, "No row selected.")
 		card.empty:SetPoint("TOPLEFT", 0, -46)
 		local body = CreateFrame("Frame", nil, card)
 		body:SetAllPoints()
@@ -355,35 +368,35 @@ do
 		card.tag:SetPoint("LEFT", card.who, "RIGHT", 10, -1)
 		-- The place emptied and kept, so the team keeps its size: alone at the bottom right, away from the
 		-- everyday buttons
-		local clear = UI.Button(body, "Clear place", 110, 22)
+		local clear = UI.Button(body, "Clear row", 110, 22)
 		clear:SetPoint("BOTTOMRIGHT", -2, 8)
 		clear:SetScript("OnClick", function()
 			local row, at = Row(), picked
 			if not row then return end
-			UI.Confirm(("Clear place %d?"):format(at),
-				("%s. The classes wanted and the spec are cleared too. The place stays in the team as an open %s place."):format(
+			UI.Confirm(("Clear row %d?"):format(at),
+				("%s. The classes wanted and the spec are cleared too. The row stays in the team as an open %s row."):format(
 					row.p and (row.p .. " is taken off it") or "Nobody is on it", row.r),
-				"Clear place", function()
+				"Clear row", function()
 					Store.RaidClear(at)
 					loaded = nil
 				end)
 		end)
-		UI.Tip(clear, "Clear this place", "The player, the classes wanted and the spec go. The place stays, so the team keeps its size.")
+		UI.Tip(clear, "Clear this row", "The player, the classes wanted and the spec go. The row stays, so the team keeps its size.")
 		card.clear = clear
 		-- Only while the team has more places than a ten or a twenty: the place picked goes, back to its size
-		card.extra = UI.Button(body, "Remove extra place", 140, 22)
+		card.extra = UI.Button(body, "Remove extra row", 140, 22)
 		card.extra:SetPoint("BOTTOMLEFT", 0, 8)
 		card.extra:SetScript("OnClick", function()
 			local row, at = Row(), picked
 			if not row or Store.Extra() <= 0 then return end
-			UI.Confirm(("Remove place %d?"):format(at),
-				("The team has %d more than its size. The %s place%s goes, and the places under it move up."):format(Store.Extra(), row.r, row.p and (" of " .. row.p) or ""),
-				"Remove place", function()
+			UI.Confirm(("Remove row %d?"):format(at),
+				("The team has %d more than its size. The %s row%s goes, and the rows under it move up."):format(Store.Extra(), row.r, row.p and (" of " .. row.p) or ""),
+				"Remove row", function()
 					if Store.Extra() > 0 then Store.RaidRemove(at) end
 					loaded = nil
 				end)
 		end)
-		UI.Tip(card.extra, "Remove a place added over the team's size", "Shown only while the team has more places than a 10 or a 20 man.")
+		UI.Tip(card.extra, "Remove a row added over the team's size", "Shown only while the team has more rows than a 10 or a 20 man.")
 		card.extra:Hide()
 		local rule = UI.Line(body)
 		rule:SetHeight(1)
@@ -400,7 +413,7 @@ do
 		wantsRule:SetPoint("TOPRIGHT", 0, WANTS_Y + 10)
 		local wants = UI.Text(body, "bold", C.accent)
 		wants:SetPoint("TOPLEFT", 0, WANTS_Y)
-		wants:SetText("This place wants")
+		wants:SetText("Selected row wants")
 		Field(body, "Role", ColX(1), WANTS_Y - 22)
 		card.role = UI.Dropdown(body, COL_W, function(root)
 			for _, role in ipairs(ROLES) do
@@ -515,11 +528,11 @@ do
 		card.pick = UI.Button(body, "Put a guild member here", RIGHT_W - 228, 22)
 		card.pick:SetPoint("TOPLEFT", 0, -46)
 		card.pickLabel = card.pick.text
-		UI.Tip(card.pick, "Pick a guild member", "A raider who has a place changes places with whoever is here, in this team or another. A member without a place takes this one.")
+		UI.Tip(card.pick, "Pick a guild member", "A raider who has a row changes rows with whoever is here, in this team or another. A member without a row takes this one.")
 		card.remove = UI.Button(body, "Remove player", 104, 22)
 		card.remove:SetPoint("LEFT", card.pick, "RIGHT", 8, 0)
 		card.remove:SetScript("OnClick", function() Store.RaidPlayer(picked, nil) end)
-		UI.Tip(card.remove, "Remove the player from this place", "The place stays, open for someone else.")
+		UI.Tip(card.remove, "Remove the player from this row", "The row stays, open for someone else.")
 		-- The game's own button, as Remove player beside it: it says what a click does
 		card.lead = UI.Button(body, "Make raid lead", 108, 22)
 		card.lead:SetPoint("LEFT", card.remove, "RIGHT", 6, 0)
