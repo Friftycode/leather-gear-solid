@@ -16,7 +16,7 @@ Share.Define({
 	clean = function(_, r)
 		if not Share.Named(r.by) then return nil end
 		if r.id == "gold" then
-			return { by = r.by, c = math.max(0, math.floor(tonumber(r.c) or 0)) }
+			return { by = ns.Store.Name(r.by), c = math.max(0, math.floor(tonumber(r.c) or 0)) }
 		end
 		local tab = tonumber(r.n)
 		if not tab or tab < 1 or tab > 8 or r.id ~= "tab" .. tab then return nil end
@@ -28,7 +28,7 @@ Share.Define({
 				items[i] = { math.floor(entry[1]), math.max(1, math.floor(tonumber(entry[2]) or 1)) }
 			end
 		end
-		return { by = r.by, n = tab, name = Share.Text(r.name, 30) or ("Tab " .. tab), icon = type(r.icon) == "number" and r.icon or nil, items = items }
+		return { by = ns.Store.Name(r.by), n = tab, name = Share.Text(r.name, 30) or ("Tab " .. tab), icon = type(r.icon) == "number" and r.icon or nil, items = items }
 	end,
 })
 
@@ -50,7 +50,7 @@ Share.Define({
 			if type(e) ~= "table" or not KINDS[e[1]] or type(e[3]) ~= "number" or type(e[5]) ~= "number" then break end
 			entries[i] = { e[1], Share.Text(e[2], 48) or "", math.max(0, math.floor(e[3])), math.max(1, math.floor(tonumber(e[4]) or 1)), math.floor(e[5]) }
 		end
-		return { by = r.by, n = r.id ~= "gold" and tab or nil, e = entries }
+		return { by = ns.Store.Name(r.by), n = r.id ~= "gold" and tab or nil, e = entries }
 	end,
 })
 

@@ -12,7 +12,9 @@ local ROLES = { Tank = "T", Healer = "H", DPS = "D" }
 local LETTER = { T = "Tank", H = "Healer", D = "DPS" }
 Groups.ROLES = { "Tank", "Healer", "DPS" }
 
-local list, answers, noticed = {}, {}, {}
+local list, answers, noticed, noticedAt = {}, {}, {}, {}
+-- A chat line for a guildmate's new group, and not another for that guildmate within the minute
+local NOTICE_EVERY = 60
 local mine
 
 function Groups.MyRole()
@@ -105,8 +107,8 @@ ns.Store.handlers.F = function(_, m, sender)
 	local old = list[sender]
 	list[sender] = { what = what, need = need, role = LETTER[m.r] or "DPS", t = GetTime(), at = old and old.what == what and old.at or GetTime(), asked = old and old.asked }
 	-- Said once per group, not at every repeat
-	if noticed[sender] ~= what and ns.db and ns.db.ui.groupNotice ~= false then
-		noticed[sender] = what
+	if noticed[sender] ~= what and ns.db and ns.db.ui.groupNotice ~= false and GetTime() - (noticedAt[sender] or -NOTICE_EVERY) >= NOTICE_EVERY then
+		noticed[sender], noticedAt[sender] = what, GetTime()
 		ns.Print(("%s is forming a group: %s. Needs: %s. Open Guild, Groups to answer."):format(sender, what, Groups.NeedText(need)))
 	end
 	ns.Fire("GROUPS")

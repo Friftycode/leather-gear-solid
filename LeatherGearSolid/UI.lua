@@ -429,7 +429,9 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 			local note = not (id or spell) and who and ns.Store.Note(who)
 			-- A raider's line on the gear check lists the quests of the Onyxia chain, the done ones ticked
 			local steps = not (id or spell) and who and self.data.steps
-			if note or steps then
+			-- And a line of the page's own about this player
+			local hint = not (id or spell) and who and self.data.hint
+			if note or steps or hint then
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				GameTooltip:SetText(who, ns.ClassColor(who))
 				if steps then
@@ -442,8 +444,9 @@ function UI.Table(parent, width, height, cols, rowH, opts)
 						GameTooltip:AddLine(icon .. step.name, c[1], c[2], c[3])
 					end
 				end
+				if hint then GameTooltip:AddLine(hint, C.sec[1], C.sec[2], C.sec[3], true) end
 				if note then
-					if steps then GameTooltip:AddLine(" ") end
+					if steps or hint then GameTooltip:AddLine(" ") end
 					GameTooltip:AddLine(UI.NOTE, C.muted[1], C.muted[2], C.muted[3])
 					GameTooltip:AddLine(note, 1, 1, 1, true)
 				end
@@ -1689,3 +1692,218 @@ end)
 SLASH_LEATHERGEARSOLID1 = "/lgs"
 SLASH_LEATHERGEARSOLID2 = "/leathergearsolid"
 SlashCmdList.LEATHERGEARSOLID = function() UI.Toggle() end
+
+-- Alerts ------------------------------------------------------------------------
+-- Kept in this file and not one of its own: the game only finds a new file of an addon when it starts, so a
+-- member who updates while the game runs and reloads would be without it.
+do
+	local Store, Share, Comm = ns.Store, ns.Share, ns.Comm
+	local Alerts = {}
+	ns.Alerts = Alerts
+	-- What a member has to see at once: a notice the officers posted as an alert, that the officers ask for a newer
+	-- version of the addon, and what the member's own addon has to say about their wishlist before and after the
+	-- lock. A box and a sound, one at a time, out of combat, each one once, and a line in chat that stays.
+	-- Nothing here is sent anywhere: every addon works it out from what the guild already shares.
+
+	local DAY = 86400
+	-- How old a posted alert may be and still be shown, and how many wait at once: whoever installs the addon is
+	-- not walked through the guild's last month
+	local FRESH, MOST = 3 * DAY, 3
+	local queue, showing, box, ready = {}, nil, nil, false
+
+	function Alerts.On()
+		return ns.db ~= nil and ns.db.ui.alerts ~= false
+	end
+
+	-- What was shown already, kept for the account: seen on one character, it is not shown again on the next
+	local function Seen()
+		local ui = ns.db.ui
+		if type(ui.seen) ~= "table" then ui.seen = {} end
+		return ui.seen
+	end
+
+	local function Day()
+		return date("%Y%m%d", ns.Now())
+	end
+
+	local Show
+
+	local function Done()
+		if not showing then return end
+		Seen()[showing.key] = ns.Now()
+		showing = nil
+		if box and box:IsShown() then box:Hide() end
+		ns.After(0.4, Show)
+	end
+
+	local function Build()
+		box = CreateFrame("Frame", "LeatherGearSolidAlert", UIParent)
+		box:SetSize(420, 140)
+		box:SetFrameStrata("DIALOG")
+		box:SetToplevel(true)
+		box:EnableMouse(true)
+		box:SetPoint("TOP", UIParent, "TOP", 0, -150)
+		UI.Box(box, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.accent)
+		tinsert(UISpecialFrames, "LeatherGearSolidAlert")
+		box.kind = UI.Text(box, "small", C.accent)
+		box.kind:SetPoint("TOPLEFT", 16, -12)
+		box.title = UI.Text(box, "title")
+		box.title:SetPoint("TOPLEFT", 16, -30)
+		box.title:SetPoint("RIGHT", -16, 0)
+		box.text = UI.Text(box, "body", C.sec)
+		box.text:SetPoint("TOPLEFT", 16, -56)
+		box.text:SetWidth(388)
+		box.text:SetJustifyV("TOP")
+		box.ok = UI.Button(box, "OK", 110, 22, "primary")
+		box.ok:SetPoint("BOTTOMRIGHT", -14, 12)
+		box.ok:SetScript("OnClick", Done)
+		box.more = UI.Text(box, "small", C.muted)
+		box.more:SetPoint("BOTTOMLEFT", 16, 17)
+		-- Closed with Escape it is read as well. Hidden along with the whole interface, by a cinematic or the key
+		-- for it, it is not: the box itself is still shown then, and is there again afterwards.
+		box:SetScript("OnHide", function(self) if showing and not self:IsShown() then Done() end end)
+		Alerts.box = box
+	end
+
+	function Show()
+		if showing or not queue[1] or not ns.db then return end
+		if InCombatLockdown and InCombatLockdown() then return ns.After(5, Show) end
+		showing = table.remove(queue, 1)
+		if not box then Build() end
+		box.kind:SetText(showing.from and ("From the officers: " .. showing.from) or "Leather Gear Solid")
+		box.title:SetText(showing.title)
+		-- Measured with room to spare, then given its own height
+		box.text:SetHeight(1000)
+		box.text:SetText(showing.text or "")
+		local height = (showing.text or "") ~= "" and math.max(14, math.ceil(box.text:GetStringHeight() or 14)) or 0
+		box.text:SetHeight(math.max(1, height))
+		box:SetHeight(56 + height + 48)
+		box.more:SetText(#queue > 0 and (#queue == 1 and "1 more after this" or (#queue .. " more after this")) or "")
+		box:Show()
+		if box.Raise then box:Raise() end
+		if PlaySound then PlaySound(SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959) end
+	end
+
+	-- key: what makes it this alert and no other: shown once for a key. chat: a line in chat only, no box.
+	function Alerts.Push(key, title, text, from, chat)
+		if not Alerts.On() or Seen()[key] then return false end
+		for _, waiting in ipairs(queue) do
+			if waiting.key == key then return false end
+		end
+		if showing and showing.key == key then return false end
+		ns.Print(title .. ((text and text ~= "") and (": " .. text:gsub("\n", " ")) or ""))
+		if chat then
+			Seen()[key] = ns.Now()
+			return true
+		end
+		if #queue >= MOST then
+			-- More than a few at once: the oldest is left as the chat line it already is
+			Seen()[table.remove(queue, 1).key] = ns.Now()
+		end
+		queue[#queue + 1] = { key = key, title = title, text = text, from = from }
+		Show()
+		return true
+	end
+
+	function Alerts.Waiting()
+		return #queue + (showing and 1 or 0), showing
+	end
+
+	-- The officers' notices posted as alerts: only what an officer said, never what a member passed on
+	local function Notices()
+		local now, me = ns.Now(), ns.Me()
+		local list = {}
+		for _, n in ipairs(Share.Notices()) do
+			if n.al and not n.unsure and n.by ~= me and n.at > now - FRESH and n.at <= now + 900 then list[#list + 1] = n end
+		end
+		-- Oldest first, so the newest is the last one read
+		table.sort(list, function(a, b) return a.at < b.at end)
+		for _, n in ipairs(list) do Alerts.Push("n:" .. n.id, n.title, n.text, n.by) end
+	end
+
+	-- The officers ask for a version: said once a day to whoever runs an older one
+	local function Version()
+		local wanted = Store.Opt("mv")
+		if type(wanted) ~= "string" or not ns.VersionOlder(ns.VERSION, wanted) then return end
+		-- The plain "guildmates run a newer version" box says the same: not both
+		ns.toldBehind = ns.toldBehind or wanted
+		Alerts.Push("v:" .. wanted .. ":" .. Day(), "Update Leather Gear Solid",
+			("The officers ask everyone to run version %s or newer. You run %s.\nGet the new version on CurseForge."):format(wanted, ns.VERSION))
+	end
+
+	-- The lock is coming: a raider with nothing on the list is told with a box, anyone with a list with a line
+	local SOON = 2 * DAY
+	local function LockSoon()
+		local at = Store.LockAt()
+		local now = ns.Now()
+		if not at or at <= now or at - now > SOON then return end
+		local me, when = ns.Me(), date("%a %d %b, %H:%M", at)
+		local n = Store.Count(me)
+		if n == 0 then
+			if Store.Placed()[me] then
+				Alerts.Push("l:" .. at .. ":" .. Day(), "Your wishlist is empty", ("The wishlists lock on %s. After that only an officer can change yours.\nOpen Raids, My wishlist."):format(when))
+			end
+		else
+			Alerts.Push("lc:" .. at .. ":" .. Day(), ("The wishlists lock on %s"):format(when), ("yours has %d item%s."):format(n, n == 1 and "" or "s"), nil, true)
+		end
+	end
+
+	-- Under the lock: what stands between a member's list and the officers
+	local function Delivery()
+		local state = Store.Delivery()
+		if not state then return end
+		local g = ns.G()
+		local at = g and g.seal and g.seal.at or 0
+		local whispers = Comm.Whispers()
+		local me = ns.Me()
+		if not ns.IsOfficer(me) then
+			if (state == "waiting" or state == "unsent") and whispers == false then
+				Alerts.Push("w:" .. at .. ":" .. Day(), "Your wishlist cannot reach the officers",
+					"The game does not carry private messages between addons here, so the addon cannot hand your wishlist to the officers.\nTell an officer.")
+			elseif state == "late" or state == "unsent" then
+				Alerts.Push("d:" .. at .. ":" .. Day(), "Your wishlist is not part of the lock yet",
+					"it was changed after the officers last heard of it. An officer has to take it in.", nil, true)
+			end
+		else
+			if whispers == false then
+				Alerts.Push("wo:" .. at .. ":" .. Day(), "Members' wishlists cannot reach you",
+					"The game does not carry private messages between addons here, so no member's addon can hand you a wishlist.")
+			end
+			local late = 0
+			for _ in pairs(Store.Late()) do late = late + 1 end
+			if late > 0 then
+				Alerts.Push("late:" .. at .. ":" .. late, late == 1 and "1 wishlist waits for an officer" or (late .. " wishlists wait for an officer"),
+					"changed before the lock, after the officers last heard of them. Take them in or leave them under Officers, Guild wishlists.", nil, true)
+			end
+		end
+	end
+
+	function Alerts.Check()
+		if not ready or not ns.db or not ns.G() or not Alerts.On() then return end
+		Notices()
+		Version()
+		LockSoon()
+		Delivery()
+	end
+
+	for _, signal in ipairs({ "NOTICES", "SETTINGS", "OPTIONS", "WISH", "WHISPERS", "RAID" }) do
+		ns.Listen(signal, function() ns.Debounce("alerts", 3, Alerts.Check) end)
+	end
+
+	ns.On("PLAYER_ENTERING_WORLD", function()
+		if Alerts.started then return end
+		Alerts.started = true
+		-- What was shown long ago is forgotten, so the list of it stays short
+		local seen, now = Seen(), ns.Now()
+		for key, at in pairs(seen) do
+			if type(at) ~= "number" or at < now - 60 * DAY then seen[key] = nil end
+		end
+		-- Not in the first half minute: the guild's answer to the hello is still coming in
+		ns.After(40, function()
+			ready = true
+			Alerts.Check()
+		end)
+		-- The lock time coming closer says something new without anything changing
+		C_Timer.NewTicker(1800, function() Alerts.Check() end)
+	end)
+end

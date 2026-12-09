@@ -30,10 +30,14 @@ function ns.AddDays(at, days)
 end
 
 function ns.Counts(id)
-	local g, counts = ns.G(), { yes = 0, maybe = 0, no = 0 }
-	for _, r in pairs(g and g.signups or {}) do
-		-- An answer of someone who has left the guild since counts for nothing
-		if r.e == id and counts[r.s] and (not ns.rosterReady or ns.roster[r.n]) then counts[r.s] = counts[r.s] + 1 end
+	local counts = { yes = 0, maybe = 0, no = 0, unsure = 0 }
+	-- An answer of someone who has left the guild since counts for nothing
+	for _, r in pairs(Share.Counted("G")) do
+		if r.e == id and counts[r.s] then counts[r.s] = counts[r.s] + 1 end
+	end
+	-- Nor does one a guildmate passed on that neither its member nor an officer has said: it is told apart
+	for _, r in pairs(Share.Unconfirmed("G")) do
+		if r.e == id then counts.unsure = counts.unsure + 1 end
 	end
 	return counts
 end
@@ -158,7 +162,7 @@ do
 		tiles.wish.value:SetText(wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty")
 		Tone(tiles.wish.value, wished > 0 and C.text or C.amber)
 		local lockAt = Store.LockAt()
-		tiles.wish.sub:SetText(Store.Locked() and "Locked" or lockAt and ("Locks " .. date("%d %b, %H:%M", lockAt)) or "")
+		tiles.wish.sub:SetText(Store.Locked() and (ns.DeliveryText and ns.DeliveryText(true) or "Locked") or lockAt and ("Locks " .. date("%d %b, %H:%M", lockAt)) or "")
 
 		-- Each notice as high as its text: the headline, who wrote it and when, then the text
 		local list = Share.Notices()

@@ -50,7 +50,28 @@ function ns.wishRaid()
 	return nil
 end
 
-local function WishPage(officers)
+-- Where a member's own list stands under the lock, in a line. short: a few words, for a tile.
+local DELIVERY = {
+	held = { "the officers have it.", "with the officers" },
+	waiting = { "not with an officer yet. It is sent by itself when one is online with you.", "not sent yet" },
+	changed = { "changed by %s.", "changed by an officer" },
+	late = { "not part of the lock yet. An officer has to take it in.", "waits for an officer" },
+	unsent = { "not part of the lock, and not with an officer yet.", "not sent yet" },
+	empty = { "it was empty.", "empty" },
+	away = { "not on this computer. An officer hands it back.", "not on this computer" },
+}
+function ns.DeliveryText(short)
+	local state, by = Store.Delivery()
+	local text = state and DELIVERY[state]
+	if not text then return nil end
+	if (state == "waiting" or state == "unsent") and ns.Comm.Whispers() == false then
+		return short and "Locked, cannot be sent" or "Locked: it cannot be sent. The game carries no private addon messages here: tell an officer."
+	end
+	return (short and "Locked, " or "Locked: ") .. text[short and 2 or 1]:format(by or "an officer")
+end
+
+-- extra: a block over the list, on the officers' page: { height, build(page), refresh() }
+local function WishPage(officers, extra)
 	local list, known, edit, foot, addButton, pick, popup, names, search, raidPick, raidCycle
 	-- Whose list the page shows now, and whether it may be changed here
 	local target, canChange = nil, false
@@ -75,9 +96,10 @@ local function WishPage(officers)
 	end
 
 	local function Refresh()
+		if extra then extra.refresh() end
 		local who = Who()
 		local open = who ~= nil and Store.CanEdit(who) == true
-		local rows, onList, place = {}, {}, 0
+		local rows, onList, place = {}, {}, who and Store.UsedFirst(who) and 1 or 0
 		for _, id in ipairs(who and Store.List(who) or {}) do
 			onList[id] = true
 			local got = Store.Got(who, id)
@@ -85,15 +107,18 @@ local function WishPage(officers)
 			rows[#rows + 1] = {
 				id = id, tip = id, prio = got and "" or place, icon = Icon(id), item = ns.ItemText(id),
 				itemSub = got and "Received" or ns.ItemSub(id),
-				comp = got and "" or Competition(id, who), got = got,
+				comp = (got or not officers) and "" or Competition(id, who), got = got,
 			}
 		end
 		target, canChange = who, open
 		list:SetData(rows)
 		-- Another member's list is not shown before the lock: only how long it is
 		local hidden = who and #rows == 0 and Store.Count(who) or 0
-		foot:SetText(hidden > 0 and ("%d item%s, shown when the wishlists are locked"):format(hidden, hidden == 1 and "" or "s")
-			or (not who or #rows == 0) and "" or ("%d of %d items"):format(#rows, ns.MAX_WISH))
+		local count = (who and #rows > 0) and ("%d of %d items"):format(#rows, ns.MAX_WISH) or ""
+		-- On a member's own page: where the list stands under the lock
+		local stands = not officers and ns.DeliveryText() or nil
+		foot:SetText(hidden > 0 and ("%d item%s, %s"):format(hidden, hidden == 1 and "" or "s", Store.SealInfo() and "not received yet: sent when this member is online" or "shown when the wishlists are locked")
+			or stands and ((count ~= "" and (count .. ". ") or "") .. stands) or count)
 		addButton:SetOn(open)
 
 		local g, find = ns.G(), edit:GetText():lower()
@@ -145,14 +170,24 @@ local function WishPage(officers)
 		key = officers and "wishes" or "wish", group = officers and "Officers" or "Raids", section = not officers and "Loot" or nil,
 		nav = officers and "Wishlists" or nil, title = officers and "Member wishlists" or "My wishlist", refresh = Refresh,
 		build = function(page)
+			local whole, PH = page, H
+			if extra then
+				extra.build(page)
+				page = CreateFrame("Frame", nil, whole)
+				page:SetPoint("TOPLEFT", 0, -extra.height)
+				page:SetPoint("BOTTOMRIGHT")
+				PH = H - extra.height
+			end
 			local bar = officers and 34 or 0
-			list = UI.Table(page, W - SIDE_W, H - 24 - bar, {
+			-- What others want is the officers' to see: a member's own list shows no competition
+			local cols = {
 				{ key = "prio", title = "Prio", w = 30, align = "RIGHT", font = "rank", color = C.amber },
 				{ key = "icon", w = 26, icon = true },
 				{ key = "item", title = "Item", sub = true },
-				{ key = "comp", title = "Competition", w = 118, font = "small", color = C.sec },
-				{ key = "order", title = "Order", w = 112 },
-			}, 32, {
+			}
+			if officers then cols[#cols + 1] = { key = "comp", title = "Competition", w = 118, font = "small", color = C.sec } end
+			cols[#cols + 1] = { key = "order", title = "Order", w = 112 }
+			list = UI.Table(page, W - SIDE_W, PH - 24 - bar, cols, 32, {
 				own = not officers,
 				empty = officers and "Nothing on this wishlist." or "Your wishlist is empty. Add what you want from the list on the right, or shift-click an item into the box.",
 				drag = {
@@ -183,6 +218,7 @@ local function WishPage(officers)
 			list:SetPoint("TOPLEFT", 0, -bar)
 			foot = Note(page, "")
 			foot:SetPoint("BOTTOMLEFT", 12, 7)
+			if not officers then ns.wishFoot = foot end
 
 			local side = CreateFrame("Frame", nil, page)
 			side:SetPoint("TOPRIGHT")
@@ -227,7 +263,7 @@ local function WishPage(officers)
 					UI.Refresh()
 				end)
 			end
-			known = UI.Table(side, SIDE_W, H - 106, {
+			known = UI.Table(side, SIDE_W, PH - 106, {
 				{ key = "icon", title = "", w = 24, icon = true },
 				{ key = "item", title = "Known raid loot", sub = true },
 				{ key = "add", title = "", w = 44 },
@@ -251,7 +287,8 @@ local function WishPage(officers)
 			pick:SetPoint("TOPLEFT", 70, -6)
 			popup = CreateFrame("Frame", nil, page)
 			popup:SetFrameStrata("DIALOG")
-			popup:SetSize(260, 300)
+			local popH = math.min(300, PH - 34)
+			popup:SetSize(260, popH)
 			popup:SetPoint("TOPLEFT", pick, "BOTTOMLEFT", 0, -2)
 			popup:EnableMouse(true)
 			UI.Box(popup, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
@@ -259,7 +296,7 @@ local function WishPage(officers)
 			search = UI.Edit(popup, 236, 22, "Search a member", "search")
 			search:SetPoint("TOPLEFT", 14, -8)
 			search:HookScript("OnTextChanged", function() UI.Refresh() end)
-			names = UI.Table(popup, 260, 262, {
+			names = UI.Table(popup, 260, popH - 38, {
 				{ key = "cls", w = 16, class = true },
 				{ key = "player" },
 				{ key = "n", w = 24, align = "RIGHT", font = "small", color = C.amber },
@@ -277,7 +314,7 @@ local function WishPage(officers)
 				popup:SetShown(not popup:IsShown())
 				UI.Refresh()
 			end)
-			page:HookScript("OnHide", function() popup:Hide() end)
+			whole:HookScript("OnHide", function() popup:Hide() end)
 		end,
 	}
 end
@@ -285,14 +322,64 @@ end
 ns.Pages[#ns.Pages + 1] = WishPage(false)
 ns.WishPage = WishPage
 
--- Guild wishlists and Raid drops share one board: items on the left, who wants the picked one on the right
+-- The rolls on the announced drop, written into the lines of those who want it: what each of those on the
+-- same number rolled and who of them wins, and a line of its own for every roll that should not have been made
+local function Rolls(picked, list)
+	local rolls = ns.rolls
+	if not rolls or rolls.item ~= picked then return end
+	local byName, tied, number = {}, 0, list[1] and list[1].prio
+	for _, d in ipairs(list) do
+		byName[d.name] = d
+		if d.c.tie then tied = tied + 1 end
+	end
+	for _, r in ipairs(rolls.list) do
+		local d = byName[r.name]
+		local plain = r.low == 1 and r.high == 100
+		if d and d.c.tie and plain and not d.roll then
+			d.roll = r.roll
+		else
+			local why = not plain and ("Rolled %d of %d-%d, not of 1-100"):format(r.roll, r.low, r.high)
+				or d and d.roll and ("Rolled again (%d): the first roll counts"):format(r.roll)
+				or d and tied > 0 and ("Rolled %d, but is not on number %d"):format(r.roll, number)
+				or d and ("Rolled %d: no roll is needed"):format(r.roll)
+				or ("Rolled %d, but does not have it on a wishlist"):format(r.roll)
+			local m = ns.roster[r.name]
+			list[#list + 1] = { name = r.name, prio = "", player = r.name, playerSub = m and m.class or "", why = why, wrong = true, c = { here = true } }
+		end
+	end
+	local top, same, waiting = nil, 0, 0
+	for _, d in ipairs(list) do
+		if d.c.tie and not d.wrong then
+			if not d.roll then
+				waiting = waiting + 1
+			elseif not top or d.roll > top then
+				top, same = d.roll, 1
+			elseif d.roll == top then
+				same = same + 1
+			end
+		end
+	end
+	for _, d in ipairs(list) do
+		if d.c.tie and not d.wrong then
+			if not d.roll then
+				d.why = "Has not rolled yet"
+			elseif waiting == 0 and d.roll == top then
+				d.why, d.won = same == 1 and ("Rolled %d: wins"):format(d.roll) or ("Rolled %d: the same, roll again"):format(d.roll), same == 1
+			else
+				d.why = ("Rolled %d"):format(d.roll)
+			end
+		end
+	end
+end
+
+-- Raid drops, the officers' own: the drops on the left, who wants the picked one on the right
 
 local function Board(mode)
 	local items, people, picked, head, headSub, headIcon, announce, edit
 	local raid = mode == "raid"
 
 	-- In a raid the first in line wins the drop; on the guild's wishlists it only says who stands first
-	local WHY = raid and { winner = "Winner", tie = "Same number: roll for it", away = "Not in the raid" }
+	local WHY = raid and { winner = "Winner", tie = "Same number: /roll 100", away = "Not in the raid" }
 		or { winner = "First in line", tie = "Same number", away = "Not in your group" }
 
 	local function Refresh()
@@ -331,14 +418,17 @@ local function Board(mode)
 			for _, c in ipairs(Store.Wanters(picked)) do
 				local m = ns.roster[c.name]
 				list[#list + 1] = { name = c.name, prio = c.prio, player = c.name, playerSub = m and m.class or "",
-					loot = c.got .. " received", why = WHY[c.winner and "winner" or c.tie and "tie" or (not c.here) and "away" or ""] or "", c = c }
+					why = WHY[c.winner and "winner" or c.tie and "tie" or (not c.here) and "away" or ""] or "", c = c }
 			end
+			if raid then Rolls(picked, list) end
 		end
+		-- Who wants a drop is the officers' to see
 		people.officer = officer
-		people:SetData(list)
+		people:SetData(officer and list or {})
+		people.empty:SetText(officer and "Nobody is waiting for this item." or "")
 		headIcon:SetTexture(picked and Icon(picked) or 134400)
 		head:SetText(picked and ns.ItemText(picked) or "No item picked")
-		headSub:SetText(picked and (#list == 0 and "Nobody has this on a wishlist." or ("On %d wishlist%s"):format(#list, #list == 1 and "" or "s")) or "")
+		headSub:SetText(officer and picked and (#list == 0 and "Nobody has this on a wishlist." or ("On %d wishlist%s"):format(#list, #list == 1 and "" or "s")) or "")
 		if announce then announce:SetOn(officer and picked ~= nil and #list > 0) end
 		if edit then edit:SetShown(officer) edit.label:SetShown(officer) end
 	end
@@ -347,20 +437,32 @@ local function Board(mode)
 		if not picked then return end
 		local list = Store.Wanters(picked)
 		local _, link = ns.Item(picked)
+		local first = list[1]
+		if not first or not first.here then return ns.Print("Nobody in the raid has this on a wishlist.") end
+		-- Only what the raid has to know is said: who gets it, or who rolls for it. No numbers, nobody else.
 		-- A chat line holds 255 letters: the names that fit are said whole, never one cut in half
-		local text, said = (link or ns.Item(picked)) .. " wishlist: ", 0
-		for i = 1, math.min(#list, 5) do
-			local part = list[i].here and ((said > 0 and ", " or "") .. ("%s (%d)"):format(list[i].name, list[i].prio))
-			if part and #text + #part <= 255 then text, said = text .. part, said + 1 end
+		local text
+		if first.tie then
+			local said = 0
+			text = (link or ns.Item(picked)) .. " /roll 100: "
+			for _, c in ipairs(list) do
+				local part = c.tie and ((said > 0 and ", " or "") .. c.name)
+				if part and #text + #part <= 255 then text, said = text .. part, said + 1 end
+			end
+		else
+			text = (link or ns.Item(picked)) .. " goes to " .. first.name
 		end
+		-- From now on the rolls in the group are kept for this drop
+		ns.StartRolls(picked)
+		UI.Refresh()
 		local channel = IsInRaid() and "RAID" or IsInGroup() and "PARTY"
 		local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 		if channel and send then pcall(send, text, channel) else ns.Print(text) end
 	end
 
 	return {
-		key = mode, group = "Raids", section = "Loot", refresh = Refresh,
-		title = raid and "Raid drops" or "Guild wishlists",
+		key = mode, group = "Officers", nav = "Raid drops", refresh = Refresh,
+		title = "Raid drops",
 		build = function(page)
 			local left = CreateFrame("Frame", nil, page)
 			left:SetPoint("TOPLEFT")
@@ -421,11 +523,10 @@ local function Board(mode)
 			people = UI.Table(right, wide, H - 46, {
 				{ key = "prio", title = "Prio", w = 30, align = "RIGHT", font = "rank", color = C.amber },
 				{ key = "player", title = "Player", sub = true },
-				{ key = "loot", title = "Loot so far", w = 84, color = C.sec },
-				{ key = "why", title = raid and "Why" or "", w = 150, font = "small", color = C.muted },
+				{ key = "why", title = raid and "Why" or "", w = 230, font = "small", color = C.muted },
 				{ key = "award", title = "", w = 76 },
 			}, 32, {
-				empty = "Nobody is waiting for this item.",
+				empty = "",
 				build = function(row)
 					if not raid then
 						-- An officer goes from a name here straight to that member's list
@@ -452,9 +553,9 @@ local function Board(mode)
 				end,
 				fill = function(row, d)
 					row.cells.player:SetTextColor(ns.ClassColor(d.name))
-					local c = d.c.winner and C.accent or d.c.tie and C.amber or C.muted
+					local c = d.wrong and C.bad or (d.c.winner or d.won) and C.accent or d.c.tie and C.amber or C.muted
 					row.cells.why:SetTextColor(c[1], c[2], c[3])
-					row.award:SetShown(people.officer)
+					row.award:SetShown(people.officer and not d.wrong)
 					row:SetAlpha(d.c.here and 1 or 0.55)
 				end,
 			})
@@ -463,8 +564,8 @@ local function Board(mode)
 	}
 end
 
-ns.Pages[#ns.Pages + 1] = Board("guild")
-ns.Pages[#ns.Pages + 1] = Board("raid")
+-- Listed with the officers' pages, after the guild's wishlists
+ns.RaidBoard = Board("raid")
 
 -- Loot history -----------------------------------------------------------------
 
@@ -472,26 +573,30 @@ do
 	local list
 	local function Refresh()
 		local g, rows = ns.G(), {}
+		-- The wishlist number an item was handed out on is the officers' to see: it is not on a member's computer
+		local officer = ns.IsOfficer(ns.Me())
 		if g then
 			for _, a in pairs(g.awards) do
 				if not a.x then
 					rows[#rows + 1] = { id = a.id, tip = a.item, at = a.at, when = date("%d.%m %H:%M", a.at), icon = Icon(a.item), item = ns.ItemText(a.item),
-						to = a.to, prio = a.p > 0 and a.p or "", by = a.by }
+						to = a.to, prio = officer and Store.AwardNumber(a) or "", by = a.by }
 				end
 			end
 			-- Passed on by a member while no officer was on: shown, and counted for nothing yet
 			for id, a in pairs(Store.Unconfirmed()) do
 				if not a.x and not g.awards[id] then
 					rows[#rows + 1] = { id = a.id, tip = a.item, at = a.at, when = date("%d.%m %H:%M", a.at), icon = Icon(a.item), item = ns.ItemText(a.item),
-						to = a.to, prio = a.p > 0 and a.p or "", by = "Unconfirmed", unsure = true,
+						to = a.to, prio = "", by = "Unconfirmed", unsure = true,
 						tipLines = { "Not confirmed by an officer yet." } }
 				end
 			end
 		end
 		table.sort(rows, function(a, b) return a.at > b.at end)
-		list.officer = ns.IsOfficer(ns.Me())
+		list.officer = officer
+		if list.heads and list.heads.prio then list.heads.prio:SetShown(officer) end
 		list:SetData(rows)
 	end
+	ns.lootHistory = function() return list end
 	ns.Pages[#ns.Pages + 1] = {
 		key = "history", group = "Raids", section = "Loot", nav = "History", title = "Loot history", refresh = Refresh,
 		build = function(page)

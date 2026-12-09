@@ -654,7 +654,9 @@ do
 		for _, past in ipairs({ false, true }) do
 			for _, e in ipairs(Share.Events(past)) do
 				local c = ns.Counts(e.id)
-				rows[#rows + 1] = { id = e.id, when = ns.When(e.at, e.to), whenSub = e.name .. (past and "  (past)" or ""), answers = e.ns and "No sign-ups" or (c.yes .. " / " .. c.maybe .. " / " .. c.no), past = past }
+				rows[#rows + 1] = { id = e.id, when = ns.When(e.at, e.to), whenSub = e.name .. (past and "  (past)" or ""), past = past,
+					answers = e.ns and "No sign-ups" or (c.yes .. " / " .. c.maybe .. " / " .. c.no),
+					answersSub = not e.ns and c.unsure > 0 and (c.unsure .. " unconfirmed") or "" }
 			end
 		end
 		list:SetData(rows)
@@ -691,7 +693,7 @@ do
 		end)
 		list = UI.Table(page, listW, H - 38, {
 			{ key = "when", title = "When", sub = true },
-			{ key = "answers", title = "Yes / maybe / no", w = 100, color = C.sec },
+			{ key = "answers", title = "Yes / maybe / no", w = 100, color = C.sec, sub = true },
 		}, 32, {
 			empty = "No raid nights yet. Add the first one on the right.",
 			selected = function(d) return d.id == picked end,
@@ -798,14 +800,44 @@ end
 -- Notices ----------------------------------------------------------------------
 
 do
-	local list, title, text
+	local list, title, text, alertChip
+	local asAlert, version = false, {}
+
+	-- Members whose addon is older than a version, by the last hello heard from each
+	local function Older(wanted)
+		local g, n = ns.G(), 0
+		for name, peer in pairs(g and g.peers or {}) do
+			if ns.roster[name] and ns.VersionOlder(peer.v, wanted) then n = n + 1 end
+		end
+		return n
+	end
 
 	local function Refresh()
 		local rows = {}
 		for _, n in ipairs(Share.Notices()) do
-			rows[#rows + 1] = { id = n.id, title = n.title, titleSub = n.by .. ", " .. UI.Ago(n.at) }
+			rows[#rows + 1] = { id = n.id, title = n.title, titleSub = (n.al and "Alert, " or "") .. n.by .. ", " .. UI.Ago(n.at) }
 		end
 		list:SetData(rows)
+		UI.Lit(alertChip, asAlert)
+		alertChip.text:SetText(asAlert and "Alert: on" or "Alert: off")
+		-- The version the officers ask for: this officer's own, or the one another officer asked for
+		local wanted = Store.Opt("mv")
+		local asking = type(wanted) == "string" and wanted ~= ""
+		local mine = ns.VersionDay(ns.VERSION) ~= nil
+		local raise = asking and mine and ns.VersionOlder(wanted, ns.VERSION)
+		version.stop = asking and not raise
+		version.button.text:SetText(version.stop and "Stop asking" or "Ask to update")
+		version.button:SetOn(asking or mine)
+		if asking then
+			local n = Older(wanted)
+			version.note:SetText(("Asking for %s or newer. %s. Whoever runs an older one gets a box once a day until they update.")
+				:format(wanted, n == 0 and "Nobody heard from runs an older version" or n == 1 and "1 member runs an older version" or (n .. " members run an older version")))
+		else
+			local n = mine and Older(ns.VERSION) or 0
+			version.note:SetText(mine and ("Not asking. %s than yours (%s).")
+				:format(n == 0 and "Nobody heard from runs an older version" or n == 1 and "1 member runs an older version" or (n .. " members run an older version"), ns.VERSION)
+				or "This copy of the addon has no version number to ask for.")
+		end
 	end
 
 	local function Build(page)
@@ -827,15 +859,41 @@ do
 		local post = UI.Button(form, "Post notice", 130, 24, "primary")
 		post:SetPoint("BOTTOMLEFT", 14, 10)
 		post:SetScript("OnClick", function()
-			if Share.PostNotice(title:GetText(), text:GetText()) then
+			if Share.PostNotice(title:GetText(), text:GetText(), asAlert) then
 				title:SetText("")
 				text:SetText("")
 				title:ClearFocus()
 				text:ClearFocus()
+				asAlert = false
+				UI.Refresh()
 			else
 				ns.Print("A notice needs a headline.")
 			end
 		end)
+		-- A notice waits on the Home page to be read. Posted as an alert, every member's addon shows it once.
+		alertChip = UI.Button(form, "Alert: off", 110, 24, "chip")
+		alertChip:SetPoint("LEFT", post, "RIGHT", 8, 0)
+		alertChip:SetScript("OnClick", function()
+			asAlert = not asAlert
+			UI.Refresh()
+		end)
+		UI.Tip(alertChip, "Post it as an alert", "Every member with the addon gets it once in a box, with a sound, when they are next online. Without it the notice waits on the Home page.")
+
+		-- Under it: the version of the addon the officers ask everyone to run
+		local ask = UI.Card(page, nil, formW, 104)
+		ask:SetPoint("TOPLEFT", listW + PAD, -8 - formH - 10)
+		local askHead = UI.Text(ask, "title", C.accent)
+		askHead:SetPoint("TOPLEFT", 14, -10)
+		askHead:SetText("Addon version")
+		version.note = UI.Note(ask, "")
+		version.note:SetPoint("TOPLEFT", 14, -34)
+		version.note:SetWidth(formW - 28)
+		version.button = UI.Button(ask, "Ask to update", 130, 24)
+		version.button:SetPoint("BOTTOMLEFT", 14, 10)
+		version.button:SetScript("OnClick", function()
+			Store.SetOpt("mv", not version.stop and ns.VERSION or nil)
+		end)
+		UI.Tip(version.button, "Ask every member to update", "Whoever runs an older version than yours is told once a day, in a box, to get the new one. It reaches them without their updating first, from the version that knows of it on.")
 
 		list = UI.Table(page, listW, H, {
 			{ key = "title", title = "Posted notices", sub = true },
@@ -859,6 +917,7 @@ do
 		key = "notices", group = "Officers", title = "Notices",
 		build = Build, refresh = Refresh,
 	}
+	ns.noticeForm = { version = version, alert = function() return alertChip end }
 end
 
 -- Make a poll -------------------------------------------------------------------
@@ -870,8 +929,9 @@ do
 	local function Refresh()
 		local rows = {}
 		for _, poll in ipairs(Share.Polls()) do
-			local _, total = Share.Tally(poll.id)
-			rows[#rows + 1] = { id = poll.id, q = poll.q, qSub = (poll.ends > ns.Now() and "Open" or "Closed") .. ", " .. total .. (total == 1 and " vote" or " votes") .. ", by " .. poll.by }
+			local _, total, unsure = Share.Tally(poll.id)
+			rows[#rows + 1] = { id = poll.id, q = poll.q, qSub = (poll.ends > ns.Now() and "Open" or "Closed") .. ", " .. total .. (total == 1 and " vote" or " votes")
+				.. (unsure > 0 and (", " .. unsure .. " unconfirmed") or "") .. ", by " .. poll.by }
 		end
 		list:SetData(rows)
 		length.text:SetText(days == 1 and "1 day" or (days .. " days"))
@@ -945,7 +1005,7 @@ do
 end
 
 -- One setting: its name, what it does, and a button showing how it is set now.
--- Shared by the loot rules and the personal settings.
+-- Used by the personal settings.
 local ROW_H = 60
 
 local function SettingRow(page, x, y, width, title, onClick)
@@ -965,29 +1025,19 @@ local function SettingRow(page, x, y, width, title, onClick)
 	return { button = button, note = note }
 end
 
-local function RankName(index)
-	if index == 0 then return "Guild Master" end
-	for _, m in pairs(ns.roster) do
-		if m.rankIndex == index then return m.rank end
-	end
-	return "rank " .. (index + 1)
-end
-
--- Any member's wishlist, with the same tools a member has for their own
-ns.Pages[#ns.Pages + 1] = ns.WishPage(true)
-
--- Loot rules ---------------------------------------------------------------------
-
+-- Any member's wishlist, with the same tools a member has for their own, and over it the lock, the lock
+-- time and how loot is handed out
 do
-	local rows, when = {}, nil
+	local rows, when, rules = { lock = {}, at = {}, tie = {}, first = {} }, nil, nil
+	local TOP = 178
 
 	local function NextHalfHour()
 		return math.ceil((ns.Now() + 1800) / 1800) * 1800
 	end
 
 	local function Refresh()
-		local g, me = ns.G(), ns.Me()
-		local gm = ns.IsGM(me)
+		if not rows.at.button then return end
+		local g = ns.G()
 		local set, locked = Store.LockAt(), Store.Locked()
 		if not when or (when ~= set and when <= ns.Now()) then when = set or NextHalfHour() end
 		rows.at.day.text:SetText(date("%a %d %b", when))
@@ -997,72 +1047,282 @@ do
 		rows.at.note:SetText(locked and "" or set and ("Locks %s"):format(date("%a %d %b %H:%M", set)) or "No lock time")
 		rows.lock.button.text:SetText(g and g.settings.lock and "Unlock wishlists" or "Lock wishlists")
 		local seal = Store.SealInfo()
-		rows.lock.note:SetText(seal and ("Locked by %s, %s. %d lists sealed, seal %s.%s"):format(seal.by or "an officer", date("%d %b %H:%M", seal.at), seal.lists, seal.code,
-				seal.eby and (" Changed by " .. seal.eby .. ".") or "")
-			or g and g.settings.lock and ("Locked by " .. (g.settings.by or "an officer") .. ". Nobody can change their wishlist until it is unlocked.")
-			or "Nobody sees another member's wishlist until the lists are locked. Lock them before a raid.")
-		local rank, manual = ns.OfficerRank()
-		rows.rank.button.text:SetText(manual and ("Down to " .. RankName(rank)) or "Automatic")
-		rows.rank.button:SetOn(gm)
-		rows.rank.note:SetText(("Officers are now: Guild Master down to %s. %s %s"):format(RankName(rank),
-			manual and "Set by hand." or "Automatic follows the guild's own ranks: every rank that can read officer chat.",
-			gm and "Click to change it." or "Only the guild master can change this."))
+		-- Before a lock: whether a list could reach the officers at all, as the addon's whisper to itself found
+		local carried, code = ns.Comm.Whispers()
+		local note = "Not locked. " .. (carried == true and "Whispers between addons work here: locked lists can reach the officers."
+			or carried == false and ("The game carries no whispers between addons here%s: locked lists could not reach the officers."):format(code and (" (answer " .. code .. ")") or "")
+			or "Whispers between addons are being tested.")
+		if seal then
+			-- How many lists were sealed, how many of them are on this computer, and how many others wait
+			note = ("Locked by %s, %s. %d list%s sealed, %d here%s.%s %s"):format(seal.by or "an officer", date("%d %b %H:%M", seal.at),
+				seal.lists, seal.lists == 1 and "" or "s", seal.held, seal.late > 0 and (", %d to take in"):format(seal.late) or "",
+				seal.eby and (" Changed by " .. seal.eby .. ".") or "",
+				ns.Comm.Whispers() == false and "No list can arrive: the game carries no private addon messages here." or ("Seal " .. seal.code .. "."))
+		elseif Store.Unsealed() then
+			note = ("Locked by %s with an older version of the addon: nothing is sealed yet. This addon seals the lists in a few minutes."):format(g.settings.by or "an officer")
+		elseif g and g.settings.lock then
+			note = "Locked by " .. (g.settings.by or "an officer") .. ". Nobody can change their wishlist until it is unlocked."
+		end
+		rows.lock.note:SetText(note)
+		-- The two rules the officers can change, for the whole guild at once
+		local roll, once = Store.Opt("tie") ~= "loot", Store.Opt("first") ~= false
+		rows.tie.text:SetText(roll and "Same number: /roll 100" or "Same number: least loot")
+		rows.first.text:SetText(once and "Number 1: won once" or "Number 1: every time")
+		local lines = {}
+		for i, line in ipairs(Store.Rules()) do lines[i] = i .. ". " .. line end
+		rules:SetText(table.concat(lines, "\n"))
+	end
+
+	-- One line: its name and state on the left, its button on the right
+	local function Line(page, y, title, onClick)
+		local name = UI.Text(page, "bold")
+		name:SetPoint("TOPLEFT", 16, y)
+		name:SetText(title)
+		local note = UI.Note(page, "")
+		note:SetPoint("TOPLEFT", 16, y - 17)
+		note:SetWidth(W - 32 - 126 - 12 - 120 - 8 - 170 - 12)
+		local button = UI.Button(page, "", 126, 22)
+		button:SetPoint("TOPLEFT", W - 16 - 126, y - 2)
+		button:SetScript("OnClick", onClick)
+		return { button = button, note = note }
 	end
 
 	local function Build(page)
-		rows.lock = SettingRow(page, 16, -12, W - 32, "Wishlist lock", function()
+		rows.lock = Line(page, -10, "Wishlist lock", function()
 			local ok, why = Store.SetLock(not Store.Locked())
 			if ok == false and why then ns.Print(why) end
 		end)
-		rows.at = SettingRow(page, 16, -12 - ROW_H, W - 32, "Lock time", function()
+		rows.lock.note:SetWidth(W - 32 - 126 - 12)
+		rows.at = Line(page, -50, "Lock time", function()
 			local set = Store.LockAt()
 			local ok, why = Store.SetLockAt(set ~= when and when or nil)
 			if ok == false and why then ns.Print(why) end
 		end)
-		rows.at.note:SetWidth(200)
 		rows.at.day = UI.Stepper(page, 170, function(step)
 			when = math.max(ns.AddDays(when, step), NextHalfHour() - 1800)
 			UI.Refresh()
 		end)
-		rows.at.day:SetPoint("TOPLEFT", 16 + W - 32 - 126 - 12 - 120 - 8 - 170, -12 - ROW_H - 2)
+		rows.at.day:SetPoint("TOPLEFT", W - 16 - 126 - 12 - 120 - 8 - 170, -50)
 		rows.at.time = UI.Stepper(page, 120, function(step)
 			when = math.max(when + step * 1800, NextHalfHour() - 1800)
 			UI.Refresh()
 		end)
-		rows.at.time:SetPoint("TOPLEFT", 16 + W - 32 - 126 - 12 - 120, -12 - ROW_H - 2)
-		rows.rank = SettingRow(page, 16, -12 - ROW_H * 2, W - 32, "Who counts as an officer", function()
-			local rank, manual = ns.OfficerRank()
-			local highest = 0
-			for _, m in pairs(ns.roster) do highest = math.max(highest, m.rankIndex < 99 and m.rankIndex or 0) end
-			if not manual then
-				Store.SetRank(0)
-			elseif rank + 1 >= highest then
-				Store.SetRank(nil)
-			else
-				Store.SetRank(rank + 1)
-			end
-		end)
+		rows.at.time:SetPoint("TOPLEFT", W - 16 - 126 - 12 - 120, -50)
+		local rule = UI.Line(page)
+		rule:SetHeight(1)
+		rule:SetPoint("TOPLEFT", 16, -84)
+		rule:SetWidth(W - 32)
 		local head = UI.Text(page, "bold", C.accent)
-		head:SetPoint("TOPLEFT", 16, -12 - ROW_H * 3)
+		head:SetPoint("TOPLEFT", 16, -92)
 		head:SetText("How loot is handed out")
-		local rules = UI.Text(page, "body", C.sec)
-		rules:SetPoint("TOPLEFT", 16, -32 - ROW_H * 3)
+		-- Two of the rules are the officers' to change. A change reaches every member's addon as it is made:
+		-- nobody has to update for it.
+		rows.first = UI.Button(page, "", 150, 20)
+		rows.first:SetPoint("TOPLEFT", W - 16 - 150, -88)
+		rows.first:SetScript("OnClick", function() Store.SetOpt("first", Store.Opt("first") == false) end)
+		UI.Tip(rows.first, "Number 1", "Won once: after a player receives their number 1, their list starts at number 2. Every time: their next item becomes number 1 again.")
+		rows.tie = UI.Button(page, "", 170, 20)
+		rows.tie:SetPoint("RIGHT", rows.first, "LEFT", -8, 0)
+		rows.tie:SetScript("OnClick", function() Store.SetOpt("tie", Store.Opt("tie") == "loot" and "roll" or "loot") end)
+		UI.Tip(rows.tie, "Two players on the same number", "/roll 100: they roll and the highest wins. Least loot: whoever has received the fewest items wins, and only those level in that roll.")
+		rules = UI.Text(page, "small", C.sec)
+		rules:SetPoint("TOPLEFT", 16, -112)
 		rules:SetWidth(W - 32)
 		rules:SetJustifyV("TOP")
-		rules:SetSpacing(3)
-		rules:SetText("1. Nobody sees another member's wishlist until the lists are locked.\n"
-			.. "2. Among the players in the raid, the lowest wishlist number wins the item.\n"
-			.. "3. On the same number, the player who has received less loot wins.\n"
-			.. "4. If that is the same too, they roll for it.\n"
-			.. "5. An item you receive leaves your wishlist, and the rest move up.\n"
-			.. "Officers hand out loot under Raids, Raid drops, and can undo an award under Raids, Loot history.")
+		rules:SetSpacing(2)
+		local edge = UI.Line(page)
+		edge:SetHeight(1)
+		edge:SetPoint("TOPLEFT", 0, -TOP + 1)
+		edge:SetWidth(W)
+	end
+
+	ns.Pages[#ns.Pages + 1] = ns.WishPage(true, { height = TOP, build = Build, refresh = Refresh })
+	ns.lockRows = rows
+	ns.lockRules = function() return rules end
+end
+
+-- Guild wishlists: every raider's whole list at a glance, team by team. The officers' alone: a member who saw
+-- who wants what could choose which nights to come.
+do
+	local list
+	local ICON, GAP = 24, 3
+
+	local function Icon(id)
+		local _, _, _, icon = ns.Item(id)
+		return icon
+	end
+
+	-- The items of one list, as the strip shows them: what is still wanted with its number, what was received
+	local function Strip(name)
+		local out, place = {}, Store.UsedFirst(name) and 1 or 0
+		for _, id in ipairs(Store.List(name)) do
+			local got = Store.Got(name, id)
+			if not got then place = place + 1 end
+			out[#out + 1] = { id = id, prio = not got and place or nil, got = got }
+		end
+		return out
+	end
+
+	-- Why a member's list is not here: nothing is locked, the member's addon is too old to hand it over, or the
+	-- member has not been online with an officer since the lock
+	local function Why(name)
+		local seal = Store.SealInfo()
+		if not seal then return Store.Unsealed() and "Locked, not sealed yet" or "Shown when the wishlists are locked" end
+		local g = ns.G()
+		local peer = g and g.peers[name]
+		if peer and ns.VersionOlder(peer.v, ns.PRIVATE_SINCE) then return ("Old addon (%s): has to update before it can be sent"):format(peer.v) end
+		return "Not received yet: sent when this member is online"
+	end
+
+	local function Refresh()
+		local rows, placed = {}, {}
+		local late, seal = Store.Late(), Store.SealInfo()
+		local function Add(name, sub)
+			local items = Strip(name)
+			local count = Store.Count(name)
+			-- A list that is not the sealed one waits here: shown as it is, to be taken into the lock or left
+			local waits = #items == 0 and late[name] or nil
+			if waits then
+				for i, id in ipairs(waits.items) do items[i] = { id = id, late = true } end
+				count = #waits.items
+			end
+			rows[#rows + 1] = {
+				name = name, player = name, playerSub = sub, items = items, waits = waits,
+				after = waits and seal and waits.t > seal.at or nil,
+				n = waits and "Late" or count == 0 and "Empty" or count == 1 and "1 item" or (count .. " items"),
+				hidden = #items == 0 and count > 0, why = #items == 0 and count > 0 and Why(name) or "",
+			}
+		end
+		for _, team in ipairs((Store.Teams())) do
+			local head = { heading = team.name, filled = 0 }
+			rows[#rows + 1] = head
+			for at, row in ipairs(team.rows or {}) do
+				if row.p and not placed[row.p] then
+					placed[row.p] = true
+					head.filled = head.filled + 1
+					local spec = Store.RowSpec(row)
+					Add(row.p, ("%s  %s"):format(("10 man %d"):format(math.ceil(at / 10)), spec and spec ~= "" and spec or row.r or ""))
+				end
+			end
+			head.headingNote = head.filled == 1 and "1 raider" or (head.filled .. " raiders")
+		end
+		-- Members with a list who have no place on a team
+		local others = {}
+		for name in pairs(Store.Wishers()) do
+			if not placed[name] and (Store.Count(name) > 0 or late[name]) then others[#others + 1] = name end
+		end
+		table.sort(others)
+		if #others > 0 then
+			rows[#rows + 1] = { heading = "Not on a team", headingNote = #others == 1 and "1 member" or (#others .. " members") }
+			for _, name in ipairs(others) do
+				local m = ns.roster[name]
+				Add(name, m and m.class or "")
+			end
+		end
+		list:SetData(rows)
+	end
+
+	local function Build(page)
+		list = UI.Table(page, W, H, {
+			{ key = "cls", w = 16, class = true },
+			{ key = "player", title = "Player", w = 150, sub = true },
+			{ key = "items", title = "Wishlist" },
+			{ key = "n", title = "", w = 62, align = "RIGHT", font = "small", color = C.muted },
+			{ key = "edit", title = "", w = 112 },
+		}, 34, {
+			empty = "No raid team yet.",
+			build = function(row)
+				local x, width = row.xs.items, row.widths.items
+				row.slots = {}
+				local fit = math.max(1, math.floor((width + GAP) / (ICON + GAP)))
+				for i = 1, fit do
+					local slot = CreateFrame("Button", nil, row)
+					slot:SetSize(ICON, ICON)
+					slot:SetPoint("LEFT", x + (i - 1) * (ICON + GAP), 0)
+					slot.tex = slot:CreateTexture(nil, "ARTWORK")
+					slot.tex:SetAllPoints()
+					slot.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+					slot.num = UI.Text(slot, "small", C.amber)
+					slot.num:SetPoint("BOTTOMRIGHT", 1, -1)
+					slot:SetScript("OnEnter", function(self)
+						if not self.id then return end
+						GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+						ns.ItemTip(GameTooltip, self.id)
+						if self.prio then GameTooltip:AddLine(("Number %d"):format(self.prio), C.amber[1], C.amber[2], C.amber[3])
+						elseif self.got then GameTooltip:AddLine("Received", C.muted[1], C.muted[2], C.muted[3])
+						elseif self.late then GameTooltip:AddLine("Not in the lock yet", C.amber[1], C.amber[2], C.amber[3]) end
+						GameTooltip:Show()
+					end)
+					slot:SetScript("OnLeave", GameTooltip_Hide)
+					row.slots[i] = slot
+				end
+				row.more = UI.Text(row, "small", C.muted)
+				row.more:SetPoint("LEFT", x + (fit - 1) * (ICON + GAP), 0)
+				row.edit = UI.Button(row, "Edit", 52, 22)
+				row.edit:SetPoint("RIGHT", -12, 0)
+				row.edit:SetScript("OnClick", function()
+					ns.wishTarget = row.data.name
+					UI.Open("wishes")
+				end)
+				UI.Tip(row.edit, "Change this member's wishlist")
+				-- For a list that is not the sealed one: into the lock, or left out of it
+				row.leave = UI.Button(row, "Leave", 52, 22)
+				row.leave:SetPoint("RIGHT", -12, 0)
+				row.leave:SetScript("OnClick", function()
+					local name = row.data.name
+					UI.Confirm(("Leave %s's wishlist out?"):format(name), "This member then has no wishlist under this lock. An officer can still write one for them.", "Leave it out", function() Store.LeaveLate(name) end)
+				end)
+				UI.Tip(row.leave, "Leave it out of the lock", "This member then has no wishlist under this lock.")
+				row.take = UI.Button(row, "Take", 52, 22)
+				row.take:SetPoint("RIGHT", row.leave, "LEFT", -4, 0)
+				row.take:SetScript("OnClick", function() Store.TakeLate(row.data.name) end)
+				UI.Tip(row.take, "Take it into the lock", "Not the list that was sealed: the member changed it at a time the officers had not heard of when the lists were locked. Taken in, it is this member's wishlist.")
+			end,
+			fill = function(row, d)
+				local items, slots = d.items or {}, row.slots
+				local room = #items > #slots and #slots - 1 or #slots
+				for i, slot in ipairs(slots) do
+					local item = i <= room and items[i] or nil
+					slot:SetShown(item ~= nil)
+					if item then
+						slot.id, slot.prio, slot.got, slot.late = item.id, item.prio, item.got, item.late
+						slot.tex:SetTexture(Icon(item.id) or 134400)
+						slot.tex:SetDesaturated(item.got == true)
+						slot:SetAlpha(item.got and 0.45 or item.late and 0.6 or 1)
+						slot.num:SetText(item.prio and tostring(item.prio) or "")
+					else
+						slot.id = nil
+					end
+				end
+				row.more:SetText(#items > room and ("+%d"):format(#items - room) or "")
+				row.cells.items:SetText(d.hidden and d.why or "")
+				row.cells.player:SetTextColor(ns.ClassColor(d.name))
+				-- A list that waits is taken or left; any other can be changed
+				local waits = d.waits ~= nil
+				row.edit:SetShown(d.name ~= nil and not waits)
+				row.take:SetShown(waits)
+				row.leave:SetShown(waits)
+				local tone = d.after and C.bad or waits and C.amber or C.muted
+				row.cells.n:SetTextColor(tone[1], tone[2], tone[3])
+				row.cells.n:SetText(d.after and "After lock" or d.n)
+			end,
+			headingFill = function(row)
+				for _, slot in ipairs(row.slots) do slot:Hide() slot.id = nil end
+				row.more:SetText("")
+				row.edit:Hide()
+				row.take:Hide()
+				row.leave:Hide()
+			end,
+		})
+		list:SetPoint("TOPLEFT")
+		ns.guildWish = list
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
-		key = "rules", group = "Officers", title = "Loot rules",
+		key = "guildwish", group = "Officers", nav = "Guild wishlists", title = "Guild wishlists",
 		build = Build, refresh = Refresh,
 	}
-	ns.lockRows = rows
+	ns.Pages[#ns.Pages + 1] = ns.RaidBoard
 end
 
 -- Settings -----------------------------------------------------------------------
@@ -1073,6 +1333,7 @@ do
 	local function Refresh()
 		local ui = ns.db.ui
 		rows.alert.button.text:SetText(ui.alert and "On" or "Off")
+		rows.alerts.button.text:SetText(ui.alerts ~= false and "On" or "Off")
 		rows.minimap.button.text:SetText(ui.minimap and ui.minimap.hide and "Hidden" or "Shown")
 		rows.map.button.text:SetText(ui.map ~= false and "On" or "Off")
 		rows.bank.button.text:SetText(ui.bankShare ~= false and "On" or "Off")
@@ -1103,6 +1364,11 @@ do
 			UI.Refresh()
 		end)
 		rows.minimap.note:SetText("Open the window with /lgs when the button is hidden.")
+		rows.alerts = SettingRow(page, left, Y(4), colW, "Alerts", function()
+			ns.db.ui.alerts = ns.db.ui.alerts == false
+			UI.Refresh()
+		end)
+		rows.alerts.note:SetText("A box and a sound for the officers' alerts, and reminders about your wishlist around a lock.")
 
 		rows.map = SettingRow(page, right, Y(1), colW, "Guildmates on the world map", function()
 			ns.db.ui.map = ns.db.ui.map == false

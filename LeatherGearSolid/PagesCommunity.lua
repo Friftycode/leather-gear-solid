@@ -370,8 +370,8 @@ do
 
 		card.question:SetText(found and found.q or "No polls yet")
 		card.meta:SetText(found and ("Asked by " .. found.by .. ", " .. UI.Ago(found.at) .. ". " .. Left(found) .. ".") or "Officers ask the guild under Officers, Polls.")
-		local counts, total = { 0, 0, 0, 0, 0 }, 0
-		if found then counts, total = Share.Tally(found.id) end
+		local counts, total, unsure = { 0, 0, 0, 0, 0 }, 0, 0
+		if found then counts, total, unsure = Share.Tally(found.id) end
 		local mine = found and Share.MyVote(found.id)
 		local open = found ~= nil and found.ends > ns.Now()
 		for i, row in ipairs(card.rows) do
@@ -385,7 +385,10 @@ do
 				row.bar:SetWidth(math.max(1, math.floor(card.barW * (total > 0 and counts[i] / total or 0))))
 			end
 		end
-		card.hint:SetText(not found and "" or open and (mine and "Your vote is counted. You can change it until the poll ends." or "Click an answer to vote.") or "This poll is closed.")
+		-- A vote a guildmate passed on, that neither its member nor an officer has said, is not counted
+		local apart = unsure > 0 and ((unsure == 1 and " 1 vote is" or (" %d votes are"):format(unsure)) .. " unconfirmed and not counted.") or ""
+		card.hint:SetText(not found and "" or (open and (mine and "Your vote is counted. You can change it until the poll ends." or "Click an answer to vote.") or "This poll is closed.") .. apart)
+		ns.pollCard = card
 	end
 
 	local function Build(page)

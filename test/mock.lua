@@ -103,7 +103,8 @@ function Rect(f, depth)
 	if l and t and r and b then return { l = l, t = t, r = r, b = b } end
 end
 
-function NewClient(first, surname, guild, rankIndex, roster)
+-- db: the saved data of an account that has played before, as another character of it left them
+function NewClient(first, surname, guild, rankIndex, roster, db)
 	local env = setmetatable({}, { __index = _G })
 	local full = first .. " " .. surname
 	-- Rank 0 and 1 read officer chat, as the game's default ranks do
@@ -113,7 +114,9 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	env.CreateFrame = function(kind, name, parent, template) local f = Stub(parent); if name then env[name] = f end; f.kind = kind; if RECORD then f.p_template = template end; c.eventFrame = c.eventFrame or f; c.frames[#c.frames + 1] = f; return f end
 	env.CreateFont = function() return Stub() end
 	env.UIParent, env.Minimap, env.GameTooltip, env.ItemRefTooltip = Stub(), Stub(), Stub(), Stub()
-	env.GameFontHighlight, env.DEFAULT_CHAT_FRAME = Stub(), { AddMessage = function(_, t) c.lastPrint = t; if VERBOSE then print("[" .. first .. "] " .. t) end end }
+	c.printed = {}
+	env.GameFontHighlight, env.DEFAULT_CHAT_FRAME = Stub(), { AddMessage = function(_, t) c.lastPrint = t; c.printed[#c.printed + 1] = t; if VERBOSE then print("[" .. first .. "] " .. t) end end }
+	env.LeatherGearSolidDB = db
 	env.UISpecialFrames, env.SlashCmdList = {}, {}
 	env.CLASS_ICON_TCOORDS = setmetatable({}, { __index = function() return { 0, 0.25, 0, 0.25 } end })
 	env.tinsert, env.wipe = table.insert, function(t) for k in pairs(t) do t[k] = nil end return t end
@@ -139,20 +142,50 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	env.IsPlayerSpell = function(id) return c.spells[id] == true end
 	env.GetItemInfoInstant = function(id) return id, "Armor", "Cloth", "INVTYPE_HEAD", 134400 end
 	env.INVTYPE_HEAD = "Head"
-	env.GetAddOnMetadata = function() return "test" end
+	local version = ADDON_VERSION or "test"
+	env.GetAddOnMetadata = function() return version end
 	env.geterrorhandler = function() return function(e) print("LUA ERROR", e) ERRORS = (ERRORS or 0) + 1 end end
 	env.C_Timer = {
-		After = function(d, f) timers[#timers + 1] = { at = clock + d, f = f } end,
-		NewTicker = function(d, f) local t = { cancelled = false }; local function tick() if t.cancelled then return end f(t) timers[#timers + 1] = { at = clock + d, f = tick } end; timers[#timers + 1] = { at = clock + d, f = tick }; t.Cancel = function() t.cancelled = true end; return t end,
+		After = function(d, f) timers[#timers + 1] = { at = clock + d, f = f, c = c } end,
+		NewTicker = function(d, f) local t = { cancelled = false }; local function tick() if t.cancelled then return end f(t) timers[#timers + 1] = { at = clock + d, f = tick, c = c } end; timers[#timers + 1] = { at = clock + d, f = tick, c = c }; t.Cancel = function() t.cancelled = true end; return t end,
 	}
 	env.C_ChatInfo = {
 		RegisterAddonMessagePrefix = function() end,
 		InChatMessagingLockdown = function() return c.lockdown end,
-		SendAddonMessage = function(prefix, text, channel)
+		SendAddonMessage = function(prefix, text, channel, target)
 			assert(#text <= 255, "too long") assert(#prefix <= 16) assert(not text:find("%z"))
+			-- c.gone: the game was closed. Nothing of that character runs or is heard any more.
+			if c.gone then return 0 end
 			sent = sent + 1
+			-- Everything said to the whole guild is kept, for the test that no wishlist is ever among it
+			if channel == "GUILD" then
+				GUILD_SAID = GUILD_SAID or {}
+				GUILD_SAID[#GUILD_SAID + 1] = { from = full, text = text }
+			end
+			-- Names carry the server after a dash: 77 for everyone, unless a test puts a character elsewhere
+			local from = full .. "-" .. (c.realm or "77")
+			if channel == "WHISPER" then
+				-- One player alone, and only one who is online: the game delivers it to nobody else. A whisper to
+				-- oneself comes back, as in the game. c.whisperCode: the game refuses whispers and says so.
+				-- c.whispersLost: it takes them and delivers none.
+				assert(type(target) == "string" and target ~= "", "a whisper names who it is for")
+				if c.whisperCode then return c.whisperCode end
+				WHISPERS = (WHISPERS or 0) + 1
+				WHISPERED = WHISPERED or {}
+				WHISPERED[#WHISPERED + 1] = { from = full, to = target, text = text }
+				if c.whispersLost then return 0 end
+				for _, other in ipairs(clients) do
+					if other.name .. "-" .. (other.realm or "77") == target then other.inbox[#other.inbox + 1] = { prefix, text, channel, from } end
+				end
+				return 0
+			end
+			if channel == "OFFICER" then
+				-- Everything said on the officers' channel is kept, for the tests of who it reaches
+				OFFICER_SAID = OFFICER_SAID or {}
+				OFFICER_SAID[#OFFICER_SAID + 1] = { from = full, text = text }
+			end
 			for _, other in ipairs(clients) do
-				if other.guild == guild and (channel == "GUILD" or (channel == "OFFICER" and other.officerChat and c.officerChat)) then other.inbox[#other.inbox + 1] = { prefix, text, channel, full .. "-77" } end
+				if other.guild == guild and (channel == "GUILD" or (channel == "OFFICER" and other.officerChat and c.officerChat)) then other.inbox[#other.inbox + 1] = { prefix, text, channel, from } end
 			end
 			return 0
 		end,
@@ -188,6 +221,16 @@ function NewClient(first, surname, guild, rankIndex, roster)
 		c.rosterAsks = (c.rosterAsks or 0) + 1
 		if c.liveRoster then timers[#timers + 1] = { at = clock + 0.3, f = function() Event(c, "GUILD_ROSTER_UPDATE", false) end } end
 	end
+	-- The guild's ranks as the game sets a new guild up: five of them, the first two read and speak in officer
+	-- chat. c.officerRanks moves that line; c.officerChat is who the game then lets hear the officers' channel.
+	env.GuildControlGetNumRanks = function() return c.ranks or 5 end
+	env.C_GuildInfo.GuildControlGetRankFlags = function(order)
+		if c.ranksUnread then return nil end
+		local reads = c.readsOfficerChat and c.readsOfficerChat(order - 1)
+		if reads == nil then reads = order - 1 <= (c.officerRanks or 1) end
+		return { true, true, reads, reads }
+	end
+	env.InCombatLockdown = function() return c.combat == true end
 	env.C_Club.SendMessage = Forbidden("C_Club.SendMessage")
 	env.StaticPopup_Show = Forbidden("StaticPopup_Show")
 	env.SendChatMessage = function(text, kind) c.said = { text, kind } end
@@ -198,7 +241,8 @@ function NewClient(first, surname, guild, rankIndex, roster)
 	local ns = {}
 	c.ns = ns
 	for _, file in ipairs(FILES) do
-		local chunk = assert(loadfile(DIR .. file))
+		-- ADDON_DIR: another copy of the addon, for a client that runs an older version
+		local chunk = assert(loadfile((ADDON_DIR or DIR) .. file))
 		setfenv(chunk, env)
 		chunk("LeatherGearSolid", ns)
 	end
@@ -248,7 +292,7 @@ function Run(seconds)
 		if not t or t.at > stop then break end
 		table.remove(timers, 1)
 		clock = t.at
-		t.f()
+		if not (t.c and t.c.gone) then t.f() end
 	end
 	clock = stop
 end

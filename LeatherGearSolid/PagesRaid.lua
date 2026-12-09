@@ -236,11 +236,20 @@ do
 			UI.Lit(b, mine == b.status, b.color)
 		end
 
-		local who, seen = {}, {}
+		local who, seen, unsure = {}, {}, false
 		if found and g then
 			local came = {}
 			for _, name in ipairs(found.came or {}) do came[name] = true end
 			local slot = Store.TeamRoles()
+			-- An answer a guildmate passed on, that neither the member nor an officer has said, counts for
+			-- nothing. It is shown beside the one that counts, where attendance stands once it is taken.
+			local passed = {}
+			for _, r in pairs(not found.ns and Share.Unconfirmed("G") or {}) do
+				if r.e == found.id then
+					passed[r.n] = r.s
+					unsure = true
+				end
+			end
 			local function Add(name, status)
 				if seen[name] then return end
 				seen[name] = true
@@ -248,12 +257,15 @@ do
 				if found.ns then status = "none" end
 				who[#who + 1] = {
 					name = name, player = name, status = status, answer = found.ns and "" or LABEL[status] or "No answer", role = slot[name] or "",
-					online = m and m.online or false, there = found.came and (came[name] and "Was there" or "Missed") or "",
+					passed = not found.came and passed[name] and LABEL[passed[name]] or nil,
+					hint = not found.came and passed[name] and ("Unconfirmed: a guildmate's addon passed this answer on. It counts when " .. name .. "'s own addon says it, or an officer's.") or nil,
+					online = m and m.online or false, there = found.came and (came[name] and "Was there" or "Missed") or passed[name] and LABEL[passed[name]] or "",
 				}
 			end
-			for _, r in pairs(not found.ns and g.signups or {}) do
-				if r.e == found.id and (not ns.rosterReady or ns.roster[r.n]) then Add(r.n, r.s) end
+			for _, r in pairs(not found.ns and Share.Counted("G") or {}) do
+				if r.e == found.id then Add(r.n, r.s) end
 			end
+			for name in pairs(passed) do Add(name, "none") end
 			for name in pairs(slot) do Add(name, "none") end
 			for name in pairs(came) do Add(name, "none") end
 		end
@@ -263,8 +275,18 @@ do
 		end)
 		people:SetData(who)
 		if people.heads.answer then people.heads.answer:SetShown(not (found and found.ns)) end
+		-- One column for both: attendance of a night that is over, unconfirmed answers to one that is to come
+		if people.heads.there then
+			people.heads.there:SetText(found and found.came and "Attendance" or "Unconfirmed")
+			people.heads.there:SetShown(found ~= nil and (found.came ~= nil or unsure))
+		end
 		local counts = found and not found.ns and ns.Counts(found.id)
 		card.counts:SetText(counts and ("%d coming, %d maybe, %d can't"):format(counts.yes, counts.maybe, counts.no) or "")
+		-- The unconfirmed on a line of their own under it: beside the buttons there is room for one short line
+		local apart = counts and counts.unsure > 0
+		card.unsure:SetText(apart and ("%d unconfirmed"):format(counts.unsure) or "")
+		card.counts:ClearAllPoints()
+		card.counts:SetPoint("BOTTOMRIGHT", -14, apart and 23 or 16)
 	end
 
 	local function Build(page)
@@ -317,6 +339,8 @@ do
 		end
 		card.counts = UI.Text(card, "small", C.muted)
 		card.counts:SetPoint("BOTTOMRIGHT", -14, 16)
+		card.unsure = UI.Text(card, "small", C.muted)
+		card.unsure:SetPoint("BOTTOMRIGHT", -14, 9)
 
 		people = UI.Table(page, cardW + PAD, H - 8 - CARD_H - 6, {
 			{ key = "dot", title = "", w = 14 },
@@ -338,6 +362,8 @@ do
 				row.cells.answer:SetTextColor(c[1], c[2], c[3])
 				local rc = ROLE_COLOR[d.role] or C.muted
 				row.cells.role:SetTextColor(rc[1], rc[2], rc[3])
+				local tc = d.passed and C.muted or C.sec
+				row.cells.there:SetTextColor(tc[1], tc[2], tc[3])
 			end,
 		})
 		people:SetPoint("TOPLEFT", LIST_W, -(8 + CARD_H + 6))

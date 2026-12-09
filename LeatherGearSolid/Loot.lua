@@ -66,6 +66,49 @@ ns.On("CHAT_MSG_LOOT", function(text)
 	Seen(text:match("|c[^|]*|Hitem:.-|h.-|h") or text:match("|Hitem:.-|h.-|h"))
 end)
 
+-- Rolls ------------------------------------------------------------------------
+-- Once an officer has announced a drop, every roll in the group is kept for it: the officers' Raid drops
+-- page shows who of those on the same number rolled what, and each roll that should not have been made.
+-- Only an officer's addon keeps them, and none of it is sent anywhere.
+ns.rolls = { list = {} }
+
+local rollPattern
+local function RollPattern()
+	if not rollPattern then
+		local text = type(RANDOM_ROLL_RESULT) == "string" and RANDOM_ROLL_RESULT or "%s rolls %d (%d-%d)"
+		text = text:gsub("[%(%)%.%+%-%*%?%[%]%^%$]", "%%%0")
+		rollPattern = "^" .. text:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)") .. "$"
+	end
+	return rollPattern
+end
+
+-- The roller as the member list or the group names them: the game may say the first name alone
+local function Roller(name)
+	if ns.roster[name] then return name end
+	local group, found = ns.Group(), nil
+	if group[name] then return name end
+	for full in pairs(group) do
+		if full:match("^(%S+)") == name then
+			if found then return name end
+			found = full
+		end
+	end
+	return found or name
+end
+
+function ns.StartRolls(item)
+	ns.rolls = { item = item, list = {} }
+end
+
+ns.On("CHAT_MSG_SYSTEM", function(text)
+	if type(text) ~= "string" or ns.IsSecret(text) or not ns.rolls.item or not ns.G() or not ns.IsOfficer(ns.Me()) then return end
+	local name, roll, low, high = text:match(RollPattern())
+	roll, low, high = tonumber(roll), tonumber(low), tonumber(high)
+	if not name or not roll or not low or not high or #ns.rolls.list >= 200 then return end
+	table.insert(ns.rolls.list, { name = Roller(name), roll = roll, low = low, high = high })
+	if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
+end)
+
 -- A small notice when something from a wishlist drops ------------------------
 
 local toast
@@ -86,7 +129,7 @@ local function ShowToast(title, line)
 		toast.line:SetWordWrap(false)
 		toast:SetScript("OnClick", function(self)
 			self:Hide()
-			ns.UI.Open("raid")
+			ns.UI.Open(ns.IsOfficer(ns.Me()) and "raid" or "wish")
 		end)
 	end
 	toast.title:SetText(title)
@@ -113,7 +156,13 @@ end)
 
 local function AddLines(tooltip, id)
 	if not id or not ns.G() then return end
+	-- Officers see everyone who wants the item; a member only where it stands on their own list
 	local wanters = Store.Wanters(id)
+	if not ns.IsOfficer(ns.Me()) then
+		local mine = {}
+		for _, c in ipairs(wanters) do if c.name == ns.Me() then mine[1] = c end end
+		wanters = mine
+	end
 	if #wanters == 0 then return end
 	tooltip:AddLine(" ")
 	tooltip:AddLine("Leather Gear Solid wishlists", 0.31, 0.82, 0.71)

@@ -6,6 +6,8 @@ ns.VERSION = GetMeta and GetMeta(ADDON, "Version") or "dev"
 ns.PREFIX = "LGSolid"
 ns.PROTOCOL = 1
 ns.MAX_WISH = 40
+-- The first version that hands a wishlist to the officers alone. One before it cannot: it has to update.
+ns.PRIVATE_SINCE = "2026.12.8.98"
 ns.LEVEL_CAP = 60
 
 -- Game events and the addon's own signals share one small dispatcher
@@ -80,6 +82,15 @@ local function VersionDay(version)
 end
 
 ns.VersionDay = VersionDay
+
+-- Whether a version is older than another: by its day, then by its number. Nothing is said of a version that
+-- is not written that way.
+function ns.VersionOlder(version, than)
+	local a, b = VersionDay(version), VersionDay(than)
+	if not a or not b then return false end
+	if a ~= b then return a < b end
+	return (tonumber(tostring(version):match("%.(%d+)$")) or 0) < (tonumber(tostring(than):match("%.(%d+)$")) or 0)
+end
 
 -- The newest version heard of: this one, or a guildmate's that is ahead of it
 function ns.NewestVersion()
@@ -389,19 +400,35 @@ function ns.IsGM(name)
 end
 
 -- The guild's own setup says who the officers are: every rank from the top down that may read officer chat.
--- Nothing is assumed when every rank may, or when the game will not say.
+-- Nothing is assumed when every rank may, or when the game will not say. With it: how far down officer chat
+-- is read at all, also by a rank below one that does not read it, and why nothing is known where it is not:
+-- "none" the game never tells, "wait" it has not told yet, "all" every rank reads officer chat.
 local function AutoRank()
-	if not (C_GuildInfo and C_GuildInfo.GuildControlGetRankFlags and GuildControlGetNumRanks) then return nil end
+	if not (C_GuildInfo and C_GuildInfo.GuildControlGetRankFlags and GuildControlGetNumRanks) then return nil, nil, "none" end
 	local ranks = math.min(GuildControlGetNumRanks() or 0, 10)
-	local best
+	if ranks < 1 then return nil, nil, "wait" end
+	local best, reach, unbroken = nil, nil, true
 	for index = 0, ranks - 1 do
 		local ok, flags = pcall(C_GuildInfo.GuildControlGetRankFlags, index + 1)
-		if not ok or type(flags) ~= "table" or flags[3] == nil then return nil end
-		if not flags[3] then break end
-		best = index
+		if not ok or type(flags) ~= "table" or flags[3] == nil then return nil, nil, "wait" end
+		if flags[3] then
+			reach = index
+			if unbroken then best = index end
+		else
+			unbroken = false
+		end
 	end
-	if best and best >= ranks - 1 then return nil end
-	return best
+	if not best then return nil, reach, "wait" end
+	if best >= ranks - 1 then return nil, reach, "all" end
+	return best, reach, "ok"
+end
+
+-- Read once and kept until the member list or the ranks change
+local function Ranks()
+	if ns.autoRank == nil then
+		local best, reach, state = AutoRank()
+		ns.autoRank, ns.rankReach, ns.rankState = best or false, reach, state
+	end
 end
 
 -- The lowest rank that still counts as an officer, and whether the guild master set it by hand
@@ -409,8 +436,29 @@ function ns.OfficerRank()
 	local g = ns.G()
 	if not g then return 1, false end
 	if g.settings.manual then return g.settings.rank or 1, true end
-	if ns.autoRank == nil then ns.autoRank = AutoRank() or false end
+	Ranks()
 	return ns.autoRank or 1, false
+end
+
+-- Whether who the officers are is known for good: set by hand, read from the guild's ranks, or, where the game
+-- never tells, the first two ranks. Not while the game has yet to tell, and not where every rank reads officer
+-- chat: what is thrown away for not being an officer's is thrown away only when this says so.
+function ns.RankKnown()
+	local g = ns.G()
+	if not g then return false end
+	if g.settings.manual then return true end
+	Ranks()
+	return ns.rankState == "ok" or ns.rankState == "none"
+end
+
+-- Whether the officers' channel reaches the officers and nobody else: every rank that reads officer chat
+-- counts as an officer here. Where it is read further down, or the game does not say how far, a wishlist is
+-- never said on it.
+function ns.OfficerChannelPrivate()
+	if not ns.G() then return false end
+	Ranks()
+	if ns.rankReach == nil or ns.rankState == "wait" or ns.rankState == "none" then return false end
+	return ns.rankReach <= (ns.OfficerRank())
 end
 
 function ns.IsOfficer(name)

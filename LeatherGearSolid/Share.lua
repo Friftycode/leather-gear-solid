@@ -41,6 +41,60 @@ local function Said(by, sender)
 	return type(by) == "string" and (passing or Store.Trusted(by, sender))
 end
 
+-- A member's own answer to a raid night and a member's own vote are theirs alone to give. The game says who
+-- sent a message and not who wrote the record in it, so a copy counts only when it came from that member's
+-- own character, or from an officer's addon that says it counts there (v). Any other copy, passed on by a
+-- guildmate, is kept apart as unconfirmed by everyone, officers too: shown as that, counted for nothing, and
+-- never put in the place of one that counts. It goes when one that counts and is as new arrives, or with its
+-- raid night or poll. Such a kind is marked vouch.
+--
+-- Everyone holds the same copies either way, so that two sides who compare what they hold find it equal; only
+-- what each of them counts differs. A copy that does not count is passed on marked as that (u), by its own
+-- member too: said plainly from the character it names, it would count.
+local VOUCH_MAX = 300
+-- Asking those who can say it to say it: so many at a time, and not while a guildmate has just asked the same.
+-- For one copy three times with ten minutes between, and after that every six hours: what nobody can say,
+-- a made-up one, is not asked for all day long.
+local CONFIRM_IDS, CONFIRM_ASKS, CONFIRM_QUIET, CONFIRM_SOON, CONFIRM_LATER = 12, 3, 45, 600, 6 * 3600
+
+local function Kept(def)
+	return def.officer or def.vouch
+end
+
+-- Whether what was only passed on is kept here: of what officers wrote by a member, of answers and votes by all
+local function Keeps(def)
+	return def.vouch or (def.officer and not ns.IsOfficer(ns.Me())) or false
+end
+
+-- An answer or a vote is held under its raid night or poll and the name it is for, and under nothing else:
+-- one for each. Under an id of its own choosing, a made-up one would stand beside the real one, or in its place.
+local function Under(id, r)
+	return type(r.e) == "string" and type(r.n) == "string" and id == r.e .. "/" .. r.n
+end
+local function Fits(r)
+	return Under(r.id, r)
+end
+
+local function Vouched(def, raw, sender)
+	if not def.vouch then return true end
+	if raw.u == true then return false end
+	return sender == def.owner(raw) or (raw.v == true and ns.IsOfficer(sender))
+end
+
+-- As it goes on the wire: what counts here is said to count by an officer's addon, and what does not is said
+-- not to by everyone's
+local function Wire(def, r)
+	if not def.vouch then return r end
+	local g = ns.G()
+	local counts = g ~= nil and Records(g, def)[r.id] == r
+	if counts and not ns.IsOfficer(ns.Me()) then return r end
+	local copy = {}
+	for k, v in pairs(r) do copy[k] = v end
+	copy.got, copy.asks, copy.asked = nil, nil, nil
+	if counts then copy.v = true else copy.u = true end
+	return copy
+end
+
 local function Unsure(g, def)
 	g.maybe = g.maybe or {}
 	g.maybe[def.key] = g.maybe[def.key] or {}
@@ -48,18 +102,21 @@ local function Unsure(g, def)
 end
 
 local function Tidy(g, def)
-	if not def.officer then return end
-	local unsure, records, now, officer = Unsure(g, def), Records(g, def), ns.Now(), ns.IsOfficer(ns.Me())
+	if not Kept(def) then return end
+	local unsure, records, now, keeps = Unsure(g, def), Records(g, def), ns.Now(), Keeps(def)
 	for id, r in pairs(unsure) do
 		local have = records[id]
-		if officer or (have and have.t >= r.t) or (r.got or 0) < now - UNSURE_DAYS * DAY or (def.live and not def.live(g, r)) then unsure[id] = nil end
+		-- An answer or a vote goes with its raid night or poll, on every computer at once. When each of us got
+		-- its copy differs, and so would what each of us holds.
+		if not keeps or (have and have.t >= r.t) or (def.live and not def.live(g, r))
+			or (not def.vouch and (r.got or 0) < now - UNSURE_DAYS * DAY) then unsure[id] = nil end
 	end
 end
 
--- What we tell and hand on: a member also what it was only passed
+-- What we tell and hand on: also what we were only passed
 local function Held(g, def)
 	local live = Live(g, def)
-	if not def.officer or ns.IsOfficer(ns.Me()) then return live end
+	if not Keeps(def) then return live end
 	local out = {}
 	for id, r in pairs(Unsure(g, def)) do out[id] = r end
 	for id, r in pairs(live) do
@@ -92,7 +149,7 @@ local function Send(def, list, line)
 	for i = 1, #list, BATCH do
 		local batch = {}
 		for j = i, math.min(i + BATCH - 1, #list) do
-			batch[#batch + 1] = list[j]
+			batch[#batch + 1] = Wire(def, list[j])
 			Store.Heard("X" .. def.key, list[j].id, list[j].t)
 		end
 		Comm.Send({ k = "X", c = def.key, r = batch }, line)
@@ -116,21 +173,101 @@ local function Digest(records)
 	return n, newest
 end
 
+local function Pack(def)
+	return function(batch)
+		local out = {}
+		for i, r in ipairs(batch) do out[i] = Wire(def, r) end
+		return { k = "X", c = def.key, r = out }
+	end
+end
+
 local function Offer(g, def, since)
-	Store.Offer("X" .. def.key, function() return Newer(g, def, since) end,
-		function(batch) return { k = "X", c = def.key, r = batch } end, BATCH, 2)
+	Store.Offer("X" .. def.key, function() return Newer(g, def, since) end, Pack(def), BATCH, 2)
+end
+
+-- Online, on a version that answers when asked to say what counts with it
+local function CanSay(g, name)
+	local m, peer = ns.roster[name], g.peers and g.peers[name]
+	return name ~= ns.Me() and m ~= nil and m.online and peer ~= nil and not ns.VersionOlder(peer.v, ns.PRIVATE_SINCE)
+end
+
+-- An answer or a vote we were only passed is asked of those who can say it so that it counts: the member
+-- whose it is, and any officer. Asked by name of the record, a moment after it came, so the answer is that
+-- record and no more; one of us asks and the rest hear the answer.
+local asked, askedN = {}, 0
+-- Noted for as long as it keeps us from asking, and no longer: a changed addon could ask for ids without end
+local function Asked(key, now)
+	if not asked[key] then
+		askedN = askedN + 1
+		if askedN > 400 then
+			askedN = 0
+			for k, at in pairs(asked) do
+				if at < now - CONFIRM_QUIET then asked[k] = nil else askedN = askedN + 1 end
+			end
+			askedN = askedN + 1
+		end
+	end
+	asked[key] = now
+end
+local function Confirm(def)
+	ns.Debounce("xo" .. def.key, 8 + math.random() * 8, function()
+		local g = ns.G()
+		if not g then return end
+		local officerOn = false
+		for name in pairs(g.peers or {}) do
+			if ns.IsOfficer(name) and CanSay(g, name) then
+				officerOn = true
+				break
+			end
+		end
+		local list, now, wall = {}, GetTime(), ns.Now()
+		for id, r in pairs(Unsure(g, def)) do
+			local last = asked[def.key .. id]
+			local wait = (r.asks or 0) < CONFIRM_ASKS and CONFIRM_SOON or CONFIRM_LATER
+			-- One in our own name is ours only if this computer lost what it held: an officer may hold it
+			if not (last and last > now - CONFIRM_QUIET) and not (r.asked and wall - r.asked < wait)
+				and (not def.live or def.live(g, r)) and (officerOn or CanSay(g, def.owner(r))) then
+				list[#list + 1] = r
+			end
+		end
+		if #list == 0 then return end
+		table.sort(list, function(a, b)
+			if (a.asks or 0) ~= (b.asks or 0) then return (a.asks or 0) < (b.asks or 0) end
+			if a.t ~= b.t then return a.t > b.t end
+			return a.id < b.id
+		end)
+		local ids = {}
+		for i = 1, math.min(#list, CONFIRM_IDS) do
+			list[i].asks, list[i].asked = (list[i].asks or 0) + 1, wall
+			Asked(def.key .. list[i].id, now)
+			ids[i] = list[i].id
+		end
+		Comm.Send({ k = "Q", xo = { [def.key] = ids } }, 2)
+		-- The rest in a moment
+		if #list > CONFIRM_IDS then Confirm(def) end
+	end)
 end
 
 Store.helloParts[#Store.helloParts + 1] = function(g, message)
 	message.x = {}
 	for _, def in ipairs(order) do
 		Tidy(g, def)
-		local n, newest = Digest(Live(g, def))
-		message.x[def.key] = { n, newest }
-		-- A member also says what it holds with the unconfirmed counted in, for other members
-		if def.officer and not ns.IsOfficer(ns.Me()) then
-			message.xh = message.xh or {}
-			message.xh[def.key] = { Digest(Held(g, def)) }
+		if def.vouch then
+			-- Answers and votes: all that is held, counting or not. That is what a version from before the two
+			-- were kept apart holds and says, and holding the same it sends nothing. xc: what counts of it.
+			message.x[def.key] = { Digest(Held(g, def)) }
+			message.xc = message.xc or {}
+			message.xc[def.key] = { Digest(Live(g, def)) }
+			-- What we were passed while away may be said by someone who is on now
+			if next(Unsure(g, def)) then ns.After(20, function() Confirm(def) end) end
+		else
+			local n, newest = Digest(Live(g, def))
+			message.x[def.key] = { n, newest }
+			-- A member also says what it holds with the unconfirmed counted in, for other members
+			if Keeps(def) then
+				message.xh = message.xh or {}
+				message.xh[def.key] = { Digest(Held(g, def)) }
+			end
 		end
 	end
 end
@@ -143,12 +280,32 @@ Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask, sender)
 		-- A version from before a kind was added says nothing of it, and would be sent every record of it at
 		-- every hello: there is nothing to ask it for and nothing it could take
 		local theirs = type(m.x[def.key]) == "table" and m.x[def.key]
+		local held = theirs and type(m.xh) == "table" and type(m.xh[def.key]) == "table" and m.xh[def.key]
 		local need, give
-		if theirs and (not def.officer or officer or fromOfficer) then
+		if theirs and def.vouch then
+			-- Answers and votes: what each side holds, counting or not
+			need, give = Store.Compare(theirs[1], theirs[2], Held(g, def))
+			-- An officer's addon also gives what is newer than all that counts with the other side: that side
+			-- counts none of it yet. What is older and does not count there is asked for by name, by the side
+			-- that holds it, where being one short would otherwise bring it every answer and vote at each hello.
+			-- A version of before counts all it holds.
+			if officer then
+				local counted = type(m.xc) == "table" and type(m.xc[def.key]) == "table" and m.xc[def.key] or theirs
+				local _, more = Store.Compare(counted[1], counted[2], Live(g, def))
+				if more and more > 0 and (not give or more < give) then give = more end
+			end
+			-- Here is an officer, who may count what we were only passed, or the member whose it is
+			for _, r in pairs(Unsure(g, def)) do
+				if fromOfficer or def.owner(r) == sender then
+					Confirm(def)
+					break
+				end
+			end
+		elseif theirs and (not def.officer or officer or fromOfficer) then
 			need, give = Store.Compare(theirs[1], theirs[2], Live(g, def))
-		elseif theirs and type(m.xh) == "table" and type(m.xh[def.key]) == "table" then
+		elseif held then
 			-- Member to member, both able to pass on: what each holds, unconfirmed and all
-			need, give = Store.Compare(m.xh[def.key][1], m.xh[def.key][2], Held(g, def))
+			need, give = Store.Compare(held[1], held[2], Held(g, def))
 		end
 		if theirs and def.officer then
 			-- An officer takes none of these from a member: it asks none, and a member offers it none
@@ -175,11 +332,31 @@ Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask, sender)
 end
 
 Store.queryHandlers[#Store.queryHandlers + 1] = function(g, m)
-	if type(m.x) ~= "table" then return end
-	for key, since in pairs(m.x) do
+	for key, since in pairs(type(m.x) == "table" and m.x or {}) do
 		local def = kinds[key]
 		if def and type(since) == "number" then
 			Offer(g, def, since)
+		end
+	end
+	-- Asked to say an answer or a vote so that it counts: the member whose it is says it, and an officer
+	if type(m.xo) ~= "table" then return end
+	local me, officer, now = ns.Me(), ns.IsOfficer(ns.Me()), GetTime()
+	for key, ids in pairs(m.xo) do
+		local def = kinds[key]
+		if def and def.vouch and type(ids) == "table" then
+			local records, unsure, list, n = Records(g, def), Unsure(g, def), {}, 0
+			for _, id in pairs(ids) do
+				n = n + 1
+				if n > CONFIRM_IDS then break end
+				if type(id) == "string" and #id <= 90 then
+					-- A guildmate asked: we need not ask the same, and it is one time asked for us too
+					Asked(key .. id, now)
+					if unsure[id] then unsure[id].asks, unsure[id].asked = (unsure[id].asks or 0) + 1, ns.Now() end
+					local r = records[id]
+					if r and (officer or def.owner(r) == me) and (not def.live or def.live(g, r)) then list[#list + 1] = r end
+				end
+			end
+			if #list > 0 then Store.Offer("X" .. key, function() return list end, Pack(def), BATCH, 2) end
 		end
 	end
 end
@@ -192,31 +369,38 @@ Store.handlers.X = function(g, m, sender)
 		-- A time far ahead of ours could never be replaced again
 		if type(raw) == "table" and type(raw.id) == "string" and #raw.id <= 90 and type(raw.t) == "number" and raw.t < ns.Now() + 900 then
 			local have = records[raw.id]
+			local vouched = Vouched(def, raw, sender)
 			local said = have ~= nil and (type(have.by) ~= "string" or Store.Trusted(have.by, sender))
+			if def.vouch and not Fits(raw) then
+				-- Not under its own raid night or poll and name: taken by nobody
+				said = false
 			-- What we wrote about ourselves is ours to say. A newer copy from someone else is not ours: it is
 			-- answered with our own under a newer stamp, so a made-up one does not outlive our next login.
-			if have and def.owner and def.owner(raw) == ns.Me() and raw.t > have.t then
+			elseif have and def.owner and def.owner(raw) == ns.Me() and raw.t > have.t then
 				have.t = raw.t + 1
 				Send(def, { have })
 			elseif not have or have.t < raw.t then
-				local record = def.clean(g, raw, sender)
+				local record = vouched and def.clean(g, raw, sender) or nil
 				said = record ~= nil
 				if record then
 					record.id, record.t = raw.id, raw.t
 					records[raw.id] = record
 					changed = true
-				elseif def.officer and not ns.IsOfficer(ns.Me()) then
-					-- From a member: kept as unconfirmed. Said, so the next member need not say it too.
+				elseif Keeps(def) then
+					-- Passed on by a guildmate: kept as unconfirmed. Said, so the next one need not say it too.
 					local unsure = Unsure(g, def)
 					local maybe, n = unsure[raw.id], 0
 					for _ in pairs(unsure) do n = n + 1 end
 					passing = true
-					record = (not maybe or maybe.t < raw.t) and (maybe or n < UNSURE_MAX) and def.clean(g, raw, sender) or nil
+					record = (not maybe or maybe.t < raw.t) and (maybe or n < (def.vouch and VOUCH_MAX or UNSURE_MAX)) and def.clean(g, raw, sender) or nil
 					passing = false
 					if record then
-						record.id, record.t, record.got, record.asks = raw.id, raw.t, ns.Now(), maybe and maybe.asks or nil
+						-- A newer answer or vote is a new thing to have said by its member; what an officer wrote
+						-- is asked for no more often for having changed
+						record.id, record.t, record.got, record.asks = raw.id, raw.t, ns.Now(), not def.vouch and maybe and maybe.asks or nil
 						unsure[raw.id] = record
 						changed = true
+						if def.vouch then Confirm(def) end
 					end
 					said = record ~= nil or maybe ~= nil
 				end
@@ -229,11 +413,14 @@ Store.handlers.X = function(g, m, sender)
 					changed = true
 				end
 			end
-			-- An officer said it: the unconfirmed copy has done its work
-			if def.officer and g.maybe and g.maybe[def.key] and g.maybe[def.key][raw.id] and records[raw.id] and records[raw.id].t >= g.maybe[def.key][raw.id].t then
+			-- An officer said it, or the member whose record it is: the unconfirmed copy has done its work
+			if Kept(def) and g.maybe and g.maybe[def.key] and g.maybe[def.key][raw.id] and records[raw.id] and records[raw.id].t >= g.maybe[def.key][raw.id].t then
 				g.maybe[def.key][raw.id] = nil
 				changed = true
 			end
+			-- A copy that does not count is no stand-in for one that does: an officer who holds one that counts,
+			-- and the member whose record it is, still say theirs
+			if said and def.vouch and not vouched and records[raw.id] and (ns.IsOfficer(ns.Me()) or def.owner(raw) == ns.Me()) then said = false end
 			if said then Store.Heard("X" .. def.key, raw.id, raw.t) end
 		end
 	end
@@ -245,6 +432,12 @@ local function Put(key, id, record)
 	if not g then return nil end
 	local records = Records(g, def)
 	record.id, record.t = id, records[id] and records[id].t or 0
+	-- What a guildmate passed on in our name goes when we say our own, which is the newer of the two
+	local passed = def.vouch and g.maybe and g.maybe[key] and g.maybe[key][id]
+	if passed then
+		record.t = math.max(record.t, passed.t)
+		g.maybe[key][id] = nil
+	end
 	Store.Touch(record)
 	records[id] = record
 	ns.Debounce("x" .. key .. id, 1.5, function()
@@ -300,12 +493,16 @@ Share.Define, Share.Put, Share.Text, Share.Member, Share.Named = Define, Put, Te
 
 -- Notices ------------------------------------------------------------------
 
+-- al: posted as an alert. Every member's addon then shows it once, in a box, where a plain notice waits on
+-- the Home page to be read.
 Define({
 	key = "N", field = "notices", signal = "NOTICES", officer = true,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
+	-- A guildmate on a version from before the alerts passes a notice on without that it is one
+	fuller = function(have, record) return have.al == nil and record.al ~= nil end,
 	clean = function(_, r, sender)
 		if not Said(r.by, sender) or type(r.at) ~= "number" then return nil end
-		return { by = r.by:sub(1, 48), at = r.at, title = Text(r.title, 60) or "Notice", text = Text(r.text, 400) or "", x = r.x == true or nil }
+		return { by = Store.Name(r.by), at = r.at, title = Text(r.title, 60) or "Notice", text = Text(r.text, 400) or "", x = r.x == true or nil, al = r.al == true or nil }
 	end,
 })
 
@@ -320,12 +517,13 @@ function Share.Notices()
 	return list
 end
 
-function Share.PostNotice(title, text)
+-- alert: every member's addon shows it once in a box, with a sound
+function Share.PostNotice(title, text, alert)
 	local me = ns.Me()
 	title, text = Text(title, 60), Text(text, 400)
 	if not ns.IsOfficer(me) or not title then return false end
 	local at = ns.Now()
-	return Put("N", at .. "-" .. me, { by = me, at = at, title = title, text = text or "" }) ~= nil
+	return Put("N", at .. "-" .. me, { by = me, at = at, title = title, text = text or "", al = alert == true or nil }) ~= nil
 end
 
 function Share.RemoveNotice(id)
@@ -345,7 +543,7 @@ Define({
 	live = function(_, r) return r.t > ns.Now() - 180 * DAY end,
 	clean = function(_, r, sender)
 		if not Said(r.by, sender) or not Named(r.id) then return nil end
-		return { by = r.by:sub(1, 48), c = Text(r.c, 20), sp = Text(r.sp, 16) }
+		return { by = Store.Name(r.by), c = Text(r.c, 20), sp = Text(r.sp, 16) }
 	end,
 })
 
@@ -375,7 +573,7 @@ local function CleanNames(list)
 	if type(list) ~= "table" then return nil end
 	for i = 1, 40 do
 		if type(list[i]) ~= "string" then break end
-		out[i] = list[i]:sub(1, 48)
+		out[i] = Store.Name(list[i])
 	end
 	return out
 end
@@ -387,16 +585,17 @@ Define({
 		if not Said(r.by, sender) or type(r.at) ~= "number" then return nil end
 		-- to: when it ends, on the same night. ns: no sign-ups, the guild signs up somewhere else
 		local to = type(r.to) == "number" and r.to > r.at and r.to <= r.at + 12 * 3600 and r.to or nil
-		return { by = r.by:sub(1, 48), at = r.at, to = to, ns = r.ns == true or nil, name = Text(r.name, 40) or "Raid", note = Text(r.note, 200), came = CleanNames(r.came), x = r.x == true or nil }
+		return { by = Store.Name(r.by), at = r.at, to = to, ns = r.ns == true or nil, name = Text(r.name, 40) or "Raid", note = Text(r.note, 200), came = CleanNames(r.came), x = r.x == true or nil }
 	end,
 })
 
 Define({
-	key = "G", field = "signups", signal = "EVENTS", owner = function(r) return r.n end,
+	key = "G", field = "signups", signal = "EVENTS", owner = function(r) return r.n end, vouch = true, own = true,
+	says = function(r) return r.s end,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 30 * DAY end,
 	clean = function(_, r)
 		if not Named(r.n) or type(r.e) ~= "string" or #r.e > 60 or not STATUS[r.s] or type(r.at) ~= "number" then return nil end
-		return { n = r.n, e = r.e, s = r.s, at = r.at }
+		return { n = Store.Name(r.n), e = r.e, s = r.s, at = r.at }
 	end,
 })
 
@@ -499,17 +698,18 @@ Define({
 			end
 		end
 		if #options < 2 and not r.x then return nil end
-		return { by = r.by:sub(1, 48), at = r.at, ends = r.ends, q = Text(r.q, 120) or "Poll", o = options, x = r.x == true or nil }
+		return { by = Store.Name(r.by), at = r.at, ends = r.ends, q = Text(r.q, 120) or "Poll", o = options, x = r.x == true or nil }
 	end,
 })
 
 Define({
-	key = "Y", field = "votes", signal = "POLLS", owner = function(r) return r.n end,
+	key = "Y", field = "votes", signal = "POLLS", owner = function(r) return r.n end, vouch = true, own = true,
+	says = function(r) return r.c end,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
 	clean = function(_, r)
 		local choice = tonumber(r.c)
 		if not Named(r.n) or type(r.e) ~= "string" or #r.e > 60 or not choice or choice < 1 or choice > 5 or type(r.at) ~= "number" then return nil end
-		return { n = r.n, e = r.e, c = math.floor(choice), at = r.at }
+		return { n = Store.Name(r.n), e = r.e, c = math.floor(choice), at = r.at }
 	end,
 })
 
@@ -569,16 +769,47 @@ function Share.MyVote(id)
 	return r and r.c or nil
 end
 
--- Votes per option, and how many voted
+-- The answers ("G") or the votes ("Y") that count: one for each member of the guild and raid night or poll.
+-- One in the name of someone who is not in the guild counts for nothing, and neither does one held under
+-- anything but its own raid night or poll and name.
+function Share.Counted(key)
+	local g, def, out = ns.G(), kinds[key], {}
+	if not g or not def then return out end
+	for id, r in pairs(Records(g, def)) do
+		if Under(id, r) and (not ns.rosterReady or ns.roster[r.n]) then out[id] = r end
+	end
+	return out
+end
+
+-- The answers or the votes held as unconfirmed: passed on by a guildmate, and not said by the member whose
+-- they are or by an officer. Those of members in the guild that say something else than the one that counts,
+-- or where none counts.
+function Share.Unconfirmed(key)
+	local g, def, out = ns.G(), kinds[key], {}
+	if not g or not def or not def.vouch then return out end
+	local records = Records(g, def)
+	for id, r in pairs(Unsure(g, def)) do
+		local have = records[id]
+		if Under(id, r) and (not have or (have.t < r.t and def.says(have) ~= def.says(r)))
+			and (not def.live or def.live(g, r)) and (not ns.rosterReady or ns.roster[r.n]) then out[id] = r end
+	end
+	return out
+end
+
+-- Votes per option, how many voted, and how many more are held as unconfirmed
 function Share.Tally(id)
-	local g, counts, total = ns.G(), { 0, 0, 0, 0, 0 }, 0
-	for _, r in pairs(g and g.votes or {}) do
+	local counts, total = { 0, 0, 0, 0, 0 }, 0
+	for _, r in pairs(Share.Counted("Y")) do
 		if r.e == id and counts[r.c] then
 			counts[r.c] = counts[r.c] + 1
 			total = total + 1
 		end
 	end
-	return counts, total
+	local unsure = 0
+	for _, r in pairs(Share.Unconfirmed("Y")) do
+		if r.e == id then unsure = unsure + 1 end
+	end
+	return counts, total, unsure
 end
 
 -- Member profiles ----------------------------------------------------------
@@ -737,6 +968,8 @@ function Share.UpdateMe()
 	-- Opening a folded skill header fires the same event that asks for this, so those are ignored for a moment
 	Share.reading = true
 	local skills, main, ony = OwnSkills(), Text(ns.db.ui.main, 48), HasOnyxiaKey() or nil
+	-- The main is kept for the whole account: on the main itself it says nothing
+	if main == me then main = nil end
 	ns.After(2, function() Share.reading = false end)
 	Share.hadKey = ony == true
 	-- With the key in the bags the way to it no longer matters
