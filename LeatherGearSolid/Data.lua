@@ -4,7 +4,7 @@ local _, ns = ...
 -- of the client until they open, so theirs is learned from drops, by the raid it fell in.
 -- A fourth field marks an item the item database does not list for Forever's Onyxia: it dropped there in
 -- Classic, and whether it still does is not known until the raid has been done.
-ns.SEED_VERSION = 3
+ns.SEED_VERSION = 4
 ns.SEED = {
 	{ 17966, "Onyxia Hide Backpack", "Onyxia's Lair" },
 	{ 17068, "Deathbringer", "Onyxia's Lair", true },
@@ -124,6 +124,24 @@ ns.SEED = {
 	{ 280974, "Grovekeeper Chestguard", "Tier 1 set" },
 	{ 280976, "Grovekeeper Pauldrons", "Tier 1 set" },
 	{ 280977, "Grovekeeper Cover", "Tier 1 set" },
+	{ 280998, "Grovekeeper Eclipse head (Balance)", "Tier 1 set" },
+	{ 280999, "Grovekeeper Shoulderpads", "Tier 1 set" },
+	{ 281000, "Grovekeeper Eclipse chest (Balance)", "Tier 1 set" },
+	{ 281003, "Grovekeeper Grips", "Tier 1 set" },
+	{ 281001, "Grovekeeper Trousers", "Tier 1 set" },
+	{ 281002, "Grovekeeper Stompers", "Tier 1 set" },
+	{ 280992, "Grovekeeper Ferocity head (Feral)", "Tier 1 set" },
+	{ 280993, "Grovekeeper Mantle", "Tier 1 set" },
+	{ 280994, "Grovekeeper Ferocity chest (Feral)", "Tier 1 set" },
+	{ 280997, "Grovekeeper Mitts", "Tier 1 set" },
+	{ 280995, "Grovekeeper Kilt", "Tier 1 set" },
+	{ 280996, "Grovekeeper Sandals", "Tier 1 set" },
+	{ 280986, "Grovekeeper Rage head (Guardian)", "Tier 1 set" },
+	{ 280987, "Grovekeeper Spaulders", "Tier 1 set" },
+	{ 280988, "Grovekeeper Rage chest (Guardian)", "Tier 1 set" },
+	{ 280991, "Grovekeeper Gauntlets", "Tier 1 set" },
+	{ 280989, "Grovekeeper Leggings", "Tier 1 set" },
+	{ 280990, "Grovekeeper Treads", "Tier 1 set" },
 }
 
 -- The tier pieces from the first raids are not in the client until one has dropped: the game then knows
@@ -144,9 +162,9 @@ ns.TIER_SETS = {
 }
 ns.TIER_SLOTS = {
 	-- the slot, the icon's word for it, and the names the pieces of that slot go by
-	{ "Head", "helm", { "Mask", "Skullcap", "Helm", "Greathelm", "Halo", "Crown", "Headpiece", "Helmet", "Headdress", "Cover" } },
+	{ "Head", "helm", { "Mask", "Skullcap", "Helm", "Greathelm", "Halo", "Crown", "Headpiece", "Helmet", "Headdress", "Cover", "head" } },
 	{ "Shoulder", false, { "Spaulders", "Shoulders", "Pauldrons", "Mantle", "Epaulets", "Shoulderpads" } },
-	{ "Chest", true, { "Chestpiece", "Robes", "Breastplate", "Chestguard", "Garb", "Tunic", "Armor", "Embrace" } },
+	{ "Chest", true, { "Chestpiece", "Robes", "Breastplate", "Chestguard", "Garb", "Tunic", "Armor", "Embrace", "chest" } },
 	{ "Hands", "glove", { "Gloves", "Gauntlets", "Handguards", "Grips", "Mitts" } },
 	{ "Legs", "pant", { "Pants", "Leggings", "Legguards", "Legplates", "Kilt", "Trousers" } },
 	{ "Feet", "boot", { "Boots", "Greaves", "Sabatons", "Treads", "Sandals", "Stompers" } },

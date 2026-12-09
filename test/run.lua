@@ -330,6 +330,8 @@ do
 	check("hidden tier piece: every one of the list is known", every)
 	check("hidden tier piece: a druid's and a mage's pieces have their slot and their own icons", A.ns.seedInfo[280974][1] == "Chest" and A.ns.seedInfo[280977][1] == "Head" and A.ns.seedInfo[280455][1] == "Head"
 		and A.ns.seedInfo[280974][4]:find("robe_leather_raiddruid", 1, true) ~= nil and A.ns.seedInfo[280450][4]:find("chest_cloth_raidmage", 1, true) ~= nil and A.ns.seedInfo[280974][2] == "Druid")
+	check("hidden tier piece: the other three druid sets are known, with their slots", A.ns.seedInfo[280998][1] == "Head" and A.ns.seedInfo[281000][1] == "Chest"
+		and A.ns.seedInfo[280993][1] == "Shoulder" and A.ns.seedInfo[280991][1] == "Hands" and A.ns.seedInfo[280995][1] == "Legs" and A.ns.seedInfo[281002][1] == "Feet")
 	check("unconfirmed loot: Deathbringer is marked, the backpack and a tier piece are not", A.ns.SourceText(17068) == "Onyxia's Lair, unconfirmed" and A.ns.SourceText(17966) == "Onyxia's Lair" and A.ns.SourceText(280883) == "Tier 1 set")
 	check("unconfirmed loot: it still counts as Onyxia's, and a source the guild learned stands as it is", A.ns.RaidOf(A.ns.SourceText(17068)) == "Onyxia's Lair" and A.ns.SourceText(17068, "Hyjal Summit") == "Hyjal Summit")
 	local tip = { lines = {} }
