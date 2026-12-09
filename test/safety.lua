@@ -419,7 +419,7 @@ do
 	check("options: nor pass one on under an officer's name", P.ns.Store.Opt("first") == true and O.ns.Store.Opt("first") == true)
 	check("options: an officer sets one", O.ns.Store.SetOpt("first", false) == true)
 	Run(10)
-	check("options: it reaches the members", M.ns.Store.Opt("first") == false and P.ns.Store.Opt("first") == false and #M.ns.Store.Rules() == 4)
+	check("options: it reaches the members", M.ns.Store.Opt("first") == false and P.ns.Store.Opt("first") == false and #M.ns.Store.Rules() == 5)
 	-- A key from a later version: kept and passed on as it came
 	O.ns.Comm.Send({ k = "O", t = now(O) + 2, by = "Olan Pike", v = { first = false, later = "x|cffff0000y", size = 25, ["bad key!"] = 1, deep = { 1 } } })
 	Run(10)
@@ -447,15 +447,15 @@ do
 	S.Award(101, "Mira Dale", 1)
 	Run(5)
 	local w = S.Wanters(102)
-	check("rules: number 1 is won once, so her next item is number 2 and his number 2 ties with it", S.Prio("Mira Dale", 102) == 2 and S.Prio("Pell Voss", 102) == 2 and w[1].tie and w[2].tie)
+	check("rules: her number 1 is used up and nothing moves up, so her number 2 ties with his number 2", S.Prio("Mira Dale", 102) == 2 and S.Prio("Pell Voss", 102) == 2 and w[1].tie and w[2].tie)
 	S.SetOpt("tie", "loot")
 	w = S.Wanters(102)
 	check("rules: with the least loot first, the one who has had nothing wins the same number", w[1].name == "Pell Voss" and w[1].winner and not w[1].tie and not w[2].tie)
 	S.SetOpt("first", false)
 	w = S.Wanters(102)
-	check("rules: with number 1 open again, her next item is number 1 and wins", S.Prio("Mira Dale", 102) == 1 and w[1].name == "Mira Dale" and w[1].winner)
+	check("rules: a number stays with its item whatever an older option says", S.Prio("Mira Dale", 102) == 2 and S.Prio("Mira Dale", 101) == nil and w[1].name == "Pell Voss")
 	Run(10)
-	check("rules: a member's own addon counts her own list the same way", M.ns.Store.Prio("Mira Dale", 102) == 1)
+	check("rules: a member's own addon counts her own list the same way", M.ns.Store.Prio("Mira Dale", 102) == 2)
 	S.SetOpt("tie", nil) S.SetOpt("first", nil)
 	Run(10)
 	check("rules: taken away again, they are as the addon has them", M.ns.Store.Opt("first") == true and M.ns.Store.Opt("tie") == "roll" and M.ns.Store.Prio("Mira Dale", 102) == 2)
@@ -790,12 +790,11 @@ do
 	O.ns.UI.Open("wishes") Run(1)
 	local note = O.ns.lockRows.lock.note.text
 	check("pages: the lock line counts what was sealed, what is here and what waits", note:find("2 lists sealed, 0 here, 1 to take in", 1, true) ~= nil and note:find("Seal ", 1, true) ~= nil, note)
-	check("pages: the rules are written from the options", O.ns.lockRules().text:find("5. Number 1 is won once", 1, true) ~= nil and O.ns.lockRows.tie.text.text == "Same number: /roll 100"
-		and O.ns.lockRows.first.text.text == "Number 1: won once")
-	O.ns.lockRows.first:Click() O.ns.lockRows.tie:Click()
+	check("pages: the rules are written from the options", O.ns.lockRules().text:find("5. A number is won once", 1, true) ~= nil and O.ns.lockRules().text:find("nothing moves up", 1, true) ~= nil and O.ns.lockRows.tie.text.text == "Same number: /roll 100")
+	O.ns.lockRows.tie:Click()
 	Run(10)
-	check("pages: a click changes a rule for the whole guild", M.ns.Store.Opt("first") == false and M.ns.Store.Opt("tie") == "loot" and O.ns.lockRows.first.text.text == "Number 1: every time"
-		and O.ns.lockRows.tie.text.text == "Same number: least loot" and O.ns.lockRules().text:find("5. ", 1, true) == nil and O.ns.lockRules().text:find("fewest items", 1, true) ~= nil)
+	check("pages: a click changes a rule for the whole guild", M.ns.Store.Opt("tie") == "loot"
+		and O.ns.lockRows.tie.text.text == "Same number: least loot" and O.ns.lockRules().text:find("fewest items", 1, true) ~= nil)
 	M.ns.UI.Open("wish") Run(1)
 	check("pages: the member's own page says where her list stands", M.ns.wishFoot.text == "3 of 40 items. Locked: not part of the lock yet. An officer has to take it in.", M.ns.wishFoot.text)
 	O.ns.Store.TakeLate("Mira Dale")
@@ -806,6 +805,17 @@ do
 		for _, page in ipairs(c.ns.Pages) do c.ns.UI.Open(page.key) Run(1) end
 	end
 	check("pages: every page opens for an officer and for a member", not ERRORS)
+	-- The crafters page: any number of professions, all or none with one click
+	M.ns.UI.Open("professions") Run(1)
+	local all = #M.ns.craftersList.list
+	M.ns.craftersPick.none() Run(1)
+	local none = #M.ns.craftersList.list
+	M.ns.craftersPick.toggle("Cooking") M.ns.craftersPick.toggle("Mining") Run(1)
+	local two, only = #M.ns.craftersList.list, true
+	for _, d in ipairs(M.ns.craftersList.list) do if d.prof ~= "Cooking" and d.prof ~= "Mining" then only = false end end
+	M.ns.craftersPick.all() Run(1)
+	check("pages: the crafters page shows all professions, none, or the ones picked", none == 0 and only and two <= all and #M.ns.craftersList.list == all
+		and M.ns.craftersPick.label() == "All professions", none .. " " .. two .. " " .. all)
 	local settings
 	for _, page in ipairs(M.ns.Pages) do if page.key == "settings" then settings = page end end
 	check("pages: alerts can be turned off under Settings", settings ~= nil and M.ns.Alerts.On() == true)

@@ -33,7 +33,7 @@ Open it from the minimap button or type /lgs. Everyone who takes part needs the 
 
 - Set up the teams, plan raid nights, post notices and polls, keep private officer notes and lock the wishlists.
 - **Alerts** - Post a notice as an alert and every member gets it once in a box, also those who log in later. Ask everyone to update the addon with one click.
-- **Loot rules** - Change how a tie is settled and whether number 1 is won once, for the whole guild at once. Nobody has to update for it.
+- **Loot rules** - Change how a tie is settled, for the whole guild at once. Nobody has to update for it.
 
 ## Good to know
 

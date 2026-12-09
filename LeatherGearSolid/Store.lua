@@ -444,25 +444,19 @@ function Store.GotCount(name)
 	return gotIndex.count[name] or 0
 end
 
--- Whether the player has been given an item as their number 1. Number 1 is won once: from then on the
--- list starts at number 2.
+-- Whether the player has been given an item as their number 1
 function Store.UsedFirst(name)
 	local g = ns.G()
-	-- Where the officers have set it so, number 1 can be won again
-	if not g or Store.Opt("first") == false then return false end
+	if not g then return false end
 	if not gotIndex or gotIndex.g ~= g then BuildGot(g) end
 	return gotIndex.first[name] == true
 end
 
--- The place an item has among what the player still wants: what is received leaves the list and the rest
--- move up, but never to number 1 once the player has been given their number 1
+-- The number an item has on the player's list: the place it was put in, for as long as the list stands. What
+-- is received leaves its number empty and nothing moves up, so a number is won once.
 function Store.Prio(name, item)
-	local position = Store.UsedFirst(name) and 1 or 0
-	for _, id in ipairs(Store.List(name)) do
-		if not Store.Got(name, id) then
-			position = position + 1
-			if id == item then return position end
-		end
+	for position, id in ipairs(Store.List(name)) do
+		if id == item then return not Store.Got(name, id) and position or nil end
 	end
 end
 
@@ -1723,9 +1717,9 @@ function Store.Rules()
 		"Among the players in the raid, the lowest wishlist number wins the item.",
 		Store.Opt("tie") == "loot" and "On the same number, whoever has received the fewest items wins. Level in that too, those players /roll 100."
 			or "On the same number, those players /roll 100 and the highest roll wins.",
-		"An item you receive leaves your wishlist, and the rest move up.",
+		"An item you receive leaves its number empty. The rest keep their numbers: nothing moves up.",
+		"A number is won once. Empty numbers are filled again when the officers unlock the lists for a new wishlist.",
 	}
-	if Store.Opt("first") ~= false then lines[#lines + 1] = "Number 1 is won once: after you receive your number 1, your list starts at number 2." end
 	return lines
 end
 

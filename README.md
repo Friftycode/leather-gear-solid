@@ -10,10 +10,10 @@ Every member keeps a wishlist. Number 1 is what you want most; higher numbers ma
 
 1. Among the players in the raid, the lowest wishlist number wins the item.
 2. On the same number, those players /roll 100 and the highest roll wins.
-3. An item you receive leaves your wishlist, and the rest move up.
-4. Number 1 is won once: after you receive your number 1, your list starts at number 2.
+3. An item you receive leaves its number empty. The rest keep their numbers: nothing moves up.
+4. A number is won once. Empty numbers are filled again when the officers unlock the lists for a new wishlist.
 
-Rules 2 and 4 are the officers' to change, on their Wishlists page: the same number can go to whoever has received the fewest items instead, and number 1 can be won every time. A change reaches every member's addon as it is made. Nobody has to update for it.
+Rule 2 is the officers' to change, on their Wishlists page: the same number can go to whoever has received the fewest items instead. A change reaches every member's addon as it is made, and nobody has to update for it.
 
 A member only ever sees their own wishlist, and no other is ever on a member's computer. The guild is told only a salted SHA-256 fingerprint of each list. Nobody sees another member's wishlist until the lists are locked, officers neither. At the lock the fingerprints are sealed, and each owner's addon whispers the list that gives the sealed fingerprint to the officers who ask for it. Officers pass the lists on among themselves: on the officers' channel where the guild's ranks keep officer chat to the officers, by whisper where they do not. The guild's wishlists, who wants a drop and the rolls for it are on the officers' pages alone.
 

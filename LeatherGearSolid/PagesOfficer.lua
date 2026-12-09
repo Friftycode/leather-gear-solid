@@ -1065,9 +1065,8 @@ do
 		end
 		rows.lock.note:SetText(note)
 		-- The two rules the officers can change, for the whole guild at once
-		local roll, once = Store.Opt("tie") ~= "loot", Store.Opt("first") ~= false
+		local roll = Store.Opt("tie") ~= "loot"
 		rows.tie.text:SetText(roll and "Same number: /roll 100" or "Same number: least loot")
-		rows.first.text:SetText(once and "Number 1: won once" or "Number 1: every time")
 		local lines = {}
 		for i, line in ipairs(Store.Rules()) do lines[i] = i .. ". " .. line end
 		rules:SetText(table.concat(lines, "\n"))
@@ -1115,16 +1114,12 @@ do
 		local head = UI.Text(page, "bold", C.accent)
 		head:SetPoint("TOPLEFT", 16, -92)
 		head:SetText("How loot is handed out")
-		-- Two of the rules are the officers' to change. A change reaches every member's addon as it is made:
+		-- One of the rules is the officers' to change. A change reaches every member's addon as it is made:
 		-- nobody has to update for it.
-		rows.first = UI.Button(page, "", 150, 20)
-		rows.first:SetPoint("TOPLEFT", W - 16 - 150, -88)
-		rows.first:SetScript("OnClick", function() Store.SetOpt("first", Store.Opt("first") == false) end)
-		UI.Tip(rows.first, "Number 1", "Won once: after a player receives their number 1, their list starts at number 2. Every time: their next item becomes number 1 again.")
 		rows.tie = UI.Button(page, "", 170, 20)
-		rows.tie:SetPoint("RIGHT", rows.first, "LEFT", -8, 0)
+		rows.tie:SetPoint("TOPLEFT", W - 16 - 170, -88)
 		rows.tie:SetScript("OnClick", function() Store.SetOpt("tie", Store.Opt("tie") == "loot" and "roll" or "loot") end)
-		UI.Tip(rows.tie, "Two players on the same number", "/roll 100: they roll and the highest wins. Least loot: whoever has received the fewest items wins, and only those level in that roll.")
+		UI.Tip(rows.tie, "Several players on the same number", "/roll 100: all of them roll and the highest roll wins. Least loot: whoever has received the fewest items wins. Those level in that too roll.")
 		rules = UI.Text(page, "small", C.sec)
 		rules:SetPoint("TOPLEFT", 16, -112)
 		rules:SetWidth(W - 32)
@@ -1154,10 +1149,9 @@ do
 
 	-- The items of one list, as the strip shows them: what is still wanted with its number, what was received
 	local function Strip(name)
-		local out, place = {}, Store.UsedFirst(name) and 1 or 0
-		for _, id in ipairs(Store.List(name)) do
+		local out = {}
+		for place, id in ipairs(Store.List(name)) do
 			local got = Store.Got(name, id)
-			if not got then place = place + 1 end
 			out[#out + 1] = { id = id, prio = not got and place or nil, got = got }
 		end
 		return out

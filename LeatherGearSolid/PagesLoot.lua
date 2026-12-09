@@ -99,13 +99,13 @@ local function WishPage(officers, extra)
 		if extra then extra.refresh() end
 		local who = Who()
 		local open = who ~= nil and Store.CanEdit(who) == true
-		local rows, onList, place = {}, {}, who and Store.UsedFirst(who) and 1 or 0
-		for _, id in ipairs(who and Store.List(who) or {}) do
+		local rows, onList = {}, {}
+		for place, id in ipairs(who and Store.List(who) or {}) do
 			onList[id] = true
 			local got = Store.Got(who, id)
-			if not got then place = place + 1 end
+			-- A number stays with its item: the one of an item that was received is used up
 			rows[#rows + 1] = {
-				id = id, tip = id, prio = got and "" or place, icon = Icon(id), item = ns.ItemText(id),
+				id = id, tip = id, prio = place, icon = Icon(id), item = ns.ItemText(id),
 				itemSub = got and "Received" or ns.ItemSub(id),
 				comp = (got or not officers) and "" or Competition(id, who), got = got,
 			}

@@ -786,8 +786,29 @@ end
 -- Professions ----------------------------------------------------------------
 
 do
-	local list, search, foot
-	local chips, filter = {}, nil
+	local list, search, foot, pick
+	-- Which professions are shown: any number of them, all to begin with
+	local chips, shown = {}, {}
+	for _, name in ipairs(Share.PROFESSIONS) do shown[name] = true end
+	local function Count()
+		local n, one = 0, nil
+		for _, name in ipairs(Share.PROFESSIONS) do
+			if shown[name] then n, one = n + 1, one or name end
+		end
+		return n, one
+	end
+	local function SetAll(on)
+		for _, name in ipairs(Share.PROFESSIONS) do shown[name] = on end
+		UI.Refresh()
+	end
+	local function Label()
+		local n, one = Count()
+		return n == #Share.PROFESSIONS and "All professions" or n == 0 and "No profession" or n == 1 and one or (n .. " professions")
+	end
+	-- A click in the menu leaves it open, where the game has a word for that
+	local function Stay()
+		return MenuResponse and MenuResponse.Refresh or nil
+	end
 
 	local function Refresh()
 		local find, rows = search:GetText():lower(), {}
@@ -800,7 +821,7 @@ do
 			return n > 0 and n or ""
 		end
 		for _, row in ipairs(Share.Skills()) do
-			if (not filter or row.prof == filter) and (find == "" or row.name:lower():find(find, 1, true)) then
+			if shown[row.prof] ~= false and (find == "" or row.name:lower():find(find, 1, true)) then
 				local m = ns.roster[row.name]
 				local profile = Share.Profile(row.name)
 				rows[#rows + 1] = {
@@ -815,26 +836,58 @@ do
 			return a.name < b.name
 		end)
 		list:SetData(rows)
-		for name, chip in pairs(chips) do UI.Lit(chip, filter == name) end
+		for name, chip in pairs(chips) do UI.Lit(chip, shown[name] == true) end
+		if pick then pick:Relabel() end
 		foot:SetText(#rows .. " shown")
 	end
 
 	local function Build(page)
-		local x, y = PAD, -8
-		for i, name in ipairs(Share.PROFESSIONS) do
-			local width = math.floor(16 + #name * 5.6)
-			if x + width > W - PAD then x, y = PAD, y - 26 end
-			local chip = UI.Button(page, name, width, 22, "chip")
-			chip:SetPoint("TOPLEFT", x, y)
-			chip:SetScript("OnClick", function()
-				filter = filter ~= name and name or nil
-				UI.Refresh()
+		-- The game's dropdown picks the professions, any number of them, with all and none at the top. Where
+		-- the client has none, one chip a profession.
+		pick = UI.Dropdown(page, 180, function(root)
+			root:CreateButton("Select all", function()
+				SetAll(true)
+				return Stay()
 			end)
-			chips[name] = chip
-			x = x + width + 4
-		end
+			root:CreateButton("Unselect all", function()
+				SetAll(false)
+				return Stay()
+			end)
+			if root.CreateDivider then root:CreateDivider() end
+			for _, name in ipairs(Share.PROFESSIONS) do
+				root:CreateCheckbox(name, function() return shown[name] == true end, function()
+					shown[name] = not shown[name]
+					UI.Refresh()
+					return Stay()
+				end)
+			end
+		end, Label)
+		local x, y = PAD, -8
 		search = UI.Edit(page, 200, 22, "Search a member", "search")
-		search:SetPoint("TOPLEFT", PAD + 4, y - 28)
+		if pick then
+			pick:SetPoint("TOPLEFT", PAD, -6)
+			search:SetPoint("TOPLEFT", PAD + 196, -8)
+			y = y + 28
+		else
+			local function Chip(text, click)
+				local width = math.floor(24 + #text * 6.4)
+				if x + width > W - PAD then x, y = PAD, y - 26 end
+				local chip = UI.Button(page, text, width, 22, "chip")
+				chip:SetPoint("TOPLEFT", x, y)
+				chip:SetScript("OnClick", click)
+				x = x + width + 6
+				return chip
+			end
+			Chip("Select all", function() SetAll(true) end)
+			Chip("Unselect all", function() SetAll(false) end)
+			for _, name in ipairs(Share.PROFESSIONS) do
+				chips[name] = Chip(name, function()
+					shown[name] = not shown[name]
+					UI.Refresh()
+				end)
+			end
+			search:SetPoint("TOPLEFT", PAD + 4, y - 28)
+		end
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		foot = UI.Note(page, "")
 		foot:SetPoint("LEFT", search, "RIGHT", 12, 0)
@@ -860,6 +913,13 @@ do
 		})
 		list:SetPoint("TOPLEFT", 0, -top)
 		ns.craftersList = list
+		ns.craftersPick = {
+			all = function() SetAll(true) end, none = function() SetAll(false) end, label = Label,
+			toggle = function(name)
+				shown[name] = not shown[name]
+				UI.Refresh()
+			end,
+		}
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
