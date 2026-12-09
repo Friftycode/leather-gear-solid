@@ -171,6 +171,8 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 			-- c.gone: the game was closed. Nothing of that character runs or is heard any more.
 			if c.gone then return 0 end
 			sent = sent + 1
+			-- And by this client alone, for a test of what one member sends while others go on talking
+			c.sentCount = (c.sentCount or 0) + 1
 			-- Everything said to the whole guild is kept, for the test that no wishlist is ever among it
 			if channel == "GUILD" then
 				GUILD_SAID = GUILD_SAID or {}

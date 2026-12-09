@@ -1595,6 +1595,49 @@ function UI.Toggle(key)
 	if frame and frame:IsShown() then frame:Hide() else UI.Open(type(key) == "string" and key or (ns.db and ns.db.ui.page)) end
 end
 
+-- A key of the player's own opens and closes the window. It is bound to a click on a hidden button, as the
+-- game binds a key to a click: no file of bindings, so it works from the first reload after an update.
+local TOGGLE = "LeatherGearSolidToggle"
+UI.TOGGLE_BIND = "CLICK " .. TOGGLE .. ":LeftButton"
+do
+	local button = CreateFrame("Button", TOGGLE, UIParent)
+	button:SetScript("OnClick", function() UI.Toggle() end)
+	-- Never seen: a key clicks it all the same
+	button:Hide()
+end
+
+-- The key bound now, as the game writes it: "CTRL-L". nil when there is none.
+function UI.ToggleKey()
+	if type(GetBindingKey) ~= "function" then return nil end
+	return (GetBindingKey(UI.TOGGLE_BIND))
+end
+
+-- Binds the key, the one bound before let go; nil lets go of it. The second value names what the key did
+-- before, which now has no key.
+function UI.SetToggleKey(key)
+	if type(InCombatLockdown) == "function" and InCombatLockdown() then return false, "Keys cannot be changed in combat." end
+	if type(SetBindingClick) ~= "function" or type(SetBinding) ~= "function" or type(GetBindingKey) ~= "function" then
+		return false, "This game client cannot bind keys."
+	end
+	local was
+	if key and type(GetBindingAction) == "function" then
+		local action = GetBindingAction(key)
+		if type(action) == "string" and action ~= "" and action ~= UI.TOGGLE_BIND then was = _G["BINDING_NAME_" .. action] or action end
+	end
+	for _, old in ipairs({ GetBindingKey(UI.TOGGLE_BIND) }) do SetBinding(old) end
+	if key then SetBindingClick(key, TOGGLE, "LeftButton") end
+	if type(SaveBindings) == "function" and type(GetCurrentBindingSet) == "function" then SaveBindings(GetCurrentBindingSet()) end
+	return true, was
+end
+
+-- A key pressed with its modifiers, as the game writes a binding. nil for a modifier alone.
+local MODIFIERS = { LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true, LMETA = true, RMETA = true, UNKNOWN = true }
+function UI.KeyName(key)
+	if type(key) ~= "string" or key == "" or MODIFIERS[key] then return nil end
+	local function Down(fn) return type(fn) == "function" and fn() end
+	return (Down(IsAltKeyDown) and "ALT-" or "") .. (Down(IsControlKeyDown) and "CTRL-" or "") .. (Down(IsShiftKeyDown) and "SHIFT-" or "") .. key
+end
+
 for _, signal in ipairs({ "GUIDE", "OPTIONS", "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW" }) do
 	ns.Listen(signal, UI.Refresh)
 end

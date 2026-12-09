@@ -852,8 +852,8 @@ do
 	O.ns.UI.Open("history") Run(1)
 	M.ns.UI.Open("history") Run(1)
 	local officerRow, memberRow = O.ns.lootHistory().list[1], M.ns.lootHistory().list[1]
-	check("award number: the loot history shows it to an officer and to no member, the player herself neither", officerRow ~= nil and officerRow.prio == 1 and memberRow ~= nil and memberRow.prio == ""
-		and O.ns.lootHistory().heads.prio.shown and not M.ns.lootHistory().heads.prio.shown)
+	check("award number: the loot history has no Prio column, for an officer or a member", officerRow ~= nil and officerRow.prio == nil and memberRow ~= nil and memberRow.prio == nil
+		and O.ns.lootHistory().heads.prio == nil and M.ns.lootHistory().heads.prio == nil)
 	-- An officer who logs in later, with the player away
 	quit(M)
 	local late = Join("Gina Marsh")

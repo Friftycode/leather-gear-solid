@@ -573,27 +573,25 @@ do
 	local list
 	local function Refresh()
 		local g, rows = ns.G(), {}
-		-- The wishlist number an item was handed out on is the officers' to see: it is not on a member's computer
 		local officer = ns.IsOfficer(ns.Me())
 		if g then
 			for _, a in pairs(g.awards) do
 				if not a.x then
 					rows[#rows + 1] = { id = a.id, tip = a.item, at = a.at, when = date("%d.%m %H:%M", a.at), icon = Icon(a.item), item = ns.ItemText(a.item),
-						to = a.to, prio = officer and Store.AwardNumber(a) or "", by = a.by }
+						to = a.to, by = a.by }
 				end
 			end
 			-- Passed on by a member while no officer was on: shown, and counted for nothing yet
 			for id, a in pairs(Store.Unconfirmed()) do
 				if not a.x and not g.awards[id] then
 					rows[#rows + 1] = { id = a.id, tip = a.item, at = a.at, when = date("%d.%m %H:%M", a.at), icon = Icon(a.item), item = ns.ItemText(a.item),
-						to = a.to, prio = "", by = "Unconfirmed", unsure = true,
+						to = a.to, by = "Unconfirmed", unsure = true,
 						tipLines = { "Not confirmed by an officer yet." } }
 				end
 			end
 		end
 		table.sort(rows, function(a, b) return a.at > b.at end)
 		list.officer = officer
-		if list.heads and list.heads.prio then list.heads.prio:SetShown(officer) end
 		list:SetData(rows)
 	end
 	ns.lootHistory = function() return list end
@@ -605,7 +603,6 @@ do
 				{ key = "icon", title = "", w = 24, icon = true },
 				{ key = "item", title = "Item" },
 				{ key = "to", title = "Went to", w = 150 },
-				{ key = "prio", title = "Prio", w = 40, align = "RIGHT", color = C.amber },
 				{ key = "by", title = "Given by", w = 140, color = C.muted },
 				{ key = "undo", title = "", w = 56 },
 			}, 26, {
@@ -624,6 +621,108 @@ do
 			})
 			list:SetPoint("TOPLEFT")
 		end,
+	}
+end
+
+-- How loot works -----------------------------------------------------------------
+-- The rules as the officers have set them, and one made-up raid that shows each of them at work. What the
+-- officers can change, the same number, is told the way the guild has it now.
+
+do
+	local rules, lock, lists, drops
+	local PAD = 16
+	local GOLD, GREY, END = "|cffffd100", "|cff948a78", "|r"
+	-- Four wishlists, a number each item: the place it was put in
+	local LISTS = {
+		{ "Aldra", { "Cloak", "Ring", "Boots" } },
+		{ "Borin", { "Boots", "Ring", "Cloak" } },
+		{ "Cela", { "Ring", "Boots" } },
+		{ "Dorn", { "Cloak" }, "Not in the raid on night 1" },
+	}
+
+	local function Drops(byLoot)
+		local tie = byLoot
+			and "Aldra and Borin both have it as number 2 and have received one item each, so they /roll 100. Borin wins."
+			or "Aldra and Borin both have it as number 2, so they /roll 100. Borin wins."
+		local out = {
+			{ "Night 1: the Cloak drops.", "Aldra has it as number 1 and wins. Dorn has it as number 1 too, but is not in the raid." },
+			{ "The Boots drop.", "Borin has them as number 1 and wins." },
+			{ "The Ring drops.", "Cela has it as number 1 and wins." },
+			{ "Another Ring drops.", tie },
+			{ "Night 2: another Cloak drops.", "Dorn is in the raid now and wins with number 1. Aldra received her Cloak, so her number 1 is empty: her Ring stays number 2 and does not move up." },
+		}
+		local lines = {}
+		for i, drop in ipairs(out) do lines[i] = GOLD .. i .. ". " .. drop[1] .. END .. " " .. drop[2] end
+		return table.concat(lines, "\n")
+	end
+
+	local function Refresh()
+		local lines = {}
+		for i, line in ipairs(Store.Rules()) do lines[i] = i .. ". " .. line end
+		rules:SetText(table.concat(lines, "\n"))
+		local at = Store.LockAt()
+		local state = Store.Locked() and "The wishlists are locked now: only an officer can change one."
+			or at and ("The wishlists lock " .. date("%a %d %b, %H:%M", at) .. ". Until then you change your own as you like.")
+			or "The wishlists are open: you change your own as you like until the officers lock them."
+		lock:SetText(("A wishlist holds up to %d items. %s"):format(ns.MAX_WISH, state))
+		drops:SetText(Drops(Store.Opt("tie") == "loot"))
+	end
+
+	local function Build(page)
+		local inner = W - 2 * PAD
+		local top = UI.Section(page, "The rules", inner, 130)
+		top:SetPoint("TOPLEFT", PAD, -12)
+		rules = UI.Text(top, "body", C.text)
+		rules:SetPoint("TOPLEFT", 0, -28)
+		rules:SetWidth(inner)
+		rules:SetJustifyH("LEFT")
+		rules:SetJustifyV("TOP")
+		rules:SetSpacing(4)
+		lock = Note(top, "")
+		lock:SetPoint("TOPLEFT", rules, "BOTTOMLEFT", 0, -10)
+		lock:SetWidth(inner)
+
+		local example = UI.Section(page, "An example", inner, 290)
+		example:SetPoint("TOPLEFT", PAD, -170)
+		local intro = Note(example, "Four players have made their wishlists. The number is the place each item was put in.")
+		intro:SetPoint("TOPLEFT", 0, -26)
+		intro:SetWidth(inner)
+		-- The four lists side by side, as small cards
+		local colW = math.floor((inner - 3 * 10) / 4)
+		lists = {}
+		for i, def in ipairs(LISTS) do
+			local card = UI.Card(example, nil, colW, 80)
+			card:SetPoint("TOPLEFT", (i - 1) * (colW + 10), -44)
+			local name = UI.Text(card, "bold", C.text)
+			name:SetPoint("TOPLEFT", 10, -8)
+			name:SetText(def[1])
+			local items = {}
+			for n, item in ipairs(def[2]) do items[n] = GREY .. n .. "." .. END .. " " .. item end
+			local body = UI.Text(card, "body", C.sec)
+			body:SetPoint("TOPLEFT", 10, -26)
+			body:SetWidth(colW - 20)
+			body:SetJustifyH("LEFT")
+			body:SetJustifyV("TOP")
+			body:SetText(table.concat(items, "\n"))
+			if def[3] then
+				local note = Note(card, def[3])
+				note:SetPoint("BOTTOMLEFT", 10, 8)
+				note:SetWidth(colW - 20)
+			end
+			lists[i] = { name = name, body = body }
+		end
+		drops = UI.Text(example, "body", C.sec)
+		drops:SetPoint("TOPLEFT", 0, -136)
+		drops:SetWidth(inner)
+		drops:SetJustifyH("LEFT")
+		drops:SetJustifyV("TOP")
+		drops:SetSpacing(6)
+		ns.lootRules = { rules = rules, lock = lock, drops = drops, lists = lists }
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "lootrules", group = "Raids", section = "Loot", nav = "How loot works", title = "How loot works",
+		build = Build, refresh = Refresh,
 	}
 end
 
@@ -748,12 +847,19 @@ do
 				self.key = nil
 				return
 			end
-			if key ~= self.key then
+			local fresh = key ~= self.key
+			if fresh then
 				self.key = key
 				facing, zoom = 0, 1
 				pcall(self.ClearModel, self)
 			end
-			if boss.d then pcall(self.SetDisplayInfo, self, boss.d) else pcall(self.SetCreature, self, boss.npc) end
+			-- Set again only while nothing has loaded: setting it anew starts it over, and the page is drawn
+			-- again at every chat line and every roster change
+			local okFile, file = true, nil
+			if self.GetModelFileID then okFile, file = pcall(self.GetModelFileID, self) end
+			if fresh or not (okFile and file) then
+				if boss.d then pcall(self.SetDisplayInfo, self, boss.d) else pcall(self.SetCreature, self, boss.npc) end
+			end
 			pcall(self.SetFacing, self, facing)
 			pcall(self.SetCamDistanceScale, self, zoom)
 		end
@@ -882,6 +988,17 @@ do
 				end
 				-- Each part right under the one before, and a part with nothing to say not at all
 				local last = Part(detail.abilitiesHead, detail.abilities, picked.ab, roleText)
+				-- The loot as far as the page goes, and how many more under it: nothing runs off the bottom
+				local function High(text) return text:IsShown() and (tonumber((text:GetHeight())) or 14) or 0 end
+				local used = 64 + High(roleText) + (detail.abilities:IsShown() and (32 + High(detail.abilities)) or 0) + 32
+				local high = tonumber((detail:GetHeight()))
+				if not high or high <= 0 then high = 427 end
+				local fits = math.max(1, math.floor((high - used - 4) / 16))
+				if #names > fits then
+					local more = #names - (fits - 1)
+					for k = #names, fits, -1 do names[k] = nil end
+					names[#names + 1] = ("|cff948a78and %d more|r"):format(more)
+				end
 				Part(detail.lootHead, detail.loot, #names > 0 and table.concat(names, "\n") or nil, last)
 			elseif view == "entrance" then
 				local spots = raid.e or {}

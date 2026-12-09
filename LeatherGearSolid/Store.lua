@@ -1383,6 +1383,39 @@ function Store.RaidSpec(i, text)
 	end)
 end
 
+-- A guild member's class as the specs are listed by it, whatever the client's language
+function Store.ClassOf(name)
+	local m = ns.roster[name]
+	if m and m.classFile then return m.classFile:sub(1, 1) .. m.classFile:sub(2):lower() end
+	if m and m.class then return m.class end
+	local known = ns.Share.Raider(name)
+	return known and known.c or nil
+end
+
+-- The spec officers set for a player, from Officers, Members: kept by the player's name and put on every
+-- place the player has, in every team, so the player is the same spec wherever they raid. "" clears it.
+function Store.PlayerSpec(name, text)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) or type(name) ~= "string" or name == "" then return false end
+	Reconcile(g)
+	local spec = Trim(text, 16)
+	spec = spec and ns.SpecName(Store.ClassOf(name), spec)
+	local changed = false
+	for _, team in ipairs(g.teams.list) do
+		for _, row in ipairs(team.rows) do
+			if row.p == name and Store.RowSpec(row) ~= spec then
+				row.sp, row.s = spec, {}
+				changed = true
+			end
+		end
+	end
+	if changed then Commit(g) end
+	-- A guild member's class is the game's to tell; of a name from outside the guild the one kept stays
+	local m, known = ns.roster[name], ns.Share.Raider(name)
+	ns.Share.SetRaider(name, not (m and m.class) and known and known.c or nil, spec)
+	return true
+end
+
 function Store.RaidRole(i, role)
 	return Edit(function(rows)
 		if not rows[i] or not ROLES[role] then return false end

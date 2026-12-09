@@ -617,7 +617,7 @@ local listed, marked = Listed()
 check("the left list holds the pages of the picked tab", listed == 6 and marked == "members")
 check("there is a name tab for every group and one for the settings", #rawget(window, "tabs") == 5)
 rawget(window, "strip"):SetTab(2) Run(1)
-check("a name tab opens its own pages, the loot pages among the raid ones", Group() == "Raids" and Listed() == 6)
+check("a name tab opens its own pages, the loot pages among the raid ones", Group() == "Raids" and Listed() == 7)
 rawget(window, "strip"):SetTab(5) Run(1)
 check("the last name tab is the settings", A.ns.db.ui.page == "settings" and Listed() == 0)
 A.ns.UI.Open("members") Run(1)
@@ -634,14 +634,14 @@ check("the heading of the list folds it", Listed() == 0)
 Heads()[1]:Click() Run(1)
 check("and opens it again", Listed() == 6)
 A.ns.UI.Open("roster") Run(1)
-check("the raid tab lists its pages under three headings, Raid, Loot and Instances", #Heads() == 3 and Listed() == 6)
+check("the raid tab lists its pages under three headings, Raid, Loot and Instances", #Heads() == 3 and Listed() == 7)
 Heads()[2]:Click() Run(1)
 check("a heading folds its own part and leaves the others", Listed() == 4)
 A.ns.UI.Open("settings") Run(1)
 check("the settings keep a heading and no list", #Heads() == 1 and Listed() == 0)
 A.ns.UI.Open("roster") Run(1)
 Heads()[2]:Click() Run(1)
-check("and the part opens again", Listed() == 6)
+check("and the part opens again", Listed() == 7)
 local outside, placed = {}, 0
 for _, c in ipairs({ A, B }) do
 	local W, H = c.ns.UI.CONTENT_W, c.ns.UI.CONTENT_H
@@ -1493,9 +1493,10 @@ do
 		end
 		check("recipes: the guild sees who knows a recipe", Names(ShG, "Tailoring", 18560) == "Mira Dale,Olaf Reed" and Names(ShG, "Tailoring", 12092) == "Mira Dale" and Names(ShO, "Enchanting", 7418) == "Mira Dale")
 		check("recipes: a recipe nobody knows has nobody", ShG.Crafters("Tailoring")[18401] == nil and next(ShG.Crafters("Alchemy")) == nil)
-		local before = sent
+		-- What the member sends: the rest of the guild's addons go on with their own talk meanwhile
+		local before = M.sentCount or 0
 		ShM.UpdateRecipes() Run(10)
-		check("recipes: nothing is sent again while nothing changed", sent == before)
+		check("recipes: nothing is sent again while nothing changed", (M.sentCount or 0) == before)
 		-- Mooncloth has a cooldown: each crafter's own addon tells when it is ready again
 		O.env.GetSpellCooldown = function(spell)
 			if spell == 18560 then return O.env.GetTime() - 600, 4 * 86400 end
@@ -3604,6 +3605,180 @@ do
 	local fake = false
 	for _, boss in ipairs(A.ns.Guide.Raid("hyjal").b) do if boss.n == "Fake boss" then fake = true end end
 	check("guide: a boss a member made up reaches no officer", not fake)
+end
+-- Loot, How loot works: the rules as the officers have set them, and an example that follows them
+do
+	local function Page(c)
+		c.ns.UI.Open("lootrules") Run(1)
+		return c.ns.lootRules
+	end
+	local p = Page(B)
+	local was = A.ns.Store.Opt("tie")
+	A.ns.Store.SetOpt("tie", "roll") Run(5)
+	p = Page(B)
+	check("loot rules: a member sees the rules, numbered", p ~= nil and p.rules:GetText():find("1. A wishlist is its owner's alone", 1, true) ~= nil
+		and p.rules:GetText():find("lowest wishlist number wins", 1, true) ~= nil)
+	check("loot rules: and how long a list can be", p.lock:GetText():find(tostring(B.ns.MAX_WISH) .. " items", 1, true) ~= nil)
+	check("loot rules: the example's tie is a roll where the guild rolls", p.drops:GetText():find("so they /roll 100. Borin wins.", 1, true) ~= nil
+		and p.drops:GetText():find("received one item each", 1, true) == nil)
+	check("loot rules: the example has the four wishlists", #p.lists == 4 and p.lists[1].name:GetText() == "Aldra" and p.lists[4].body:GetText():find("Cloak", 1, true) ~= nil)
+	A.ns.Store.SetOpt("tie", "loot") Run(5)
+	p = Page(B)
+	check("loot rules: where the least loot wins, the rules and the example say so", p.rules:GetText():find("fewest items wins", 1, true) ~= nil
+		and p.drops:GetText():find("received one item each", 1, true) ~= nil)
+	A.ns.Store.SetOpt("tie", was) Run(5)
+end
+-- Settings: the main picked from the guild's members or typed, and a key that opens and closes the window
+do
+	local was = B.ns.db.ui.main
+	B.ns.UI.Open("settings") Run(1)
+	local sp = B.ns.settingsPage
+	local entries = {}
+	local root = {}
+	function root:CreateRadio(text, on, pick) entries[#entries + 1] = { text = text, on = on, pick = pick } end
+	function root:CreateButton(text, pick) entries[#entries + 1] = { text = text, pick = pick, button = true } end
+	rawget(sp.mainPick, "menuSetup")(sp.mainPick, root)
+	local names, me = {}, false
+	for _, e in ipairs(entries) do
+		local plain = e.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+		names[#names + 1] = plain
+		if plain == "Brom Ashdown" then me = true end
+	end
+	check("settings: the main is picked from every guild member, oneself not among them", names[1] == "None: this is my main" and names[2] == "Type a name ..."
+		and table.concat(names, ","):find("Alda Stonefield", 1, true) ~= nil and table.concat(names, ","):find("Cira Vale", 1, true) ~= nil and not me)
+	for _, e in ipairs(entries) do if e.text:find("Cira Vale", 1, true) then e.pick() end end
+	Run(10)
+	check("settings: a member picked is the main, and the guild hears it", B.ns.db.ui.main == "Cira Vale" and A.ns.Share.Profile("Brom Ashdown") ~= nil and A.ns.Share.Profile("Brom Ashdown").main == "Cira Vale")
+	check("settings: the dropdown says it, the box is out of the way", sp.mainPick:IsShown() and not sp.main:IsShown())
+	-- Typed instead: the box comes where the dropdown was, and a name from outside the guild stays as typed
+	for _, e in ipairs(entries) do if e.text == "Type a name ..." then e.pick() end end
+	Run(0.2)
+	check("settings: Type a name opens the box", sp.main:IsShown() and sp.main:HasFocus() and not sp.mainPick:IsShown())
+	sp.main:SetText("Far Away")
+	sp.main:ClearFocus() Run(10)
+	check("settings: a typed name is kept, and the dropdown is back", B.ns.db.ui.main == "Far Away" and sp.mainPick:IsShown() and not sp.main:IsShown())
+	for _, e in ipairs(entries) do if e.text == "None: this is my main" then e.pick() end end
+	check("settings: None makes this the main", B.ns.db.ui.main == nil)
+	B.ns.Share.SetMain(was or "") Run(5)
+
+	-- The key: the game binds it to a click on the addon's hidden button
+	local env, bound = B.env, {}
+	env.GetBindingKey = function(action)
+		local keys = {}
+		for key, a in pairs(bound) do if a == action then keys[#keys + 1] = key end end
+		table.sort(keys)
+		return unpack(keys)
+	end
+	env.GetBindingAction = function(key) return bound[key] or "" end
+	env.SetBinding = function(key, action) bound[key] = action end
+	env.SetBindingClick = function(key, name, button) bound[key] = "CLICK " .. name .. ":" .. (button or "LeftButton") end
+	local saved = 0
+	env.SaveBindings = function() saved = saved + 1 end
+	env.GetCurrentBindingSet = function() return 1 end
+	env.BINDING_NAME_TOGGLEBACKPACK = "Open bags"
+	bound["CTRL-B"] = "TOGGLEBACKPACK"
+	B.ns.UI.Refresh() Run(1)
+	local key = sp.key
+	check("settings: no key until one is set", key.text:GetText() == "Not set")
+	key:Click("LeftButton") Run(0.2)
+	check("settings: a click waits for the key", key.text:GetText() == "Press a key ...")
+	key.handlers.OnKeyDown(key, "LCTRL") Run(0.2)
+	check("settings: a modifier alone is not a key", key.text:GetText() == "Press a key ...")
+	env.IsControlKeyDown = function() return true end
+	key.handlers.OnKeyDown(key, "L") Run(0.2)
+	env.IsControlKeyDown = nil
+	check("settings: the key pressed with its modifier is bound to open and close the window, and saved",
+		bound["CTRL-L"] == B.ns.UI.TOGGLE_BIND and saved >= 1 and key.text:GetText() == "CTRL-L")
+	local toggled = 0
+	local toggle = B.ns.UI.Toggle
+	B.ns.UI.Toggle = function() toggled = toggled + 1 end
+	B.env.LeatherGearSolidToggle:Click("LeftButton")
+	B.ns.UI.Toggle = toggle
+	check("settings: the button the key clicks opens and closes the window", toggled == 1)
+	-- Another key: the first is let go, and what the new key did before is told
+	key:Click("LeftButton")
+	env.IsControlKeyDown = function() return true end
+	key.handlers.OnKeyDown(key, "B")
+	env.IsControlKeyDown = nil
+	check("settings: a new key takes the place of the old one", bound["CTRL-B"] == B.ns.UI.TOGGLE_BIND and bound["CTRL-L"] == nil)
+	-- Esc while waiting keeps the key
+	key:Click("LeftButton")
+	key.handlers.OnKeyDown(key, "ESCAPE") Run(0.2)
+	check("settings: Esc keeps the key there is", bound["CTRL-B"] == B.ns.UI.TOGGLE_BIND and key.text:GetText() == "CTRL-B")
+	key:Click("RightButton") Run(0.2)
+	check("settings: a right-click removes it", env.GetBindingKey(B.ns.UI.TOGGLE_BIND) == nil and key.text:GetText() == "Not set")
+	-- Not in combat
+	B.combat = true
+	key:Click("LeftButton")
+	key.handlers.OnKeyDown(key, "K")
+	B.combat = nil
+	check("settings: no key is bound in combat", bound.K == nil)
+	env.GetBindingKey, env.GetBindingAction, env.SetBinding, env.SetBindingClick, env.SaveBindings, env.GetCurrentBindingSet = nil, nil, nil, nil, nil, nil
+	B.ns.UI.Refresh() Run(1)
+end
+-- Officers, Members: every guild member with the spec the officers set, picked from the member's own class
+do
+	local SA, SB = A.ns.Store, B.ns.Store
+	local function Rows(c)
+		c.ns.UI.Open("officermembers") Run(1)
+		local out = {}
+		for _, d in ipairs(c.ns.officerMembers.list) do out[d.name] = d end
+		return out
+	end
+	local function Menu(c, name)
+		Rows(c)
+		for _, row in ipairs(c.ns.officerMembers.rows) do
+			if row:IsShown() and row.data and row.data.name == name and row.specPick then
+				local entries = {}
+				local root = {}
+				function root:CreateRadio(text, _, pick) entries[#entries + 1] = { text = text, pick = pick } end
+				function root:CreateTitle(text) entries[#entries + 1] = { text = text, title = true } end
+				rawget(row.specPick, "menuSetup")(row.specPick, root)
+				return entries
+			end
+		end
+	end
+	local rows = Rows(A)
+	check("members tab: an officer sees every guild member", rows["Cira Vale"] ~= nil and rows["Dunn Harrow"] ~= nil and rows["Brom Ashdown"] ~= nil and rows["Alda Stonefield"] ~= nil)
+	check("members tab: with the class the game gives", rows["Cira Vale"].class == "Druid" and rows["Dunn Harrow"].class == "Paladin")
+	local menu = Menu(A, "Cira Vale")
+	local texts = {}
+	for _, e in ipairs(menu or {}) do texts[#texts + 1] = e.text end
+	check("members tab: the specs to pick are the member's own class's, and No spec", menu ~= nil and table.concat(texts, ",") == "No spec,Balance,Feral,Offspec Tank,Restoration", table.concat(texts, ","))
+	check("members tab: a member cannot set a spec", SB.PlayerSpec("Cira Vale", "Feral") == false and B.ns.Share.SpecOf("Cira Vale") == nil)
+	-- Picked from the menu, as an officer does
+	for _, e in ipairs(menu or {}) do if e.text == "Restoration" then e.pick() end end
+	Run(10)
+	check("members tab: the spec picked reaches every member", A.ns.Share.SpecOf("Cira Vale") == "Restoration" and B.ns.Share.SpecOf("Cira Vale") == "Restoration")
+	check("members tab: and the line says it", Rows(A)["Cira Vale"].specText == "Restoration")
+	check("members tab: a spec typed short is spelled the addon's way", SA.PlayerSpec("Dunn Harrow", "ret") == true and A.ns.Share.SpecOf("Dunn Harrow") == "Retribution")
+	-- A member with places in two teams has the spec on both
+	local first = SA.TeamAdd(10)
+	SA.View(first)
+	SA.RaidPlayer(1, "Cira Vale")
+	local second = SA.TeamAdd(10)
+	SA.View(second)
+	SA.RaidPlayer(2, "Cira Vale") Run(10)
+	SA.PlayerSpec("Cira Vale", "Feral") Run(15)
+	local places, feral = 0, 0
+	for _, team in ipairs(B.ns.G().teams.list) do
+		for _, row in ipairs(team.rows) do
+			if row.p == "Cira Vale" then
+				places = places + 1
+				if SB.RowSpec(row) == "Feral" then feral = feral + 1 end
+			end
+		end
+	end
+	check("members tab: a member with places in two teams is that spec in both, for everyone", places >= 2 and feral == places, places .. "/" .. feral)
+	check("members tab: and the raid team pages say it", B.ns.Share.SpecOf("Cira Vale") == "Feral" and Rows(A)["Cira Vale"].place ~= "")
+	-- Cleared, it is gone everywhere
+	SA.PlayerSpec("Cira Vale", "") Run(15)
+	local left = 0
+	for _, team in ipairs(B.ns.G().teams.list) do
+		for _, row in ipairs(team.rows) do if row.p == "Cira Vale" and SB.RowSpec(row) then left = left + 1 end end
+	end
+	check("members tab: No spec clears it everywhere", left == 0 and B.ns.Share.SpecOf("Cira Vale") == nil and A.ns.Share.SpecOf("Cira Vale") == nil)
+	SA.TeamRemove(second) SA.TeamRemove(first) SA.View(nil) Run(10)
 end
 -- Every dropdown on every page, opened, and every choice in it picked, by an officer and by a member
 do

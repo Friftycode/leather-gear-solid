@@ -1479,6 +1479,149 @@ do
 	}
 end
 
+-- Members ----------------------------------------------------------------------
+-- Every guild member, and the spec the officers set for each, picked from the specs of the member's own
+-- class. It is the player's spec wherever they raid: on the places they have in any team, and on the next.
+
+do
+	local list, search, foot
+	local toggles = { online = false, cap = false, nospec = false, team = false }
+	local SPEC_W = 170
+
+	local function Refresh()
+		local rows, without, total = {}, 0, 0
+		local find = search:GetText():lower()
+		local placed = Store.Placed()
+		for name, m in pairs(ns.roster) do
+			total = total + 1
+			local spec, class = Share.SpecOf(name), Store.ClassOf(name)
+			if not spec then without = without + 1 end
+			local at = placed[name]
+			local place = at and ((at.team or "") .. ", " .. (at.role or "")) or ""
+			if (not toggles.online or m.online) and (not toggles.cap or m.level >= ns.LEVEL_CAP)
+				and (not toggles.nospec or not spec) and (not toggles.team or at)
+				and (find == "" or name:lower():find(find, 1, true) or (m.rank or ""):lower():find(find, 1, true)
+					or (class or ""):lower():find(find, 1, true) or (spec or ""):lower():find(find, 1, true)) then
+				rows[#rows + 1] = {
+					name = name, player = name, level = m.level, rank = m.rank or "", rankIndex = m.rankIndex or 99,
+					online = m.online, class = class, spec = spec, specText = spec or "No spec", place = place,
+				}
+			end
+		end
+		table.sort(rows, function(a, b)
+			if a.rankIndex ~= b.rankIndex then return a.rankIndex < b.rankIndex end
+			return a.name < b.name
+		end)
+		list:SetData(rows)
+		foot:SetText(("%d shown. %d of %d without a spec."):format(#rows, without, total))
+		for key, chip in pairs(toggles.chips) do UI.Lit(chip, toggles[key]) end
+	end
+
+	-- The specs of the member's class, else of every class under its name
+	local function SpecMenu(root, d)
+		root:CreateRadio("No spec", function() return d.spec == nil end, function() Store.PlayerSpec(d.name, "") end)
+		local classes = SPECS[d.class] and { d.class } or CLASSES
+		for _, class in ipairs(classes) do
+			if #classes > 1 and root.CreateTitle then root:CreateTitle(class) end
+			for _, spec in ipairs(SPECS[class] or {}) do
+				root:CreateRadio(spec, function() return d.spec == spec end, function() Store.PlayerSpec(d.name, spec) end)
+			end
+		end
+	end
+
+	local function Build(page)
+		search = UI.Edit(page, 190, 22, "Name, rank, class, spec", "search")
+		search:SetPoint("TOPLEFT", PAD + 4, -9)
+		search:HookScript("OnTextChanged", function() UI.Refresh() end)
+		toggles.chips = {}
+		local choices = { { "nospec", "Without a spec", 104 }, { "team", "In a raid team", 100 }, { "online", "Online only", 90 }, { "cap", "Level " .. ns.LEVEL_CAP, 70 } }
+		local filter = UI.Filter(page, choices, toggles, UI.Refresh)
+		local after = PAD + 204
+		if filter then
+			filter:SetPoint("LEFT", search, "RIGHT", 8, 0)
+			after = after + 104
+		else
+			for _, def in ipairs(choices) do
+				local chip = UI.Button(page, def[2], def[3], 22, "chip")
+				chip:SetPoint("TOPLEFT", after, -9)
+				chip:SetScript("OnClick", function()
+					toggles[def[1]] = not toggles[def[1]]
+					UI.Refresh()
+				end)
+				toggles.chips[def[1]] = chip
+				after = after + def[3] + 6
+			end
+		end
+		foot = UI.Note(page, "")
+		foot:SetPoint("TOPLEFT", after, -14)
+
+		list = UI.Table(page, W, H - 38, {
+			{ key = "dot", title = "", w = 14 },
+			{ key = "cls", title = "", w = 16, class = true },
+			{ key = "player", title = "Name" },
+			{ key = "level", title = "Lvl", w = 22, align = "RIGHT", color = C.sec },
+			{ key = "rank", title = "Rank", w = 100, color = C.sec },
+			{ key = "place", title = "Raid team", w = 150, color = C.sec },
+			{ key = "specText", title = "Spec", w = SPEC_W },
+		}, 26, {
+			own = true, empty = "Nobody matches. The guild list may still be loading.",
+			build = function(row)
+				row.dot = UI.Dot(row, 12)
+				row.crown = UI.Crown(row, "player")
+				-- The spec is picked from the member's own class
+				row.specPick = UI.Dropdown(row, SPEC_W, function(root)
+					if row.data then SpecMenu(root, row.data) end
+				end, function()
+					return row.data and row.data.specText or "No spec"
+				end)
+				if row.specPick then
+					row.specPick:SetPoint("LEFT", row.xs.specText - 2, 0)
+					row.specPick:SetHeight(22)
+					row.cells.specText:Hide()
+				else
+					-- A client without the game's dropdown: the spec is typed, and spelled the addon's way
+					row.specEdit = UI.Edit(row, SPEC_W - 6, 20, "Spec")
+					row.specEdit:SetPoint("LEFT", row.xs.specText + 2, 0)
+					row.specEdit:SetMaxLetters(16)
+					row.specEdit.who = false
+					row.specEdit:HookScript("OnEditFocusGained", function(self) self.who = row.data and row.data.name or false end)
+					local function Save(self)
+						local who = self.who
+						self.who = false
+						if who and self:GetText() ~= (Share.SpecOf(who) or "") then Store.PlayerSpec(who, self:GetText()) end
+						-- The box says the spec of the member its line shows now, saved or not
+						local d = row.data
+						self:SetText(d and d.name and (Share.SpecOf(d.name) or "") or "")
+					end
+					row.specEdit:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+					row.specEdit:HookScript("OnEditFocusLost", Save)
+					row.cells.specText:Hide()
+				end
+			end,
+			fill = function(row, d)
+				row.dot:Set(d.online)
+				row.crown:Set(d.name)
+				row.cells.player:SetTextColor(ns.ClassColor(d.name))
+				if row.specPick then
+					row.specPick:Relabel()
+				elseif row.specEdit:HasFocus() and row.specEdit.who and row.specEdit.who ~= d.name then
+					-- The list moved under the box being typed in: what was typed goes to whom it was typed for
+					row.specEdit:ClearFocus()
+				elseif not row.specEdit:HasFocus() then
+					row.specEdit:SetText(d.spec or "")
+				end
+			end,
+		})
+		list:SetPoint("TOPLEFT", 0, -38)
+		ns.officerMembers = list
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "officermembers", group = "Officers", nav = "Members", title = "Members",
+		build = Build, refresh = Refresh,
+	}
+end
+
 -- Plan raid nights ---------------------------------------------------------------
 
 do
@@ -2648,7 +2791,12 @@ end
 -- Settings -----------------------------------------------------------------------
 
 do
-	local rows, main = {}, nil
+	local rows, main, mainPick = {}, nil, nil
+	-- The name is typed instead of picked: the box shows where the dropdown was
+	local typing = false
+	-- Waiting for the key to bind, and what the last change said
+	local capturing, keyNote = false, nil
+	local KEY_NOTE = "Click, then press a key or a combination, such as Ctrl-L. Right-click removes it."
 
 	local function Refresh()
 		local ui = ns.db.ui
@@ -2658,7 +2806,34 @@ do
 		rows.map.button.text:SetText(ui.map ~= false and "On" or "Off")
 		rows.bank.button.text:SetText(ui.bankShare ~= false and "On" or "Off")
 		rows.groups.button.text:SetText(ui.groupNotice ~= false and "On" or "Off")
+		rows.key.button.text:SetText(capturing and "Press a key ..." or UI.ToggleKey() or "Not set")
+		rows.key.note:SetText(capturing and "Press the key now. Esc keeps the one you have." or keyNote or KEY_NOTE)
 		if not main:HasFocus() then main:SetText(ui.main or "") end
+		if mainPick then
+			main:SetShown(typing or main:HasFocus())
+			mainPick:SetShown(not main:IsShown())
+			mainPick:Relabel()
+		end
+	end
+
+	-- Waits for the next key on the button itself, and binds it
+	local function Capture(button, on)
+		capturing = on
+		button:EnableKeyboard(on)
+		if button.SetPropagateKeyboardInput then pcall(button.SetPropagateKeyboardInput, button, not on) end
+		UI.Refresh()
+	end
+
+	local function Bind(key)
+		local ok, what = UI.SetToggleKey(key)
+		if not ok then
+			keyNote = what
+		elseif what then
+			keyNote = ("%s was the key for %s, which has no key now."):format(key, what)
+		else
+			keyNote = nil
+		end
+		UI.Refresh()
 	end
 
 	-- Two columns, so every setting is in view without scrolling
@@ -2715,15 +2890,77 @@ do
 		local function Save()
 			if main:GetText() ~= (ns.db.ui.main or "") then
 				Share.SetMain(main:GetText())
-				UI.Refresh()
 			end
+			typing = false
+			UI.Refresh()
 		end
 		main:SetScript("OnEnterPressed", function(self)
 			self:ClearFocus()
-			Save()
 		end)
 		main:HookScript("OnEditFocusLost", Save)
+		-- The main picked from the guild's members, in their class colors; a name from outside the guild is typed
+		mainPick = UI.Dropdown(page, 140, function(root)
+			if root.SetScrollMode then root:SetScrollMode(320) end
+			local now = ns.db.ui.main
+			root:CreateRadio("None: this is my main", function() return now == nil end, function()
+				Share.SetMain("")
+				UI.Refresh()
+			end)
+			root:CreateButton("Type a name ...", function()
+				typing = true
+				UI.Refresh()
+				main:SetFocus()
+			end)
+			if root.CreateDivider then root:CreateDivider() end
+			local names, me = {}, ns.Me()
+			for name in pairs(ns.roster) do
+				if name ~= me then names[#names + 1] = name end
+			end
+			table.sort(names)
+			for _, name in ipairs(names) do
+				local r, g, b = ns.ClassColor(name)
+				local text = ("|cff%02x%02x%02x%s|r"):format(math.floor((r or 1) * 255 + 0.5), math.floor((g or 1) * 255 + 0.5), math.floor((b or 1) * 255 + 0.5), name)
+				root:CreateRadio(text, function() return now == name end, function()
+					Share.SetMain(name)
+					UI.Refresh()
+				end)
+			end
+		end, function()
+			return ns.db.ui.main or "None"
+		end)
+		if mainPick then
+			mainPick:SetPoint("TOPLEFT", right + colW - 140, Y(3))
+			note:SetText("Leave it at None on your main. Pick your main from the guild, or type a name.")
+		end
 
+		-- A key of your own that opens and closes the window
+		rows.key = SettingRow(page, right, Y(4), colW, "Key to open and close", function(self, button)
+			if button == "RightButton" then
+				Capture(self, false)
+				Bind(nil)
+			elseif capturing then
+				Capture(self, false)
+			elseif type(InCombatLockdown) == "function" and InCombatLockdown() then
+				-- The game lets no addon take the keys in combat
+				keyNote = "Keys cannot be changed in combat."
+				UI.Refresh()
+			else
+				keyNote = nil
+				Capture(self, true)
+			end
+		end)
+		local keyButton = rows.key.button
+		keyButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		keyButton:SetScript("OnKeyDown", function(self, key)
+			if not capturing then return end
+			if key == "ESCAPE" then return Capture(self, false) end
+			local name = UI.KeyName(key)
+			if not name then return end
+			Capture(self, false)
+			Bind(name)
+		end)
+		keyButton:HookScript("OnHide", function(self) if capturing then Capture(self, false) end end)
+		ns.settingsPage = { main = main, mainPick = mainPick, key = keyButton }
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
