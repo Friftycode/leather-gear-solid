@@ -785,10 +785,11 @@ do
 			info["Raid lead"]:SetText(who and (row.ld and "Yes" or "No") or "")
 			local professions = who and Share.ProfessionText(who) or ""
 			info.Professions:SetText(professions ~= "" and professions or "Not known")
-			local list = {}
-			for name in pairs(who and Share.FriendMap and Share.FriendMap()[who] or {}) do list[#list + 1] = name end
-			table.sort(list)
-			info.Friends:SetText(#list > 0 and table.concat(list, ", ") or "None known")
+			if who and not card.friends:HasFocus() then card.friends:SetText(table.concat(Share.Friends(who), ", ")) end
+			local listed = {}
+			for name in pairs(who and Share.FriendMap(true)[who] or {}) do listed[#listed + 1] = name end
+			table.sort(listed)
+			card.friendsListed:SetText(#listed > 0 and ("On friend lists: " .. table.concat(listed, ", ")) or "On friend lists: none known")
 			-- An open row has only where it is
 			for key, tile in pairs(card.tiles) do tile:SetShown(who ~= nil or key == "Row" or key == "Group") end
 			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
@@ -1221,7 +1222,7 @@ do
 		-- What only officers and the guild master read about the player
 		-- Three rows in view; a longer note scrolls
 		card.note, card.noteBox = UI.NoteArea(body, RIGHT_W - 4, 3, nil, Store.NOTE_MAX)
-		card.noteBox:SetPoint("TOPLEFT", 0, -372)
+		card.noteBox:SetPoint("TOPLEFT", 0, -346)
 		-- About the player: the class and spec under the name, then tiles of three across, then the two
 		-- that can be long the whole width
 		card.class = UI.Text(body, "bold")
@@ -1240,17 +1241,42 @@ do
 			value:SetPoint("TOPLEFT", 8, -22)
 			value:SetPoint("RIGHT", -8, 0)
 			value:SetJustifyV("TOP")
-			value:SetWordWrap(h > 44)
-			if h > 44 then value:SetHeight(h - 28) end
+			value:SetWordWrap(false)
 			card.info[key] = value
 			card.tiles[key] = tile
 		end
 		local grid = { "Row", "Group", "Rank", "Level", "Status", "Main or alt", "Attendance", "Onyxia key", "Raid lead" }
 		for i, key in ipairs(grid) do
-			Tile(key, ((i - 1) % 3) * (TILE_W + TILE_GAP), -70 - math.floor((i - 1) / 3) * (44 + TILE_GAP), TILE_W, 44)
+			Tile(key, ((i - 1) % 3) * (TILE_W + TILE_GAP), -68 - math.floor((i - 1) / 3) * (40 + 6), TILE_W, 40)
 		end
-		Tile("Professions", 0, -226, RIGHT_W - 4, 54)
-		Tile("Friends", 0, -288, RIGHT_W - 4, 54)
+		Tile("Professions", 0, -206, RIGHT_W - 4, 40)
+		Tile("Friends", 0, -252, RIGHT_W - 4, 70)
+		-- The friends the officers set: typed, a comma between them. Under it those the friend lists tell.
+		local friendsTile = card.tiles.Friends
+		card.info.Friends:Hide()
+		card.friends = UI.Edit(friendsTile, RIGHT_W - 24, 22, "Names, with a comma between them")
+		card.friends:SetPoint("TOPLEFT", 8, -22)
+		card.friendsListed = UI.Text(friendsTile, "small", C.sec)
+		card.friendsListed:SetPoint("TOPLEFT", 10, -48)
+		card.friendsListed:SetPoint("RIGHT", -8, 0)
+		card.friendsListed:SetWordWrap(false)
+		card.friends.who = false
+		card.friends:HookScript("OnEditFocusGained", function(self)
+			local row = Row()
+			self.who = row and row.p or false
+		end)
+		local function SaveFriends(self)
+			local row = Row()
+			local who = self.who or (row and row.p)
+			self.who = false
+			if who then
+				local list = Share.SetFriends(who, self:GetText())
+				if type(list) == "table" then self:SetText(table.concat(list, ", ")) end
+			end
+		end
+		card.friends:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+		card.friends:HookScript("OnEditFocusLost", SaveFriends)
+		UI.Tip(card.friends, "Friends", "Set by the officers: names with a comma between them, a few letters are enough. Those on the player's friend list in the game come by themselves.")
 		-- Named above the box whatever is in it: a note with no name on it is taken for one of the game's two
 		local noteName = UI.Label(card.noteBox, UI.NOTE)
 		noteName:SetPoint("BOTTOMLEFT", card.noteBox, "TOPLEFT", 0, 4)

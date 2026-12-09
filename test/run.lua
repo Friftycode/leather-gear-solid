@@ -2378,6 +2378,15 @@ do
 		g.profiles[who].fr = { friend }
 		local map = O.ns.Share.FriendMap()
 		check("edit teams: friends either way round", friend ~= nil and map[who] ~= nil and map[who][friend] == true and map[friend][who] == true)
+		g.profiles[who].fr = nil
+		local set = O.ns.Share.SetFriends(who, friend:sub(1, 5))
+		map = O.ns.Share.FriendMap()
+		check("friends: an officer sets them, a few letters are enough, and they count either way round", type(set) == "table" and set[1] == friend
+			and map[who] and map[who][friend] == true and map[friend][who] == true and not (O.ns.Share.FriendMap(true)[who] or {})[friend])
+		check("friends: a member cannot set them", B.ns.Share.SetFriends(who, friend) == false)
+		O.ns.Share.SetFriends(who, "") Run(1)
+		check("friends: emptied, they are gone", not (O.ns.Share.FriendMap()[who] or {})[friend])
+		g.profiles[who].fr = { friend }
 		-- The window: a card for every row of every team, and the bench
 		O.ns.TeamEditor.Open() Run(1)
 		local win = O.ns.TeamEditor.Frame()

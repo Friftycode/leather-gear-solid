@@ -553,6 +553,58 @@ function Share.Raider(name)
 	if r and (r.c or r.sp) and kinds.R.live(g, r) then return r end
 end
 
+-- Friends the officers set for a player, beside those the friend lists tell. Kept by the player's name, a
+-- list of names; either way round counts, as with the friend lists.
+Define({
+	key = "F", field = "friendsSet", signal = "PROFILES", officer = true,
+	clean = function(_, r, sender)
+		if not Said(r.by, sender) or not Named(r.id) then return nil end
+		local list = {}
+		if type(r.l) == "table" then
+			for i = 1, 20 do
+				local name = r.l[i]
+				if type(name) ~= "string" then break end
+				if Named(name) then list[#list + 1] = Store.Name(name) end
+			end
+		end
+		return { by = Store.Name(r.by), l = list }
+	end,
+})
+
+function Share.Friends(name)
+	local g = ns.G()
+	local r = g and g.friendsSet and g.friendsSet[name]
+	return r and r.l or {}
+end
+
+-- Names typed with a comma between them. A few letters are enough for a guild member, as when a player is
+-- put on a row; any other name is kept as typed.
+function Share.SetFriends(name, text)
+	local g, me = ns.G(), ns.Me()
+	if not g or not ns.IsOfficer(me) or not Named(name) then return false end
+	local list, seen = {}, {}
+	for part in tostring(text or ""):gmatch("[^,]+") do
+		part = part:gsub("^%s+", ""):gsub("%s+$", "")
+		if part ~= "" and #list < 20 then
+			local lower, found, count = part:lower(), nil, 0
+			for member in pairs(ns.roster) do
+				local l = member:lower()
+				if l == lower then found, count = member, 1 break end
+				if l:sub(1, #lower) == lower then found, count = member, count + 1 end
+			end
+			local friend = count == 1 and found or part
+			if friend ~= name and not seen[friend] then
+				seen[friend] = true
+				list[#list + 1] = friend
+			end
+		end
+	end
+	local have = Share.Friends(name)
+	if table.concat(have, ",") == table.concat(list, ",") then return list end
+	Put("F", name, { by = me, l = list })
+	return list
+end
+
 -- The spec the officers set for a player: the one of the player's place in a raid team, else the one kept by
 -- the player's name. Only an officer can change it.
 function Share.SpecOf(name)
@@ -1050,10 +1102,11 @@ function Share.UpdateMe()
 end
 
 -- Who is friends with whom: a friend either way round counts, as one of the two may not run the addon.
--- name -> { friend = true }
-function Share.FriendMap()
+-- name -> { friend = true }. lists: only what the friend lists tell, not what the officers set.
+function Share.FriendMap(lists)
 	local g, out = ns.G(), {}
-	if not g or type(g.profiles) ~= "table" then return out end
+	if not g then return out end
+	g.profiles = g.profiles or {}
 	local function Link(a, b)
 		if a == b then return end
 		out[a] = out[a] or {}
@@ -1063,6 +1116,13 @@ function Share.FriendMap()
 	for name, p in pairs(g.profiles) do
 		if type(p) == "table" and type(p.fr) == "table" then
 			for _, friend in ipairs(p.fr) do Link(name, friend) end
+		end
+	end
+	if not lists then
+		for name, r in pairs(type(g.friendsSet) == "table" and g.friendsSet or {}) do
+			if type(r) == "table" and type(r.l) == "table" then
+				for _, friend in ipairs(r.l) do Link(name, friend) end
+			end
 		end
 	end
 	return out
