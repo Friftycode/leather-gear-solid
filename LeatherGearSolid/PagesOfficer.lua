@@ -665,6 +665,17 @@ do
 	local slots, members, card, teamEdit, count, search, mainChip, removeTeam, pick, addPlace, clearTeam
 	local roleButtons, classChips, teamChips, addChips = {}, {}, {}, {}
 	local picked, loaded
+	-- What the panel still says about a row nobody plays
+	local OPEN_SHOWS = { Team = true, Row = true, Role = true }
+	-- Names with a comma between them, each in its class color
+	local function Painted(names)
+		local out = {}
+		for i, name in ipairs(names) do
+			local r, g, b = ns.ClassColor(name)
+			out[i] = ("|cff%02x%02x%02x%s|r"):format(math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5), name)
+		end
+		return table.concat(out, ", ")
+	end
 	-- The teams sit on a strip of their own above the places
 	local TOP = 28
 	-- The places on the left. On the right the picked place, read top to bottom: what it is for, who plays
@@ -765,6 +776,7 @@ do
 			-- A note still being written is saved on the player it was begun on before the card shows another
 			if card.note.who and card.note.who ~= row.p and card.note:HasFocus() then card.note:ClearFocus() end
 			card.noteBox:SetShown(row.p ~= nil)
+			card.noteCard:SetShown(row.p ~= nil)
 			local who, info = row.p, card.info
 			local m = who and ns.roster[who]
 			local profile = who and Share.Profile(who)
@@ -772,30 +784,49 @@ do
 			local class = m and m.class or row.pc
 			card.class:SetText(who and ((class or "") .. (spec and (", " .. spec) or "")) or ("Open " .. row.r .. " row, wants " .. (row.c[1] and table.concat(row.c, ", ") or "any class")))
 			if who then card.class:SetTextColor(ns.ClassColor(who)) else card.class:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
-			info.Row:SetText(("%s, row %d"):format(raid and raid.name or "", picked))
-			info.Group:SetText(("Group %d, %s"):format(math.ceil(picked / 5), row.r))
-			info.Rank:SetText(m and m.rank or (who and "Not in the guild" or ""))
-			info.Level:SetText(m and (m.level or 0) > 0 and tostring(m.level) or "")
-			info.Status:SetText(m and (m.online and (m.zone ~= "" and m.zone or "Online") or (m.away and (m.away >= 48 and ("Away %d days"):format(math.floor(m.away / 24)) or ("Away %d hours"):format(math.max(1, math.floor(m.away)))) or "Offline")) or "")
-			if m and m.online then info.Status:SetTextColor(C.good[1], C.good[2], C.good[3]) else info.Status:SetTextColor(C.text[1], C.text[2], C.text[3]) end
-			info["Main or alt"]:SetText(profile and profile.main and ("Alt of " .. profile.main) or (who and "Main" or ""))
+			-- A value nobody knows is a faint dash, so the known ones stand out
+			local function Set(key, text, color)
+				local blank = not text or text == ""
+				color = blank and C.muted or color or C.text
+				info[key]:SetText(blank and "-" or tostring(text))
+				info[key]:SetTextColor(color[1], color[2], color[3])
+			end
+			Set("Team", raid and raid.name)
+			Set("Row", ("Group %d, row %d"):format(math.ceil(picked / 5), picked))
+			Set("Role", row.r, ns.ROLE_COLOR and ns.ROLE_COLOR[row.r])
+			Set("Rank", m and m.rank or (who and "Not in the guild"), not m and C.muted or nil)
+			Set("Level", m and (m.level or 0) > 0 and tostring(m.level))
+			Set("Status", m and (m.online and (m.zone ~= "" and m.zone or "Online") or (m.away and (m.away >= 48 and ("Away %d days"):format(math.floor(m.away / 24)) or ("Away %d hours"):format(math.max(1, math.floor(m.away)))) or "Offline")),
+				m and m.online and C.good or C.sec)
+			Set("Main or alt", profile and profile.main and ("Alt of " .. profile.main) or (who and "Main"))
 			local came, taken = 0, 0
 			if who then came, taken = Share.Attendance(who) end
-			info.Attendance:SetText(who and (taken > 0 and ("%d of %d nights"):format(came, taken) or "None yet") or "")
-			info["Onyxia key"]:SetText(who and Share.OnyxiaText(profile, "Yes", "Not known") or "")
-			info["Raid lead"]:SetText(who and (row.ld and "Yes" or "No") or "")
+			Set("Attendance", who and (taken > 0 and ("%d of %d nights"):format(came, taken) or "None yet"), taken > 0 and C.text or C.muted)
+			local onyxia = who and Share.OnyxiaText(profile, "Yes", "Not known")
+			Set("Onyxia key", onyxia, (onyxia == "Yes" or onyxia == "Worn") and C.good or (onyxia == "In bag" or onyxia == "In bank") and C.amber or C.muted)
+			Set("Raid lead", who and (row.ld and "Yes" or "No"), row.ld and C.accent or C.muted)
 			local professions = who and Share.ProfessionText(who) or ""
-			info.Professions:SetText(professions ~= "" and professions or "Not known")
-			if who and not card.friends:HasFocus() then card.friends:SetText(table.concat(Share.Friends(who), ", ")) end
+			Set("Professions", professions ~= "" and professions or "Not known", professions == "" and C.muted or nil)
+			-- The friends read as names in their class colors; Change opens the box to type them in
+			local friends = Share.Friends(who or "")
+			-- Friends still being typed are saved on the player they were begun on before the card shows another
+			if card.friends.who and card.friends.who ~= row.p and card.friends:HasFocus() then card.friends:ClearFocus() end
+			local editing = card.friends:HasFocus()
+			if who and not editing then card.friends:SetText(table.concat(friends, ", ")) end
+			card.friendsEditing(editing)
+			card.friendsShown:SetText(#friends > 0 and Painted(friends) or "|cff948a78None set yet. Add the players they raid with.|r")
+			card.friendsChange.text:SetText(#friends > 0 and "Edit friends" or "Add friend")
 			-- Set for others with this player among them: either way round counts
 			local also = {}
 			local mine = {}
-			for _, name in ipairs(Share.Friends(who or "")) do mine[name] = true end
+			for _, name in ipairs(friends) do mine[name] = true end
 			for name in pairs(who and Share.FriendMap()[who] or {}) do if not mine[name] then also[#also + 1] = name end end
 			table.sort(also)
-			card.friendsListed:SetText(#also > 0 and ("Also set as a friend by: " .. table.concat(also, ", ")) or "")
+			card.friendsListed:SetText(#also > 0 and ("Also named as a friend by " .. Painted(also)) or "")
+
 			-- An open row has only where it is
-			for key, tile in pairs(card.tiles) do tile:SetShown(who ~= nil or key == "Row" or key == "Group") end
+			for key, tile in pairs(card.tiles) do tile:SetShown(who ~= nil or OPEN_SHOWS[key] == true) end
+			for _, part in ipairs(card.whoOnly) do part:SetShown(who ~= nil) end
 			if row.p and not card.note:HasFocus() then card.note:SetText(Store.Note(row.p) or "") end
 			card.pickLabel:SetText(row.p and "Swap with another raider" or "Put a guild member here")
 			-- A place Add row put there over the team's size can be taken away again; no other can
@@ -1223,47 +1254,109 @@ do
 		card.lead:SetPoint("LEFT", card.remove, "RIGHT", 6, 0)
 		card.lead:SetScript("OnClick", function() Store.RaidLead(picked) end)
 
-		-- What only officers and the guild master read about the player
-		-- Three rows in view; a longer note scrolls
-		card.note, card.noteBox = UI.NoteArea(body, RIGHT_W - 4, 3, nil, Store.NOTE_MAX)
-		card.noteBox:SetPoint("TOPLEFT", 0, -346)
-		-- About the player: the class and spec under the name, then tiles of three across, then the two
-		-- that can be long the whole width
+		-- About the player: the class and spec under the name, then each part set into the page in a box of its own, with
+		-- the edge the teams have in Edit raid teams. The cards keep the parts apart, so no rules are needed: where the
+		-- player stands in the raid and who they are in the guild side by side, then professions, friends and
+		-- the secret note the whole width. Gold heading, grey name, white value: nothing else asks for the eye
+		-- but the one button, Add friend.
 		card.class = UI.Text(body, "bold")
-		card.class:SetPoint("TOPLEFT", 0, -44)
-		card.info, card.tiles = {}, {}
-		local TILE_GAP = 8
-		local TILE_W = math.floor((RIGHT_W - 4 - 2 * TILE_GAP) / 3)
-		local function Tile(key, x, y, w, h)
-			local tile = CreateFrame("Frame", nil, body)
-			tile:SetPoint("TOPLEFT", x, y)
-			tile:SetSize(w, h)
-			UI.Box(tile, { 1, 1, 1, 0.04 }, C.line)
-			local name = UI.Label(tile, key)
-			name:SetPoint("TOPLEFT", 8, -6)
-			local value = UI.Text(tile, "body")
-			value:SetPoint("TOPLEFT", 8, -22)
-			value:SetPoint("RIGHT", -8, 0)
-			value:SetJustifyV("TOP")
+		card.class:SetPoint("TOPLEFT", 0, -46)
+		card.class:SetPoint("RIGHT", 0, 0)
+		card.class:SetWordWrap(false)
+		card.info, card.tiles, card.whoOnly = {}, {}, {}
+		local GAP, IN, LINE_H, NAME_W = 8, 8, 17, 72
+		local HALF = math.floor((RIGHT_W - GAP) / 2)
+		local function Section(parent, title, x, y, w, h)
+			local s = CreateFrame("Frame", nil, parent)
+			s:SetPoint("TOPLEFT", x, y)
+			s:SetSize(w, h)
+			-- Set into the page, darker than it with the brown edge the addon draws everywhere, as the game sets
+			-- its own insets: a card lighter than the page seems to stand off it
+			UI.Box(s, { 0, 0, 0, 0.22 }, { C.line[1], C.line[2], C.line[3], 0.45 })
+			s.title = UI.Text(s, "bold", C.accent)
+			s.title:SetPoint("TOPLEFT", IN, -IN)
+			s.title:SetText(title)
+			return s
+		end
+		local function Field(parent, key, label, y)
+			local f = CreateFrame("Frame", nil, parent)
+			f:SetPoint("TOPLEFT", IN, y)
+			f:SetPoint("RIGHT", -IN, 0)
+			f:SetHeight(LINE_H)
+			local name = UI.Text(f, "small", C.muted)
+			name:SetPoint("LEFT", 0, 0)
+			name:SetText(label)
+			local value = UI.Text(f, "body")
+			value:SetPoint("LEFT", NAME_W, 0)
+			value:SetPoint("RIGHT", 0, 0)
 			value:SetWordWrap(false)
-			card.info[key] = value
-			card.tiles[key] = tile
+			card.info[key], card.tiles[key] = value, f
 		end
-		local grid = { "Row", "Group", "Rank", "Level", "Status", "Main or alt", "Attendance", "Onyxia key", "Raid lead" }
-		for i, key in ipairs(grid) do
-			Tile(key, ((i - 1) % 3) * (TILE_W + TILE_GAP), -68 - math.floor((i - 1) / 3) * (40 + 6), TILE_W, 40)
+		local SHEET_Y, SHEET_H = -66, 26 + 5 * LINE_H + 6
+		local COLUMNS = {
+			{ "In the raid", { { "Team", "Team" }, { "Row", "Place" }, { "Role", "Role" }, { "Raid lead", "Raid lead" }, { "Attendance", "Attendance" } } },
+			{ "In the guild", { { "Rank", "Rank" }, { "Level", "Level" }, { "Main or alt", "Main or alt" }, { "Status", "Status" }, { "Onyxia key", "Onyxia key" } } },
+		}
+		for c, column in ipairs(COLUMNS) do
+			local s = Section(body, column[1], (c - 1) * (HALF + GAP), SHEET_Y, c == 1 and HALF or RIGHT_W - HALF - GAP, SHEET_H)
+			-- An open row has nobody to tell about
+			if c == 2 then card.whoOnly[#card.whoOnly + 1] = s end
+			for i, f in ipairs(column[2]) do Field(s, f[1], f[2], -26 - (i - 1) * LINE_H) end
 		end
-		Tile("Professions", 0, -206, RIGHT_W - 4, 40)
-		Tile("Friends", 0, -252, RIGHT_W - 4, 70)
-		-- The friends the officers set: typed, a comma between them. Under it those the friend lists tell.
-		local friendsTile = card.tiles.Friends
-		card.info.Friends:Hide()
-		card.friends = UI.Edit(friendsTile, RIGHT_W - 24, 22, "Names, with a comma between them")
-		card.friends:SetPoint("TOPLEFT", 8, -22)
-		card.friendsListed = UI.Text(friendsTile, "small", C.sec)
-		card.friendsListed:SetPoint("TOPLEFT", 10, -48)
-		card.friendsListed:SetPoint("RIGHT", -8, 0)
+
+		-- Professions, on one line
+		local PROF_Y = SHEET_Y - SHEET_H - GAP
+		local professions = Section(body, "Professions", 0, PROF_Y, RIGHT_W, 46)
+		card.whoOnly[#card.whoOnly + 1] = professions
+		card.info.Professions = UI.Text(professions, "body")
+		card.info.Professions:SetPoint("TOPLEFT", IN, -26)
+		card.info.Professions:SetPoint("RIGHT", -IN, 0)
+		card.info.Professions:SetWordWrap(false)
+
+		-- Friends: the names the officers set, in their class colors, and those who name this player. The
+		-- button sits right beside the heading, where the eye already is; it opens a box in place of the names
+		-- with Save beside it. Enter saves as Save does, Escape leaves them as they were.
+		local FRIENDS_Y = PROF_Y - 46 - GAP
+		local friends = Section(body, "Friends", 0, FRIENDS_Y, RIGHT_W, 70)
+		card.whoOnly[#card.whoOnly + 1] = friends
+		local change = UI.Button(friends, "Add friend", 96, 20)
+		change:SetPoint("LEFT", friends.title, "RIGHT", 10, 0)
+		card.friendsChange = change
+		UI.Tip(change, "Friends", "Who this player raids with: names with a comma between them, a few letters are enough. Only officers see them.")
+		card.friendsShown = UI.Text(friends, "body")
+		card.friendsShown:SetPoint("TOPLEFT", IN, -32)
+		card.friendsShown:SetPoint("RIGHT", -IN, 0)
+		card.friendsShown:SetWordWrap(false)
+		card.friendsListed = UI.Text(friends, "small", C.muted)
+		card.friendsListed:SetPoint("TOPLEFT", IN, -50)
+		card.friendsListed:SetPoint("RIGHT", -IN, 0)
 		card.friendsListed:SetWordWrap(false)
+		card.friends = UI.Edit(friends, RIGHT_W - 2 * IN - 72, 22, "Names, with a comma between them")
+		card.friends:SetPoint("TOPLEFT", IN + 4, -30)
+		card.friends:Hide()
+		card.friendsSave = UI.Button(friends, "Save", 60, 22)
+		card.friendsSave:SetPoint("LEFT", card.friends, "RIGHT", 6, 0)
+		card.friendsSave:Hide()
+		card.friendsHint = UI.Text(friends, "small", C.muted)
+		card.friendsHint:SetPoint("TOPLEFT", IN, -55)
+		card.friendsHint:SetText("A few letters are enough. Enter saves, Escape leaves them as they were.")
+		card.friendsHint:Hide()
+		-- Shown at once, not on the next refresh, so the names and the box are never drawn over each other
+		local function Editing(on)
+			card.friends:SetShown(on)
+			card.friendsSave:SetShown(on)
+			card.friendsHint:SetShown(on)
+			card.friendsShown:SetShown(not on)
+			card.friendsListed:SetShown(not on)
+			change:SetShown(not on)
+		end
+		card.friendsEditing = Editing
+		change:SetScript("OnClick", function()
+			Editing(true)
+			card.friends:SetFocus()
+			card.friends:HighlightText()
+		end)
+		card.friendsSave:SetScript("OnClick", function() card.friends:ClearFocus() end)
 		card.friends.who = false
 		card.friends:HookScript("OnEditFocusGained", function(self)
 			local row = Row()
@@ -1273,17 +1366,32 @@ do
 			local row = Row()
 			local who = self.who or (row and row.p)
 			self.who = false
-			if who then
+			if self.cancel then
+				self.cancel = false
+			elseif who then
 				local list = Share.SetFriends(who, self:GetText())
 				if type(list) == "table" then self:SetText(table.concat(list, ", ")) end
 			end
+			Editing(false)
+			UI.Refresh()
 		end
 		card.friends:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+		card.friends:SetScript("OnEscapePressed", function(self)
+			self.cancel = true
+			self:ClearFocus()
+		end)
 		card.friends:HookScript("OnEditFocusLost", SaveFriends)
-		UI.Tip(card.friends, "Friends", "Names with a comma between them; a few letters are enough. Only officers see them.")
-		-- Named above the box whatever is in it: a note with no name on it is taken for one of the game's two
-		local noteName = UI.Label(card.noteBox, UI.NOTE)
-		noteName:SetPoint("BOTTOMLEFT", card.noteBox, "TOPLEFT", 0, 4)
+
+		-- What only officers and the guild master read about the player: three rows in view, a longer note
+		-- scrolls. Its own card carries the name, whatever is in it: a note with no name on it is taken for
+		-- one of the game's two.
+		local NOTE_Y = FRIENDS_Y - 70 - GAP
+		card.noteCard = Section(body, UI.NOTE, 0, NOTE_Y, RIGHT_W, 26 + 3 * 14 + 12 + IN)
+		local noteHint = UI.Text(card.noteCard, "small", C.muted)
+		noteHint:SetPoint("LEFT", card.noteCard.title, "RIGHT", 10, 0)
+		noteHint:SetText("Only officers and the guild master see it")
+		card.note, card.noteBox = UI.NoteArea(card.noteCard, RIGHT_W - 2 * IN, 3, nil, Store.NOTE_MAX)
+		card.noteBox:SetPoint("TOPLEFT", IN, -26)
 		card.note.who = false
 		card.note:HookScript("OnEditFocusGained", function(self)
 			local row = Row()
