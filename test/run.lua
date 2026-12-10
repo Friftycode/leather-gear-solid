@@ -3900,13 +3900,13 @@ do
 	end
 	B.ns.UI.Refresh() Run(1)
 	local list = page.loot.list
-	check("guide loot: a tab of its own, its count in the name", page.panes.buttons.loot.text:GetText() == "Loot (15)" and page.loot:IsShown())
+	check("guide loot: a tab of its own, its count in the name", page.panes.buttons.loot.text:GetText() == "Loot (18)" and page.loot:IsShown())
 	local icons, tips = true, true
 	for _, d in ipairs(list) do
 		if not d.icon then icons = false end
 		if d.tip ~= d.id then tips = false end
 	end
-	check("guide loot: all fifteen listed, none hidden behind a count, each with its icon and tooltip", #list == 15 and icons and tips)
+	check("guide loot: all eighteen listed, none hidden behind a count, each with its icon and tooltip", #list == 18 and icons and tips)
 	check("guide loot: sorted by slot, armor first, each with a line saying what it is", list[1].itemSub ~= nil and list[1].itemSub ~= "" and list[#list].id == 278202)
 	check("guide loot: what a priest cannot use says so in red", (function()
 		for _, d in ipairs(list) do if d.id == 278207 then return d.itemSub:find("|cffd05a4a", 1, true) == 1 end end
@@ -3916,13 +3916,16 @@ do
 	page.lootMine:GetScript("OnClick")(page.lootMine) Run(1)
 	local plate = false
 	for _, d in ipairs(page.loot.list) do if d.id == 278207 or d.id == 278202 then plate = true end end
-	check("guide loot: only what my class can use, counted as some of all", not plate and #page.loot.list < 15 and page.lootCount:GetText():find(" of 15", 1, true) ~= nil)
+	check("guide loot: only what my class can use, counted as some of all", not plate and #page.loot.list < 18 and page.lootCount:GetText():find(" of 18", 1, true) ~= nil)
 	page.lootMine:SetChecked(false)
 	page.lootMine:GetScript("OnClick")(page.lootMine) Run(1)
-	check("guide loot: and all again", #page.loot.list == 15)
+	check("guide loot: and all again", #page.loot.list == 18)
+	-- The first row may already be on the list from earlier steps: start from it off the list
+	if page.wished(page.loot.rows[1].data.id) then page.loot.rows[1].wish:GetScript("OnClick")(page.loot.rows[1].wish) Run(1) end
 	local row = page.loot.rows[1]
 	local id = row.data.id
 	row.wish:GetScript("OnClick")(row.wish) Run(1)
+	print("DBG", id, page.wished(id), page.loot.rows[1].data.id, page.loot.rows[1].data.wished, #page.loot.list)
 	check("guide loot: Wish puts it on my wishlist and the row says so", page.wished(id) and page.loot.rows[1].data.wished == true)
 	page.loot.rows[1].wish:GetScript("OnClick")(page.loot.rows[1].wish) Run(1)
 	check("guide loot: and Remove takes it off", not page.wished(id))
@@ -3944,19 +3947,19 @@ do
 	-- A drop after a kill is learned with its boss, and the guide lists it under that boss for everyone
 	A.inRaid = true
 	Event(A, "ENCOUNTER_END", 3001, "Del'lynar Songwood", 0, 10, 1)
-	A.ns.AddDrop(278614) Run(30)
+	A.ns.AddDrop(278663) Run(30)
 	A.inRaid = false
-	check("guide loot: a drop after a kill is known with its boss", A.ns.G().catalog[278614].s == "Barrow Deeps, Del'lynar Songwood")
+	check("guide loot: a drop after a kill is known with its boss", A.ns.G().catalog[278663].s == "Barrow Deeps, Del'lynar Songwood")
 	A.inRaid = true
 	Event(A, "ENCOUNTER_END", 3002, "Sonya Darkhallow", 0, 10, true)
-	A.ns.AddDrop(278607) Run(5)
+	A.ns.AddDrop(278667) Run(5)
 	A.inRaid = false
-	check("guide loot: a kill the game reports as true counts too, as Forever's engine may", A.ns.G().catalog[278607].s == "Barrow Deeps, Sonya Darkhallow", A.ns.G().catalog[278607].s)
-	check("guide loot: the boss reaches a guildmate who knew the item by its raid alone", B.ns.G().catalog[278614].s == "Barrow Deeps, Del'lynar Songwood")
+	check("guide loot: a kill the game reports as true counts too, as Forever's engine may", A.ns.G().catalog[278667].s == "Barrow Deeps, Sonya Darkhallow", A.ns.G().catalog[278667].s)
+	check("guide loot: the boss reaches a guildmate who knew the item by its raid alone", B.ns.G().catalog[278663].s == "Barrow Deeps, Del'lynar Songwood")
 	page.set("barrow") page.pick("barrow/7") Run(1)
-	check("guide loot: and the guide lists it under that boss", #page.loot.list == 1 and page.loot.list[1].id == 278614)
-	A.ns.Store.Learn(278614, "Barrow Deeps", "Sonya Darkhallow") Run(30)
-	check("guide loot: a boss once named is not swapped for another", A.ns.G().catalog[278614].s == "Barrow Deeps, Del'lynar Songwood" and B.ns.G().catalog[278614].s == "Barrow Deeps, Del'lynar Songwood")
+	check("guide loot: and the guide lists it under that boss", #page.loot.list == 1 and page.loot.list[1].id == 278663)
+	A.ns.Store.Learn(278663, "Barrow Deeps", "Sonya Darkhallow") Run(30)
+	check("guide loot: a boss once named is not swapped for another", A.ns.G().catalog[278663].s == "Barrow Deeps, Del'lynar Songwood" and B.ns.G().catalog[278663].s == "Barrow Deeps, Del'lynar Songwood")
 	page.panes.buttons.tactics:GetScript("OnClick")(page.panes.buttons.tactics) Run(1)
 	-- Who can use what at 60: every class against cloth to plate, shields, relics, each weapon and jewelry
 	local KINDS = {
