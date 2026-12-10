@@ -12,6 +12,42 @@ local KeepOwn, GreetLists, ReplayAsks, TellNumbers, GreetNumbers
 -- Last stamp heard per record on the guild channel, and when. An answer skips only what a guildmate said
 -- since the question, so a short answer never silences a longer one.
 local heard = {}
+
+-- Whether to answer a guildmate's hello or question, and up to which stamp. What was sent to the same
+-- guildmate in the last few minutes is sent again only now and then, for one who missed it, or one changed
+-- addon asking over and over would keep the whole guild sending. since: given for a list of records; asked
+-- from further back, only the records older than those already sent go out.
+local AGAIN = 300
+local answered = {}
+local function Again(sender, key, since)
+	local REFILL, SPARE = 60, 3
+	if since ~= nil then REFILL, SPARE = 300, 1 end
+	-- A record confirmed for the whole guild: once in five minutes whoever asks ("xr"), and once in half
+	-- an hour to the same asker ("xo"), as askers wait ten minutes and more between asks
+	local window = AGAIN
+	if key:sub(1, 2) == "xo" then window, SPARE = 1800, 0 elseif key:sub(1, 2) == "xr" then SPARE = 0 end
+	since = tonumber(since) or 0
+	local id, now = sender .. "\0" .. key, GetTime()
+	local last = answered[id]
+	if not last or now - last.at >= window then
+		answered[id] = { at = now, filled = now, spare = SPARE, low = since }
+		return true
+	end
+	if since < last.low then
+		local upto = last.low
+		last.low = since
+		return true, upto
+	end
+	local spare = math.min(SPARE, last.spare + (now - last.filled) / REFILL)
+	last.filled = now
+	if spare < 1 then
+		last.spare = spare
+		return false
+	end
+	last.spare, last.at = spare - 1, now
+	return true
+end
+Store.Again = Again
 local function Heard(kind, id, t)
 	local h = heard[kind]
 	if not h then
@@ -535,7 +571,7 @@ end
 function Store.Learn(item, source)
 	local g = ns.G()
 	if not g or g.catalog[item] then return end
-	g.catalog[item] = { t = ns.Now(), s = (source or ""):sub(1, 40) }
+	g.catalog[item] = { t = ns.Now(), s = Store.Trim(source, 40) or "" }
 	newCatalog[#newCatalog + 1] = { i = item, t = g.catalog[item].t, s = g.catalog[item].s }
 	ns.Debounce("catalog", 5, function()
 		SendCatalog(newCatalog)
@@ -689,7 +725,10 @@ local function LockDue(g)
 	end
 	unsealedAt = nil
 	if s.lock or not s.lockAt or ns.Now() < s.lockAt + SETTLE then return false end
-	return not Behind(g) or ns.Now() >= s.lockAt + HOLD
+	-- Only an officer's word, or word that the lists were locked at the lock time, holds the lock back for
+	-- long: an officer who was away would otherwise seal again over the guild's seal
+	local lockedElsewhere = math.max(newer.s, newer.ss) >= s.lockAt
+	return not Behind(g) or (not newer.officer and not lockedElsewhere and not Store.LockIsOld()) or ns.Now() >= s.lockAt + HOLD
 end
 
 -- Waits for the guild's answer to our first hello: an officer who was away still holds the lists as
@@ -697,7 +736,8 @@ end
 function Store.AutoLock()
 	local g = ns.G()
 	if not g or lockDue or not ns.IsOfficer(ns.Me()) or not LockDue(g) then return end
-	if not Store.helloAt or GetTime() - Store.helloAt < SYNCED or Store.Receiving() then return end
+	-- Waits for the guild's data, but not for ever: a changed addon could keep sending
+	if not Store.helloAt or GetTime() - Store.helloAt < SYNCED or (Store.Receiving() and GetTime() - Store.helloAt < 300) then return end
 	lockDue = true
 	ns.After(Turn(g) * TURN + math.random() * 5, function()
 		lockDue = false
@@ -799,10 +839,13 @@ local function Cut(text, limit)
 	return text
 end
 
-local function Trim(text, limit)
+-- Strips "|" escape codes and control characters: a line break in a guildmate's text could pass for a
+-- line of its own in chat. lines: keeps line breaks, for what only officers write.
+local function Trim(text, limit, lines)
 	if type(text) ~= "string" then return nil end
+	text = text:gsub("|", ""):gsub("\r\n?", "\n"):gsub("%c", function(c) return (lines and c == "\n") and c or " " end)
 	-- Trim again after the cut, so the receiver, trimming the same way, holds the same text
-	text = Cut(text:gsub("|", ""):match("^%s*(.-)%s*$"), limit):match("^(.-)%s*$")
+	text = Cut(text:match("^%s*(.-)%s*$"), limit):match("^(.-)%s*$")
 	return text ~= "" and text or nil
 end
 
@@ -831,18 +874,21 @@ local function CleanRows(rows)
 		local classes, specs = {}, {}
 		if type(row.c) == "table" then
 			for j = 1, 9 do
-				if type(row.c[j]) ~= "string" then break end
-				classes[j] = row.c[j]:sub(1, 20)
+				local class = Trim(row.c[j], 20)
+				if not class then break end
+				classes[j] = class
 			end
 		end
 		if type(row.s) == "table" then
 			for class, spec in pairs(row.s) do
-				if type(class) == "string" and type(spec) == "string" then specs[class:sub(1, 20)] = spec:sub(1, 16) end
+				class, spec = Trim(class, 20), Trim(spec, 16)
+				if class and spec then specs[class] = spec end
 			end
 		end
+		local pc = Trim(row.pc, 20)
 		out[i] = {
 			r = ROLES[row.r] and row.r or "DPS", c = classes, s = specs,
-			p = Trim(row.p, 48), pc = Trim(row.pc, 20), sp = Trim(Store.RowSpec(row), 16),
+			p = Trim(row.p, 48), pc = pc, sp = Trim(Store.RowSpec({ pc = pc, c = classes, s = specs, sp = Trim(row.sp, 16) }), 16),
 			pl = type(row.pl) == "number" and row.pl or nil,
 			ld = row.ld == true and Trim(row.p, 48) ~= nil or nil,
 		}
@@ -1965,10 +2011,10 @@ local function OfferWish(g, name)
 	end)
 end
 
-local function Since(records, since, shape)
+local function Since(records, since, shape, upto)
 	local list = {}
 	for key, r in pairs(records) do
-		if r.t > since then list[#list + 1] = shape(key, r) end
+		if r.t > since and (not upto or r.t <= upto) then list[#list + 1] = shape(key, r) end
 	end
 	return list
 end
@@ -1977,12 +2023,12 @@ local function CatalogShape(item, r) return { i = item, t = r.t, s = r.s } end
 local function AwardShape(_, r) return r end
 
 -- A member hands on all it holds; listeners keep it as unconfirmed
-local function OfferAwards(g, since)
-	Offer("A", function() return Since(AwardsHeld(g), since, AwardShape) end, function(batch) return { k = "A", r = batch } end, BATCH, 2)
+local function OfferAwards(g, since, upto)
+	Offer("A", function() return Since(AwardsHeld(g), since, AwardShape, upto) end, function(batch) return { k = "A", r = batch } end, BATCH, 2)
 end
 
-local function OfferCatalog(g, since)
-	Offer("C", function() return Since(g.catalog, since, CatalogShape) end, function(batch) return { k = "C", r = batch } end, CATALOG_BATCH, 3)
+local function OfferCatalog(g, since, upto)
+	Offer("C", function() return Since(g.catalog, since, CatalogShape, upto) end, function(batch) return { k = "C", r = batch } end, CATALOG_BATCH, 3)
 end
 
 -- The lock and the ranks are believed only from an officer, so only an officer offers them
@@ -2036,7 +2082,7 @@ end
 
 local function OnHello(g, m, sender)
 	g.peers[sender] = { v = (tostring(m.v or "?"):gsub("[^%w%.%-]", "")):sub(1, 16), t = ns.Now() }
-	ns.HeardVersion(g.peers[sender].v)
+	ns.HeardVersion(g.peers[sender].v, sender)
 	local theirs = type(m.w) == "table" and m.w or {}
 	local want = {}
 	for name, t in pairs(theirs) do
@@ -2044,7 +2090,7 @@ local function OnHello(g, m, sender)
 		if type(name) == "string" and type(t) == "number" and Listed(name) and (not mine or mine.t < t) then want[#want + 1] = name end
 	end
 	for name, w in pairs(Store.Wishers()) do
-		if w.t > 0 and (tonumber(theirs[name]) or 0) < w.t and Store.MaySayWish(g, name) then OfferWish(g, name) end
+		if w.t > 0 and (tonumber(theirs[name]) or 0) < w.t and Store.MaySayWish(g, name) and Again(sender, "w" .. name) then OfferWish(g, name) end
 	end
 	local ask = { k = "Q" }
 	if #want > 0 then ask.w = want end
@@ -2071,29 +2117,45 @@ local function OnHello(g, m, sender)
 		if oldest and (not needAwards or oldest - 1 < needAwards) then needAwards = oldest - 1 end
 	end
 	ask.a = needAwards
-	if giveAwards then OfferAwards(g, giveAwards) end
+	if giveAwards then
+		local ok, upto = Again(sender, "a", giveAwards)
+		if ok then OfferAwards(g, giveAwards, upto) end
+	end
 	local needCatalog, giveCatalog = Compare(m.cn, m.ct, g.catalog)
 	ask.c = needCatalog
-	if giveCatalog then OfferCatalog(g, giveCatalog) end
+	if giveCatalog then
+		local ok, upto = Again(sender, "c", giveCatalog)
+		if ok then OfferCatalog(g, giveCatalog, upto) end
+	end
 	-- Older versions send no sr
 	local lock, ranks, rt = tonumber(m.s) or 0, tonumber(m.sr), g.settings.rt or 0
 	-- Remember a newer lock or seal, so the lists are not locked here on stale data
-	if newer.g ~= g then newer.g, newer.s, newer.ss, newer.at = g, 0, 0, nil end
-	if Sane(lock) and lock > g.settings.t and lock > newer.s then newer.s, newer.at = lock, GetTime() end
+	if newer.g ~= g then newer.g, newer.s, newer.ss, newer.at, newer.officer = g, 0, 0, nil, nil end
+	-- A member's word starts the wait once; only an officer's starts it again, or a member could keep the
+	-- officers from locking for as long as he kept saying it
+	local fromOfficer = ns.IsOfficer(sender)
+	local function Newer() newer.at, newer.officer = (fromOfficer or not newer.at) and GetTime() or newer.at, newer.officer or fromOfficer end
+	if Sane(lock) and lock > g.settings.t and lock > newer.s then
+		newer.s = lock
+		Newer()
+	end
 	if lock > g.settings.t or (ranks and ranks > rt and ns.IsOfficer(sender)) then ask.s = true end
-	if lock < g.settings.t or (ranks and ranks < rt and ns.IsOfficer(ns.Me())) then OfferSettings(g) end
+	if (lock < g.settings.t or (ranks and ranks < rt and ns.IsOfficer(ns.Me()))) and Again(sender, "s") then OfferSettings(g) end
 	local r, mine = tonumber(m.r) or 0, g.raid and g.raid.t or 0
-	if r > mine then ask.r = true elseif r < mine then OfferRaid(g) end
+	if r > mine then ask.r = true elseif r < mine and Again(sender, "r") then OfferRaid(g) end
 	-- Versions from before teams send no tm
 	local tm, teams = tonumber(m.tm), Teams(g)
-	if tm and tm > teams.t then ask.tm = true elseif tm and tm < teams.t then OfferTeams(g) end
+	if tm and tm > teams.t then ask.tm = true elseif tm and tm < teams.t and Again(sender, "tm") then OfferTeams(g) end
 	-- Versions from before the seal send no ss
 	local sl = tonumber(m.ss)
-	if sl and Sane(sl) and sl > Seal(g).t and sl > newer.ss then newer.ss, newer.at = sl, GetTime() end
-	if sl and sl > Seal(g).t then ask.ss = true elseif sl and sl < Seal(g).t then OfferSeal(g) end
+	if sl and Sane(sl) and sl > Seal(g).t and sl > newer.ss then
+		newer.ss = sl
+		Newer()
+	end
+	if sl and sl > Seal(g).t then ask.ss = true elseif sl and sl < Seal(g).t and Again(sender, "ss") then OfferSeal(g) end
 	-- Versions from before options send no o
 	local o = tonumber(m.o)
-	if o and o > Opts(g).t then ask.o = true elseif o and o < Opts(g).t then OfferOpts(g) end
+	if o and o > Opts(g).t then ask.o = true elseif o and o < Opts(g).t and Again(sender, "o") then OfferOpts(g) end
 	GreetLists(g, sender, theirs[sender], m)
 	GreetNumbers(g, sender, m)
 	for _, handler in ipairs(Store.helloHandlers) do handler(g, m, ask, sender) end
@@ -2114,20 +2176,26 @@ local function OnHello(g, m, sender)
 	ns.Fire("HELLO", sender)
 end
 
-local function OnQuery(g, m)
+local function OnQuery(g, m, sender)
 	if type(m.w) == "table" then
 		for _, name in pairs(m.w) do
-			if type(name) == "string" and g.wish[name] and Listed(name) and Store.MaySayWish(g, name) then OfferWish(g, name) end
+			if type(name) == "string" and g.wish[name] and Listed(name) and Store.MaySayWish(g, name) and Again(sender, "w" .. name) then OfferWish(g, name) end
 		end
 	end
-	if type(m.a) == "number" then OfferAwards(g, m.a) end
-	if type(m.c) == "number" then OfferCatalog(g, m.c) end
-	if m.s then OfferSettings(g) end
-	if m.r then OfferRaid(g) end
-	if m.tm then OfferTeams(g) end
-	if m.ss then OfferSeal(g) end
-	if m.o then OfferOpts(g) end
-	for _, handler in ipairs(Store.queryHandlers) do handler(g, m) end
+	if type(m.a) == "number" then
+		local ok, upto = Again(sender, "a", m.a)
+		if ok then OfferAwards(g, m.a, upto) end
+	end
+	if type(m.c) == "number" then
+		local ok, upto = Again(sender, "c", m.c)
+		if ok then OfferCatalog(g, m.c, upto) end
+	end
+	if m.s and Again(sender, "s") then OfferSettings(g) end
+	if m.r and Again(sender, "r") then OfferRaid(g) end
+	if m.tm and Again(sender, "tm") then OfferTeams(g) end
+	if m.ss and Again(sender, "ss") then OfferSeal(g) end
+	if m.o and Again(sender, "o") then OfferOpts(g) end
+	for _, handler in ipairs(Store.queryHandlers) do handler(g, m, sender) end
 end
 
 local function CleanItems(list)
@@ -2176,7 +2244,8 @@ local function OnWish(g, m, sender)
 	if mine and mine.t >= t then return end
 	-- Past the lock time a list counts as it stood before it; one we were online to hear cannot turn up late
 	local at = g.settings.lockAt
-	if at and not g.settings.lock and ns.Now() >= at and (t >= at or (mine and t >= online and ns.Now() > at + LATE)) then return end
+	-- nor be brought by its member after it: her addon could stamp a list changed later as from before
+	if at and not g.settings.lock and ns.Now() >= at and (t >= at or (ns.Now() > at + LATE and (sender == name or (mine and t >= online)))) then return end
 	local count = type(m.i) == "table" and #m.i or tonumber(m.c) or 0
 	g.wish[name] = { t = t, h = h, c = math.max(0, math.min(ns.MAX_WISH, math.floor(count))) }
 	-- Under the seal a list that is not the sealed one is asked for by an officer
@@ -2233,9 +2302,15 @@ local function OnAwards(g, m, sender)
 	end
 end
 
-local function OnCatalog(g, m)
+-- Room for many raids' loot, and a ceiling against a made-up list meant to fill memory. A member's
+-- made-up list can fill it only to the first ceiling: past it only an officer's drops are taken, so real
+-- loot still reaches everyone.
+local CATALOG_MAX, CATALOG_OFFICERS = 1500, 3000
+
+local function OnCatalog(g, m, sender)
 	if type(m.r) ~= "table" then return end
 	local n, changed = Digest(g.catalog), false
+	local room = ns.IsOfficer(sender) and CATALOG_OFFICERS or CATALOG_MAX
 	for _, r in pairs(m.r) do
 		if type(r) == "table" and type(r.i) == "number" and r.i == math.floor(r.i) and r.i > 0 and r.i < 2147483648 and Sane(r.t) then
 			Heard("C", r.i, r.t)
@@ -2244,9 +2319,8 @@ local function OnCatalog(g, m)
 				-- Two who learned the same drop on their own settle on one stamp, or they would ask
 				-- each other forever
 				if r.t > have.t then have.t = r.t end
-			-- Room for many raids' loot, and a ceiling against a made-up list meant to fill memory
-			elseif n < 1500 then
-				g.catalog[r.i] = { t = r.t, s = type(r.s) == "string" and r.s:sub(1, 40) or "" }
+			elseif n < room then
+				g.catalog[r.i] = { t = r.t, s = Trim(r.s, 40) or "" }
 				n, changed = n + 1, true
 			end
 		end
@@ -2260,10 +2334,17 @@ local function OnSettings(g, m, sender)
 	-- member could make everyone an officer. Older messages carry the ranks under the lock's stamp.
 	local rt, rby = tonumber(m.rt), m.rby
 	if rt == nil then rt, rby = m.t, m.by end
-	if Sane(rt) and type(rby) == "string" and (ns.IsGM(sender) or (ns.IsGM(rby) and ns.IsOfficer(sender))) then
-		Heard("S", "rank", rt)
+	local rank = math.max(0, math.min(9, math.floor(tonumber(m.rank) or s.rank or 1)))
+	-- Relayed, the name of the guild master is only written in the message: an officer may pass on fewer
+	-- officers, never more
+	local current = ns.OfficerRank()
+	local auto, state = ns.AutoOfficerRank()
+	local widens
+	if m.manual == true then widens = rank > current else widens = auto > current or (state ~= "ok" and state ~= "none") end
+	if Sane(rt) and type(rby) == "string" and (ns.IsGM(sender) or (ns.IsGM(rby) and ns.IsOfficer(sender) and not widens and not ns.IsGM(ns.Me()))) then
+		-- The guild master answers for the ranks even after an officer did, as a relay cannot widen them
+		if ns.IsGM(sender) or not ns.IsGM(ns.Me()) then Heard("S", "rank", rt) end
 		if rt > (s.rt or 0) then
-			local rank = math.max(0, math.min(9, math.floor(tonumber(m.rank) or s.rank or 1)))
 			s.rt, s.rby, s.rank, s.manual = rt, Name(rby), rank, m.manual == true or nil
 			changed = true
 		end
@@ -2335,7 +2416,7 @@ local function OnRaid(g, m, sender)
 	if not Sane(m.t) or not Store.Trusted(m.by, sender) then return end
 	Heard("R", "raid", m.t)
 	if m.t <= (g.raid and g.raid.t or 0) then return end
-	g.raid = { t = m.t, by = Name(m.by), name = type(m.n) == "string" and m.n:sub(1, 40) or "Raid", rows = CleanRows(m.rows) }
+	g.raid = { t = m.t, by = Name(m.by), name = Trim(m.n, 40) or "Raid", rows = CleanRows(m.rows) }
 	Reconcile(g)
 	ns.Fire("RAID")
 end
@@ -2547,7 +2628,7 @@ end
 local function OnListBack(g, m, sender)
 	if not SealOn(g) or m.at ~= Seal(g).at or not ns.IsOfficer(ns.Me()) then return end
 	local s = ShownLists(g)[sender]
-	if not s then return end
+	if not s or not Again(sender, "LB" .. Seal(g).at) then return end
 	local at = Seal(g).at
 	ns.After(2 + math.random() * 6, function()
 		if not SealOn(g) or Seal(g).at ~= at then return end
@@ -2707,7 +2788,7 @@ local function OnListsHello(g, m, sender)
 		heardList.said = GetTime()
 		ns.After(2 + math.random() * 3, function() SayLists(g, not ns.OfficerChannelPrivate() and sender or nil) end)
 	end
-	if #rest == 0 then return end
+	if #rest == 0 or not Again(sender, "LH" .. Seal(g).at) then return end
 	local seal = Seal(g).at
 	ns.After(1.5 + math.random() * 4, function()
 		Comm.Send(function()
@@ -2744,11 +2825,11 @@ function GreetLists(g, sender, stamp, m)
 	-- An officer's hello: swap list stamps so each sends what the other lacks
 	if ns.IsOfficer(sender) then ns.Debounce("listshello" .. sender, 4 + math.random() * 4, function() SayLists(g, not ns.OfficerChannelPrivate() and sender or nil) end) end
 	if s and s.by and s.by ~= sender and ((tonumber(stamp) or 0) < s.t or m.nl == true) then
-		Soon(function() GiveEdit(g, sender, m.nl == true) end)
+		Soon(function() if Again(sender, "LB" .. seal.at) then GiveEdit(g, sender, m.nl == true) end end)
 	elseif s and m.nl == true then
-		Soon(function() GiveBack(g, sender) end)
+		Soon(function() if Again(sender, "LB" .. seal.at) then GiveBack(g, sender) end end)
 	elseif s or late.l[sender] then
-		if m.la ~= seal.at then Soon(function() Ack(g, sender, ShownLists(g)[sender] == nil) end) end
+		if m.la ~= seal.at then Soon(function() if Again(sender, "LA" .. seal.at) then Ack(g, sender, ShownLists(g)[sender] == nil) end end) end
 	elseif ((seal.h and seal.h[sender]) or (g.wish[sender] and (g.wish[sender].c or 0) > 0)) and not late.no[sender] then
 		ns.Debounce("asklists", 3, function() AskLists(g) end)
 	end
@@ -2788,7 +2869,7 @@ function KeepOwn(g)
 	-- fully known: a guess right after login would throw away an officer's data.
 	local none = ns.rosterWhole and ns.RankKnown() and not OfficerHere(g)
 	if not SealOn(g) or none then g.shown, g.late = nil, nil end
-	if none then g.prio = nil end
+	if none then g.prio, g.notes = nil, nil end
 end
 Store.KeepOwn = KeepOwn
 
@@ -2866,10 +2947,12 @@ end
 local function OnNumbersHello(g, m, sender)
 	if not ns.IsOfficer(ns.Me()) or not ns.IsOfficer(sender) then return end
 	local ask, give = Store.Compare(m.n, m.t, Prios(g))
-	if give then
+	local ok, upto
+	if give then ok, upto = Again(sender, "PH", give) end
+	if ok then
 		local ids = {}
 		for id, e in pairs(Prios(g)) do
-			if e.t > give then ids[#ids + 1] = id end
+			if e.t > give and (not upto or e.t <= upto) then ids[#ids + 1] = id end
 		end
 		table.sort(ids)
 		ns.After(1.5 + math.random() * 4, function()
@@ -2901,7 +2984,7 @@ function GreetNumbers(g, sender, m)
 	for id in pairs(g.prio) do
 		if AwardTo(id) == sender then ids[#ids + 1] = id end
 	end
-	if #ids == 0 or #ids <= (tonumber(m.ap) or 0) then return end
+	if #ids == 0 or #ids <= (tonumber(m.ap) or 0) or not Again(sender, "PN") then return end
 	table.sort(ids)
 	ns.After(2 + math.random() * 6, function()
 		for i = 1, #ids, NUMBER_BATCH do
@@ -2958,8 +3041,8 @@ ns.Listen("MESSAGE", function(message, sender)
 end)
 
 -- Officers' notes
--- Only officers and the GM read them: they go only on the officer channel, which the game delivers only to
--- those who can read officer chat, and only officers' addons keep them.
+-- Only officers and the GM read them: they go on the officer channel only while the game keeps it to
+-- officers, else by whisper to each officer, and only officers' addons keep them.
 local NOTE_MAX, NOTE_BATCH = 600, 6
 Store.NOTE_MAX = NOTE_MAX
 
@@ -2984,13 +3067,13 @@ end
 function Store.SetNote(name, text)
 	local g, me = ns.G(), ns.Me()
 	if not g or not ns.IsOfficer(me) or type(name) ~= "string" or #name > 48 then return false end
-	text = Trim(text, NOTE_MAX) or ""
+	text = Trim(text, NOTE_MAX, true) or ""
 	local notes = Notes(g)
 	local have = notes[name]
 	if (have and have.text or "") == text then return true end
 	local t = math.max(ns.Now(), (have and have.t or 0) + 1)
 	notes[name] = { t = t, by = me, text = text, fr = have and have.fr or nil }
-	Comm.Send({ k = "NT", r = { { n = name, t = t, by = me, x = text, f = have and (notes[name].fr or {}) or nil } } }, nil, "OFFICER")
+	ToOfficers(g, { k = "NT", r = { { n = name, t = t, by = me, x = text, f = have and (notes[name].fr or {}) or nil } } })
 	ns.Fire("NOTES")
 	return true
 end
@@ -3032,13 +3115,14 @@ function Store.SetNoteFriends(name, list)
 	if table.concat(have and have.fr or {}, ",") == table.concat(list or {}, ",") then return true end
 	local t = math.max(ns.Now(), (have and have.t or 0) + 1)
 	notes[name] = { t = t, by = me, text = have and have.text or "", fr = list }
-	Comm.Send({ k = "NT", r = { { n = name, t = t, by = me, x = notes[name].text, f = list or {} } } }, nil, "OFFICER")
+	ToOfficers(g, { k = "NT", r = { { n = name, t = t, by = me, x = notes[name].text, f = list or {} } } })
 	ns.Fire("NOTES")
 	ns.Fire("PROFILES")
 	return true
 end
 
-local function SendNotes(g, since)
+-- to: the officer who asked, answered by whisper when others read the officers' channel
+local function SendNotes(g, since, to)
 	local list = {}
 	for name, n in pairs(Notes(g)) do
 		if n.t > since then list[#list + 1] = { n = name, t = n.t, by = n.by, x = n.text, f = n.fr or {} } end
@@ -3046,7 +3130,7 @@ local function SendNotes(g, since)
 	for i = 1, #list, NOTE_BATCH do
 		local batch = {}
 		for j = i, math.min(i + NOTE_BATCH - 1, #list) do batch[#batch + 1] = list[j] end
-		Comm.Send({ k = "NT", r = batch }, 2, "OFFICER")
+		if ns.OfficerChannelPrivate() then Comm.Send({ k = "NT", r = batch }, 2, "OFFICER") else Whisper({ k = "NT", r = batch }, to, 2) end
 	end
 end
 
@@ -3056,16 +3140,23 @@ function Store.NotesHello()
 	local g = ns.G()
 	if not g or not ns.IsOfficer(ns.Me()) or GetTime() - lastNotesHello < 30 then return end
 	lastNotesHello = GetTime()
-	Comm.Send({ k = "NH", t = NotesNewest(g) }, nil, "OFFICER")
+	ToOfficers(g, { k = "NH", t = NotesNewest(g) })
 end
 
-ns.Listen("OFFICER_MESSAGE", function(m, sender)
+-- Notes go to an officer at most this often, however often they ask
+local NOTES_AGAIN = 20
+local notesFor = {}
+
+local function OnNotes(m, sender)
 	local g = ns.G()
 	-- Only an officer's addon keeps notes, and only an officer's word goes into them
 	if not g or not ns.IsOfficer(ns.Me()) or not ns.IsOfficer(sender) then return end
 	if m.k == "NH" and type(m.t) == "number" then
 		local mine = NotesNewest(g)
-		if mine > m.t then ns.After(1 + math.random() * 4, function() SendNotes(g, m.t) end) end
+		if mine > m.t and GetTime() - (notesFor[sender] or -100) >= NOTES_AGAIN then
+			notesFor[sender] = GetTime()
+			ns.After(1 + math.random() * 4, function() SendNotes(g, m.t, sender) end)
+		end
 		if m.t > mine then ns.After(1 + math.random() * 4, Store.NotesHello) end
 	elseif m.k == "NT" and type(m.r) == "table" then
 		local notes, changed = Notes(g), false
@@ -3080,7 +3171,7 @@ ns.Listen("OFFICER_MESSAGE", function(m, sender)
 					-- so keep the friends already set
 					local fr = CleanFriends(r.f)
 					if r.f == nil and have then fr = have.fr end
-					notes[r.n] = { t = r.t, by = Name(r.by), text = Trim(r.x, NOTE_MAX) or "", fr = fr }
+					notes[r.n] = { t = r.t, by = Name(r.by), text = Trim(r.x, NOTE_MAX, true) or "", fr = fr }
 					changed = true
 				end
 			end
@@ -3090,7 +3181,9 @@ ns.Listen("OFFICER_MESSAGE", function(m, sender)
 			ns.Fire("PROFILES")
 		end
 	end
-end)
+end
+ns.Listen("OFFICER_MESSAGE", OnNotes)
+ns.Listen("WHISPER_MESSAGE", OnNotes)
 
 -- For the Recruiter: officers read and write the same notes there
 _G.LeatherGearSolidNotes = {

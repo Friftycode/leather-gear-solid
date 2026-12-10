@@ -135,10 +135,25 @@ function ns.NewestVersion()
 	return best
 end
 
--- A guildmate three or more days ahead means this copy is outdated: say so once, out of combat
-function ns.HeardVersion(theirs)
+-- Guildmates three or more days ahead mean this copy is outdated: say so once, out of combat. An officer's
+-- word is enough; otherwise two must say it, so one changed addon cannot put the box on every screen.
+local ahead = {}
+function ns.HeardVersion(theirs, sender)
 	local mine, other = VersionDay(ns.VERSION), VersionDay(theirs)
 	if ns.toldBehind or not mine or not other or other - mine < 3 or other > math.floor(time() / 86400) + 1 then return end
+	local older = theirs
+	if sender and not ns.IsOfficer(sender) then
+		ahead[sender] = theirs
+		local n = 0
+		for name, v in pairs(ahead) do
+			if name ~= sender then
+				n = n + 1
+				if ns.VersionOlder(v, older) then older = v end
+			end
+		end
+		if n < 1 then return end
+	end
+	theirs = older
 	ns.toldBehind = theirs
 	local function Tell()
 		if InCombatLockdown and InCombatLockdown() then return ns.After(5, Tell) end
@@ -197,6 +212,7 @@ end
 local specNames = {}
 function ns.SpecName(class, text)
 	if type(text) ~= "string" or text == "" then return nil end
+	if type(class) ~= "string" then class = nil end
 	local key = (class or "") .. "\031" .. text
 	local known = specNames[key]
 	if known then return known end
@@ -519,6 +535,12 @@ local function Ranks()
 	end
 end
 
+-- The officer rank the game's ranks give, read fresh, and the state of that reading
+function ns.AutoOfficerRank()
+	Ranks()
+	return ns.autoRank or 1, ns.rankState
+end
+
 -- Returns the rank and whether the guild master set it by hand
 function ns.OfficerRank()
 	local g = ns.G()
@@ -648,8 +670,15 @@ function ns.G()
 	local seeded = g.seeded == true and 1 or tonumber(g.seeded) or 0
 	if seeded < ns.SEED_VERSION then
 		for _, item in ipairs(ns.SEED) do
-			g.catalog[item[1]] = g.catalog[item[1]] or { t = 1, s = item[3] }
+			local have = g.catalog[item[1]]
+			if not have then
+				g.catalog[item[1]] = { t = 1, s = item[3] }
+			elseif item[3]:find(", ", 1, true) and (have.s == "" or item[3]:sub(1, #have.s + 2) == have.s .. ", ") then
+				-- Known by its raid only: now with the boss
+				have.s = item[3]
+			end
 		end
+
 		g.seeded = ns.SEED_VERSION
 	end
 	return g

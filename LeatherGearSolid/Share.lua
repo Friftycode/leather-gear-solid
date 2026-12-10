@@ -8,6 +8,11 @@ ns.Share = Share
 -- time, and the newest copy wins.
 
 local DAY = 86400
+
+-- A time the game can write as a date: far off, date() gives nothing and the page that shows it breaks
+local function When(at)
+	return type(at) == "number" and at == at and math.abs(at - ns.Now()) < 400 * DAY
+end
 local kinds, order = {}, {}
 
 local function Define(def)
@@ -40,7 +45,7 @@ local function Said(by, sender)
 	return type(by) == "string" and (passing or Store.Trusted(by, sender))
 end
 
--- Signups and votes (vouch kinds) count only when sent by the member's own character, or by an
+-- Signups, votes, profiles, recipes and gear (vouch kinds) count only when sent by the member's own character, or by an
 -- officer's addon that marks them counted (v). Any other copy is kept as unconfirmed by everyone and
 -- never replaces a counted one. All clients hold the same copies so digests match; only what counts
 -- differs. An uncounted copy goes out marked u, or it would count when its own member passes it on.
@@ -63,7 +68,8 @@ end
 local function Under(id, r)
 	return type(r.e) == "string" and type(r.n) == "string" and id == r.e .. "/" .. r.n
 end
-local function Fits(r)
+local function Fits(def, r)
+	if def.fits then return def.fits(r) end
 	return Under(r.id, r)
 end
 
@@ -100,7 +106,13 @@ local function Tidy(g, def)
 		-- Signups and votes expire only with their raid night or poll, not by arrival time, so every
 		-- client drops them at once and holdings stay equal.
 		if not keeps or (have and have.t >= r.t) or (def.live and not def.live(g, r))
-			or (not def.vouch and (r.got or 0) < now - UNSURE_DAYS * DAY) then unsure[id] = nil end
+			or ((not def.vouch or not def.live) and (r.got or 0) < now - UNSURE_DAYS * DAY) then unsure[id] = nil end
+	end
+	-- Answers waiting for a night or poll that never came are dropped after two days
+	if def.waits then
+		for id, r in pairs(records) do
+			if r.t < now - 2 * DAY and not def.live(g, r) then records[id] = nil end
+		end
 	end
 end
 
@@ -134,7 +146,49 @@ local function Listed(g, def, mark)
 	return out
 end
 
+-- Profiles, recipes, gear and the bank are only shown: where no counted copy is held, the one a
+-- guildmate passed on is shown, marked unsure, rather than nothing. A main named in it is not shown,
+-- as that would join two players.
+local function Unconfirmed(def, r)
+	local copy = {}
+	for k, v in pairs(r) do copy[k] = v end
+	copy.unsure, copy.main, copy.got, copy.asks, copy.asked = true, nil, nil, nil, nil
+	-- The bank pages say who saw it
+	if type(copy.by) == "string" then copy.by = copy.by .. " (unconfirmed)" end
+	return copy
+end
+
+function Share.ShownOne(key, id)
+	local g, def = ns.G(), kinds[key]
+	if not g or not def then return nil end
+	local r = Records(g, def)[id]
+	if r then return r end
+	local maybe = g.maybe and g.maybe[key] and g.maybe[key][id]
+	return maybe and (not def.live or def.live(g, maybe)) and Unconfirmed(def, maybe) or nil
+end
+
+function Share.Shown(key)
+	local g, def, out = ns.G(), kinds[key], {}
+	if not g or not def then return out end
+	for id, r in pairs(g.maybe and g.maybe[key] or {}) do
+		if not def.live or def.live(g, r) then out[id] = Unconfirmed(def, r) end
+	end
+	for id, r in pairs(Records(g, def)) do out[id] = r end
+	return out
+end
+
 local BATCH = 4
+
+-- Answers and votes held for a raid night or poll not here yet: a few per member, as one could make up
+-- endless nights
+local WAITING = 10
+local function Waiting(g, def, owner, except)
+	local n = 0
+	for id, r in pairs(Records(g, def)) do
+		if id ~= except and def.owner(r) == owner and not def.live(g, r) then n = n + 1 end
+	end
+	return n
+end
 
 local function Send(def, list, line)
 	for i = 1, #list, BATCH do
@@ -147,10 +201,10 @@ local function Send(def, list, line)
 	end
 end
 
-local function Newer(g, def, since)
+local function Newer(g, def, since, upto)
 	local list = {}
 	for _, r in pairs(Held(g, def)) do
-		if r.t > since then list[#list + 1] = r end
+		if r.t > since and (not upto or r.t <= upto) then list[#list + 1] = r end
 	end
 	return list
 end
@@ -172,8 +226,8 @@ local function Pack(def)
 	end
 end
 
-local function Offer(g, def, since)
-	Store.Offer("X" .. def.key, function() return Newer(g, def, since) end, Pack(def), BATCH, 2)
+local function Offer(g, def, since, upto)
+	Store.Offer("X" .. def.key, function() return Newer(g, def, since, upto) end, Pack(def), BATCH, 2)
 end
 
 -- Online and on a version that answers confirm requests
@@ -315,20 +369,34 @@ Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask, sender)
 			ask.x = ask.x or {}
 			ask.x[def.key] = need
 		end
-		if give then Offer(g, def, give) end
+		if give then
+			local ok, upto = Store.Again(sender, "x" .. def.key, give)
+			if ok then Offer(g, def, give, upto) end
+		end
 	end
 end
 
-Store.queryHandlers[#Store.queryHandlers + 1] = function(g, m)
+-- Records answered per guildmate's confirm asks in the last minute: three asks' worth. Each record goes
+-- out once in five minutes whoever asks, as the whole guild hears it; askers wait ten.
+local confirmFor = {}
+
+Store.queryHandlers[#Store.queryHandlers + 1] = function(g, m, sender)
 	for key, since in pairs(type(m.x) == "table" and m.x or {}) do
 		local def = kinds[key]
-		if def and type(since) == "number" then
-			Offer(g, def, since)
+		local ok, upto
+		if def and type(since) == "number" then ok, upto = Store.Again(sender, "x" .. key, since) end
+		if ok then
+			Offer(g, def, since, upto)
 		end
 	end
 	-- Confirm request: the record's own member answers, and any officer
 	if type(m.xo) ~= "table" then return end
 	local me, officer, now = ns.Me(), ns.IsOfficer(ns.Me()), GetTime()
+	local budget = confirmFor[sender]
+	if not budget or now - budget.at >= 60 then
+		budget = { at = now, n = 0 }
+		confirmFor[sender] = budget
+	end
 	for key, ids in pairs(m.xo) do
 		local def = kinds[key]
 		if def and def.vouch and type(ids) == "table" then
@@ -337,11 +405,16 @@ Store.queryHandlers[#Store.queryHandlers + 1] = function(g, m)
 				n = n + 1
 				if n > CONFIRM_IDS then break end
 				if type(id) == "string" and #id <= 90 then
-					-- A guildmate asked already: counts as our ask too
+					-- A guildmate asked: we need not ask too for a while. It does not use up our own asks, or a
+					-- member asking over and over could leave us waiting hours to ask.
 					Asked(key .. id, now)
-					if unsure[id] then unsure[id].asks, unsure[id].asked = (unsure[id].asks or 0) + 1, ns.Now() end
+					if unsure[id] then unsure[id].asked = ns.Now() end
 					local r = records[id]
-					if r and (officer or def.owner(r) == me) and (not def.live or def.live(g, r)) then list[#list + 1] = r end
+					if r and (officer or def.owner(r) == me) and (not def.live or def.live(g, r)) and budget.n < 3 * CONFIRM_IDS
+						and Store.Again("*", "xr" .. key .. id, 0) and Store.Again(sender, "xo" .. key .. id, 0) then
+						budget.n = budget.n + 1
+						list[#list + 1] = r
+					end
 				end
 			end
 			if #list > 0 then Store.Offer("X" .. key, function() return list end, Pack(def), BATCH, 2) end
@@ -359,16 +432,19 @@ Store.handlers.X = function(g, m, sender)
 			local have = records[raw.id]
 			local vouched = Vouched(def, raw, sender)
 			local said = have ~= nil and (type(have.by) ~= "string" or Store.Trusted(have.by, sender))
-			if def.vouch and not Fits(raw) then
+			if def.vouch and not Fits(def, raw) then
 				-- Not under its own event/name id: refused
 				said = false
 			-- Our own records are ours to say. A newer copy from someone else is answered with ours under a
 			-- newer stamp, so a made-up one does not outlive our next login.
-			elseif have and def.owner and def.owner(raw) == ns.Me() and raw.t > have.t then
-				have.t = raw.t + 1
-				Send(def, { have })
+			elseif have and def.owner and def.owner(raw) == ns.Me() and def.owner(have) == ns.Me() and raw.t > have.t then
+				-- Capped, or the answer would be too far ahead for anyone to take
+				have.t = math.max(raw.t, math.min(raw.t + 1, ns.Now() + 899))
+				-- Not at every made-up copy, or one member could keep ours going out; the next hello carries it
+				if Store.Again("*", "xr" .. def.key .. raw.id, 0) and Store.Again(sender, "xo" .. def.key .. raw.id, 0) then Send(def, { have }) end
 			elseif not have or have.t < raw.t then
 				local record = vouched and def.clean(g, raw, sender) or nil
+				if record and def.waits and not def.live(g, raw) and Waiting(g, def, def.owner(raw), raw.id) >= WAITING then record = nil end
 				said = record ~= nil
 				if record then
 					record.id, record.t = raw.id, raw.t
@@ -392,7 +468,7 @@ Store.handlers.X = function(g, m, sender)
 					end
 					said = record ~= nil or maybe ~= nil
 				end
-			elseif def.fuller and have.t == raw.t then
+			elseif def.fuller and have.t == raw.t and vouched then
 				-- Same record, but an older version dropped the fields it does not know
 				local record = def.clean(g, raw, sender)
 				if record and def.fuller(have, record) then
@@ -460,8 +536,8 @@ function Share.SayAgain()
 	end
 end
 
-local function Text(value, limit)
-	return Store.Trim(value, limit)
+local function Text(value, limit, lines)
+	return Store.Trim(value, limit, lines)
 end
 
 local function Member(name)
@@ -474,7 +550,12 @@ local function Named(name)
 	return type(name) == "string" and name ~= "" and #name <= 48
 end
 
-Share.Define, Share.Put, Share.Text, Share.Member, Share.Named, Share.Said = Define, Put, Text, Member, Named, Said
+-- Profiles, recipes and gear are filed under their member's name, so that name is the owner
+local function Mine(r)
+	return Named(r.id)
+end
+
+Share.Define, Share.Put, Share.Text, Share.Member, Share.Named, Share.Said, Share.Mine = Define, Put, Text, Member, Named, Said, Mine
 
 -- Notices
 
@@ -485,8 +566,8 @@ Define({
 	-- Older versions pass a notice on without al
 	fuller = function(have, record) return have.al == nil and record.al ~= nil end,
 	clean = function(_, r, sender)
-		if not Said(r.by, sender) or type(r.at) ~= "number" then return nil end
-		return { by = Store.Name(r.by), at = r.at, title = Text(r.title, 60) or "Notice", text = Text(r.text, 400) or "", x = r.x == true or nil, al = r.al == true or nil }
+		if not Said(r.by, sender) or not When(r.at) then return nil end
+		return { by = Store.Name(r.by), at = r.at, title = Text(r.title, 60) or "Notice", text = Text(r.text, 400, true) or "", x = r.x == true or nil, al = r.al == true or nil }
 	end,
 })
 
@@ -504,7 +585,7 @@ end
 -- alert: shown once in a box, with a sound
 function Share.PostNotice(title, text, alert)
 	local me = ns.Me()
-	title, text = Text(title, 60), Text(text, 400)
+	title, text = Text(title, 60), Text(text, 400, true)
 	if not ns.IsOfficer(me) or not title then return false end
 	local at = ns.Now()
 	return Put("N", at .. "-" .. me, { by = me, at = at, title = title, text = text or "", al = alert == true or nil }) ~= nil
@@ -576,7 +657,7 @@ Define({
 	key = "E", field = "events", signal = "EVENTS", officer = true,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 30 * DAY end,
 	clean = function(_, r, sender)
-		if not Said(r.by, sender) or type(r.at) ~= "number" then return nil end
+		if not Said(r.by, sender) or not When(r.at) then return nil end
 		-- to: when it ends, the same night. ns: no sign-ups, the guild signs up elsewhere
 		local to = type(r.to) == "number" and r.to > r.at and r.to <= r.at + 12 * 3600 and r.to or nil
 		return { by = Store.Name(r.by), at = r.at, to = to, ns = r.ns == true or nil, name = Text(r.name, 40) or "Raid", note = Text(r.note, 200), came = CleanNames(r.came), x = r.x == true or nil }
@@ -586,7 +667,13 @@ Define({
 Define({
 	key = "G", field = "signups", signal = "EVENTS", owner = function(r) return r.n end, vouch = true, own = true,
 	says = function(r) return r.s end,
-	live = function(_, r) return (r.at or 0) > ns.Now() - 30 * DAY end,
+	-- Counted only for a raid night held here, and timed by it: made-up nights would let one member fill
+	-- every guildmate's saved data with answers that never expire. One that comes before its night waits.
+	live = function(g, r)
+		local event = Held(g, kinds.E)[r.e]
+		return event ~= nil and (event.at or 0) > ns.Now() - 30 * DAY
+	end,
+	waits = true,
 	clean = function(_, r)
 		if not Named(r.n) or type(r.e) ~= "string" or #r.e > 60 or not STATUS[r.s] or type(r.at) ~= "number" then return nil end
 		return { n = Store.Name(r.n), e = r.e, s = r.s, at = r.at }
@@ -682,7 +769,7 @@ Define({
 	key = "V", field = "polls", signal = "POLLS", officer = true,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
 	clean = function(_, r, sender)
-		if not Said(r.by, sender) or type(r.at) ~= "number" or type(r.ends) ~= "number" then return nil end
+		if not Said(r.by, sender) or not When(r.at) or not When(r.ends) then return nil end
 		local options = {}
 		if type(r.o) == "table" then
 			for i = 1, 5 do
@@ -699,7 +786,12 @@ Define({
 Define({
 	key = "Y", field = "votes", signal = "POLLS", owner = function(r) return r.n end, vouch = true, own = true,
 	says = function(r) return r.c end,
-	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
+	-- Counted only for a poll held here, like answers to raid nights
+	live = function(g, r)
+		local poll = Held(g, kinds.V)[r.e]
+		return poll ~= nil and (poll.at or 0) > ns.Now() - 60 * DAY
+	end,
+	waits = true,
 	clean = function(_, r)
 		local choice = tonumber(r.c)
 		if not Named(r.n) or type(r.e) ~= "string" or #r.e > 60 or not choice or choice < 1 or choice > 5 or type(r.at) ~= "number" then return nil end
@@ -768,7 +860,7 @@ function Share.Counted(key)
 	local g, def, out = ns.G(), kinds[key], {}
 	if not g or not def then return out end
 	for id, r in pairs(Records(g, def)) do
-		if Under(id, r) and (not ns.rosterReady or ns.roster[r.n]) then out[id] = r end
+		if Under(id, r) and (not ns.rosterReady or ns.roster[r.n]) and def.live(g, r) then out[id] = r end
 	end
 	return out
 end
@@ -837,7 +929,7 @@ local ONYXIA_NAMES = {
 }
 
 Define({
-	key = "P", field = "profiles", signal = "PROFILES", owner = function(r) return r.id end, own = true,
+	key = "P", field = "profiles", signal = "PROFILES", owner = function(r) return r.id end, own = true, vouch = true, fits = Share.Mine,
 	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
 	clean = function(_, r)
 		if not Member(r.id) then return nil end
@@ -1008,6 +1100,35 @@ function Share.SetFriends(name, text)
 	return list
 end
 
+-- Ticked or unticked in the picker: added at the end, or taken out
+function Share.ToggleFriend(name, friend)
+	if not ns.IsOfficer(ns.Me()) or not Named(name) or not Named(friend) or friend == name then return false end
+	local list, found = {}, false
+	for _, have in ipairs(Store.NoteFriends(name)) do
+		if have == friend then found = true else list[#list + 1] = have end
+	end
+	if not found then
+		if #list >= 20 then return false end
+		list[#list + 1] = friend
+	end
+	return Store.SetNoteFriends(name, list)
+end
+
+-- Those who named this player and are not named back, added as friends of this player
+function Share.AddFriendsBack(name, names)
+	if not ns.IsOfficer(ns.Me()) or not Named(name) then return false end
+	local list, seen = {}, {}
+	for _, have in ipairs(Store.NoteFriends(name)) do
+		list[#list + 1], seen[have] = have, true
+	end
+	for _, friend in ipairs(names) do
+		if Named(friend) and friend ~= name and not seen[friend] and #list < 20 then
+			list[#list + 1], seen[friend] = friend, true
+		end
+	end
+	return Store.SetNoteFriends(name, list)
+end
+
 -- name -> { friend = true }, both ways round
 function Share.FriendMap()
 	local out = {}
@@ -1024,8 +1145,7 @@ function Share.FriendMap()
 end
 
 function Share.Profile(name)
-	local g = ns.G()
-	return g and g.profiles and g.profiles[name] or nil
+	return Share.ShownOne("P", name)
 end
 
 -- A unique prefix is enough to name a guild member as your main
@@ -1084,7 +1204,7 @@ end
 function Share.Skills()
 	local g, rows, names = ns.G(), {}, {}
 	for name in pairs(ns.club) do names[name] = true end
-	for name in pairs(g and g.profiles or {}) do names[name] = true end
+	for name in pairs(g and Share.Shown("P") or {}) do names[name] = true end
 	for name in pairs(names) do
 		if not ns.rosterReady or ns.roster[name] then
 			for _, entry in ipairs(Share.ProfessionsOf(name)) do
@@ -1139,7 +1259,7 @@ local hasRecipes = {}
 for _, name in ipairs(ns.Recipes.order) do hasRecipes[name] = true end
 
 Define({
-	key = "C", field = "recipes", signal = "RECIPES", owner = function(r) return r.id end, own = true,
+	key = "C", field = "recipes", signal = "RECIPES", owner = function(r) return r.id end, own = true, vouch = true, fits = Share.Mine,
 	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
 	clean = function(_, r)
 		if not Member(r.id) or type(r.r) ~= "table" then return nil end
@@ -1288,8 +1408,7 @@ function Share.ReadyAt(name, spell)
 	-- Our own from the game; where it will not tell, from what was last sent
 	local own = name == ns.Me() and ReadyAt(spell)
 	if own then return own end
-	local g = ns.G()
-	local record = g and g.recipes and g.recipes[name]
+	local record = Share.ShownOne("C", name)
 	local at = record and record.cd and record.cd[spell]
 	if at == nil then return nil end
 	return at
@@ -1305,7 +1424,7 @@ local function Crafters()
 		crafters[prof], valid[prof] = {}, {}
 		for _, recipe in ipairs(ns.Recipes.list[prof]) do valid[prof][recipe[1]] = true end
 	end
-	for name, record in pairs(g and g.recipes or {}) do
+	for name, record in pairs(g and Share.Shown("C") or {}) do
 		if not ns.rosterReady or ns.roster[name] then
 			for _, book in ipairs(record.r or {}) do
 				local of = crafters[book[1]]
@@ -1327,8 +1446,8 @@ end
 
 -- { [profession] = { [spell] = true } }
 function Share.MemberRecipes(name)
-	local g, out = ns.G(), {}
-	local record = g and g.recipes and g.recipes[name]
+	local out = {}
+	local record = Share.ShownOne("C", name)
 	for _, book in ipairs(record and record.r or {}) do
 		if ns.Recipes.list[book[1]] then out[book[1]] = Share.Unpack(book[2]) end
 	end

@@ -8,14 +8,20 @@ ns.Bank = Bank
 -- A tab is only as fresh as its last visitor, so each records who saw it and when.
 
 local SLOTS = 98
+-- Far above any real bank, so a made-up number cannot fill the page
+local MAX_COUNT, MAX_COPPER = 1000, 1e12
+
+-- Each tab and log counts only from the member who saw it, or an officer, like profiles
+local function Seer(r) return r.by end
+local function Seen(r) return Share.Named(r.by) end
 local GUILD_BANKER = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.GuildBanker or 10
 
 Share.Define({
-	key = "B", field = "bank", signal = "BANK",
+	key = "B", field = "bank", signal = "BANK", owner = Seer, vouch = true, fits = Seen,
 	clean = function(_, r)
 		if not Share.Named(r.by) then return nil end
 		if r.id == "gold" then
-			return { by = ns.Store.Name(r.by), c = math.max(0, math.floor(tonumber(r.c) or 0)) }
+			return { by = ns.Store.Name(r.by), c = math.max(0, math.min(MAX_COPPER, math.floor(tonumber(r.c) or 0))) }
 		end
 		local tab = tonumber(r.n)
 		if not tab or tab < 1 or tab > 8 or r.id ~= "tab" .. tab then return nil end
@@ -24,7 +30,7 @@ Share.Define({
 			for i = 1, SLOTS do
 				local entry = r.items[i]
 				if type(entry) ~= "table" or type(entry[1]) ~= "number" then break end
-				items[i] = { math.floor(entry[1]), math.max(1, math.floor(tonumber(entry[2]) or 1)) }
+				items[i] = { math.floor(entry[1]), math.max(1, math.min(MAX_COUNT, math.floor(tonumber(entry[2]) or 1))) }
 			end
 		end
 		return { by = ns.Store.Name(r.by), n = tab, name = Share.Text(r.name, 30) or ("Tab " .. tab), icon = type(r.icon) == "number" and r.icon or nil, items = items }
@@ -38,7 +44,7 @@ local KINDS = { d = true, w = true, m = true, r = true, b = true }
 Bank.KIND = { d = "Deposited", w = "Withdrew", m = "Moved", r = "Repair", b = "Bought a tab" }
 
 Share.Define({
-	key = "J", field = "banklog", signal = "BANK",
+	key = "J", field = "banklog", signal = "BANK", owner = Seer, vouch = true, fits = Seen,
 	clean = function(_, r)
 		if not Share.Named(r.by) or type(r.e) ~= "table" then return nil end
 		local tab = tonumber(r.n)
@@ -47,7 +53,7 @@ Share.Define({
 		for i = 1, LOG_MAX do
 			local e = r.e[i]
 			if type(e) ~= "table" or not KINDS[e[1]] or type(e[3]) ~= "number" or type(e[5]) ~= "number" then break end
-			entries[i] = { e[1], Share.Text(e[2], 48) or "", math.max(0, math.floor(e[3])), math.max(1, math.floor(tonumber(e[4]) or 1)), math.floor(e[5]) }
+			entries[i] = { e[1], Share.Text(e[2], 48) or "", math.max(0, math.min(MAX_COPPER, math.floor(e[3]))), math.max(1, math.min(MAX_COUNT, math.floor(tonumber(e[4]) or 1))), math.floor(e[5]) }
 		end
 		return { by = ns.Store.Name(r.by), n = r.id ~= "gold" and tab or nil, e = entries }
 	end,
@@ -55,8 +61,7 @@ Share.Define({
 
 -- The log of a tab, or of the gold: newest first, each { kind, who, item or copper, count, when }
 function Bank.Log(id)
-	local g = ns.G()
-	return g and g.banklog and g.banklog[id] or nil
+	return Share.ShownOne("J", id)
 end
 
 function Bank.Enabled()
@@ -64,12 +69,12 @@ function Bank.Enabled()
 end
 
 function Bank.Tabs()
-	local g, tabs = ns.G(), {}
-	for id, r in pairs(g and g.bank or {}) do
+	local tabs, shown = {}, Share.Shown("B")
+	for id, r in pairs(shown) do
 		if id ~= "gold" then tabs[#tabs + 1] = r end
 	end
 	table.sort(tabs, function(a, b) return a.n < b.n end)
-	return tabs, g and g.bank and g.bank.gold or nil
+	return tabs, shown.gold
 end
 
 local function Signature(items)

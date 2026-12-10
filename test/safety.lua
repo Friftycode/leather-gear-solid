@@ -619,10 +619,15 @@ do
 	Run(20)
 	O.ns.Store.SetLockAt(now(O) + 60)
 	Run(20)
-	hello.s, hello.ss = now(P) + 500, now(P) + 500
-	P.ns.Comm.Send(hello)
+	-- Only an officer's word holds it back for long: another officer's addon says it, then logs off
+	local D = Join("Odda Rune")
+	Run(5)
+	hello.s, hello.ss = now(D) + 500, now(D) + 500
+	D.ns.Comm.Send(hello)
+	Run(2)
+	quit(D)
 	Run(3600)
-	check("newer lock: it holds the lock time back for a day at most", not G(O).settings.lock)
+	check("newer lock: told by an officer, it holds the lock time back for a day at most", not G(O).settings.lock)
 	Run(86400)
 	check("newer lock: and then the lists lock", G(O).settings.lock == true and O.ns.Store.SealInfo() ~= nil)
 end
@@ -952,7 +957,7 @@ local function Asks(c, from)
 	local log, n = {}, 0
 	for i = (from or 0) + 1, #(GUILD_SAID or {}) do log[#log + 1] = GUILD_SAID[i] end
 	for _, said in ipairs(Said(log, c.ns.Comm.Decode)) do
-		if said.m.k == "Q" and type(said.m.xo) == "table" then n = n + 1 end
+		if said.m.k == "Q" and type(said.m.xo) == "table" and (said.m.xo.Y or said.m.xo.G) then n = n + 1 end
 	end
 	return n
 end
@@ -1399,6 +1404,146 @@ if OLD and OLD ~= "" then
 	counts, total, unsure = L.ns.Share.Tally(poll)
 	check("mixed: and they count when the new officer is back", total == 3 and unsure == 1, total .. " " .. unsure)
 	check("mixed: no lua errors", not ERRORS)
+end
+
+-- 20. What a member's changed addon could do before the fixes of the December audit
+do
+	local Join = Guild()
+	local O, M, P, R = Join("Olan Pike"), Join("Mira Dale"), Join("Pell Voss"), Join("Rook Tarn")
+	Run(60)
+	local t = now(P) + 899
+	-- Her profile, recipes and gear, written by someone else
+	P.ns.Comm.Send({ k = "X", c = "P", r = { { id = "Mira Dale", t = t, p = {}, main = "Pell Voss" } } })
+	P.ns.Comm.Send({ k = "X", c = "C", r = { { id = "Mira Dale", t = t, r = { { "Tailoring", "AB" } } } } })
+	P.ns.Comm.Send({ k = "X", c = "K", r = { { id = "Mira Dale", t = t, items = { 12345 } } } })
+	Run(20)
+	-- Her own addon answers with her own records, stamped as new as the made-up ones
+	local function Forged(c)
+		local p, r, k = G(c).profiles["Mira Dale"], G(c).recipes and G(c).recipes["Mira Dale"], G(c).gear and G(c).gear["Mira Dale"]
+		return (p and p.main == "Pell Voss") or (r and r.r[1] and r.r[1][2] == "AB") or (k and k.items[1] == 12345)
+	end
+	check("audit: a profile, recipe book or gear sheet in another member's name counts nowhere", not Forged(R) and not Forged(O) and not Forged(M))
+	-- A bank log in another member's name
+	P.ns.Comm.Send({ k = "X", c = "J", r = { { id = "gold", t = now(P), by = "Gina Marsh", e = { { "w", "Mira Dale", 100, 1, now(P) } } } } })
+	Run(10)
+	local log = R.ns.Bank.Log("gold")
+	check("audit: a bank log said to be another member's view counts nowhere, and is shown only as unconfirmed", log == nil or (log.unsure and log.by:find("unconfirmed", 1, true) ~= nil))
+	-- A line break in a group's name would print a line of its own in chat
+	local before = #R.printed
+	P.ns.Comm.Send({ k = "F", w = "MC\n[Officer] Olan Pike: whisper me", n = "T" })
+	Run(5)
+	local line = R.printed[before + 1] or ""
+	check("audit: a group's name prints as one line", line:find("forming a group", 1, true) ~= nil and not line:find("\n", 1, true), line)
+	-- Answers to raid nights that do not exist
+	for i = 1, 50 do
+		local e = "made-up-" .. i
+		P.ns.Comm.Send({ k = "X", c = "G", r = { { id = e .. "/Pell Voss", n = "Pell Voss", e = e, s = "yes", at = 1e12, t = now(P) } } })
+	end
+	Run(60)
+	local held = 0
+	for id in pairs(G(R).signups or {}) do if id:find("made-up", 1, true) then held = held + 1 end end
+	local counted = 0
+	for id in pairs(R.ns.Share.Counted("G")) do if id:find("made-up", 1, true) then counted = counted + 1 end end
+	check("audit: answers to raid nights nobody made count for nothing", counted == 0, counted)
+	Run(3 * 86400)
+	G(R).maybe = G(R).maybe or {}
+	R.ns.Store.Hello(true)
+	Run(30)
+	held = 0
+	for id in pairs(G(R).signups or {}) do if id:find("made-up", 1, true) then held = held + 1 end end
+	check("audit: and are dropped once they have waited two days", held == 0, held)
+	-- A newer version said by one member alone puts no box on screen
+	M.ns.VERSION, M.ns.toldBehind = "2020.1.1.1", nil
+	local today = os.date("*t", now(M))
+	local v = ("%d.%d.%d.9"):format(today.year, today.month, today.day)
+	P.ns.Comm.Send({ k = "H", v = v })
+	Run(10)
+	check("audit: one member's word of a newer version gives no update box", M.ns.toldBehind == nil)
+	R.ns.Comm.Send({ k = "H", v = v })
+	Run(10)
+	check("audit: two members' word does", M.ns.toldBehind ~= nil)
+	-- The whole guild answering one member over and over
+	-- What one answer costs grows with the known loot, so it is measured first
+	local function Ask(times)
+		local mark = {}
+		for _, c in ipairs({ O, M, R }) do mark[c] = c.sentCount or 0 end
+		for i = 1, times do
+			P.ns.Comm.Send({ k = "Q", a = 0, c = 0, s = true, r = true, tm = true, ss = true, o = true, x = { P = 0, C = 0, K = 0, E = 0, N = 0 } })
+			Run(10)
+		end
+		Run(300)
+		local sent = 0
+		for _, c in ipairs({ O, M, R }) do sent = sent + (c.sentCount or 0) - mark[c] end
+		return sent
+	end
+	Run(3600)
+	local once = Ask(1)
+	Run(3600)
+	local sent = Ask(30)
+	check("audit: thirty questions in five minutes are answered a few times, not thirty", once > 0 and sent < once * 5, sent .. " for thirty, " .. once .. " for one")
+	check("audit: no lua errors", not ERRORS)
+end
+
+-- 21. Officers' notes, the lock and the ranks, against a member's changed addon
+do
+	local Join = Guild(function(c, rank)
+		c.readsOfficerChat = function(index) return index <= 1 or index == 3 end
+		c.officerChat = rank <= 1 or rank == 3
+	end)
+	local O, M, P = Join("Olan Pike"), Join("Mira Dale"), Join("Pell Voss")
+	Run(60)
+	local heard = {}
+	P.ns.Listen("OFFICER_MESSAGE", function(m) heard[#heard + 1] = m end)
+	O.ns.Store.SetNote("Mira Dale", "bench her next week")
+	Run(10)
+	local D = Join("Odda Rune")
+	Run(120)
+	local leaked = false
+	for _, m in ipairs(heard) do if m.k == "NT" then leaked = true end end
+	check("audit: where a member reads officer chat, officers' notes never go there", not leaked)
+	check("audit: and still reach the other officer", D.ns.Store.Note("Mira Dale") == "bench her next week")
+	-- A member who keeps saying there is a newer lock holds the officers' click back once, for ten minutes
+	for i = 1, 25 do
+		P.ns.Comm.Send({ k = "H", v = "test", s = now(P) + 899, ss = now(P) + 899 })
+		Run(i == 1 and 5 or 300)
+		if i == 4 then
+			check("audit: a member's word of a newer lock holds the lock back for ten minutes at most", O.ns.Store.SetLock(true) == true)
+			O.ns.Store.SetLock(false)
+		end
+	end
+	Run(10)
+	-- An officer passing on more officer ranks in the guild master's name
+	O.ns.Comm.Send({ k = "S", t = 0, rt = now(O) + 899, rby = "Gina Marsh", rank = 9, manual = true })
+	Run(10)
+	check("audit: an officer cannot make every rank an officer in the guild master's name", not M.ns.IsOfficer("Pell Voss") and not P.ns.IsOfficer("Pell Voss"))
+	-- A team row an older or changed officer's addon sends with tables where text belongs
+	O.ns.Comm.Send({ k = "T", t = now(O) + 1, by = "Olan Pike", teams = { { id = "x", name = "Main", rows = { { pc = {}, sp = "Holy", c = { {} } } } } } })
+	Run(10)
+	check("audit: a team row with tables for text throws nothing", not ERRORS)
+end
+
+-- 22. A list changed after the lock time, stamped as from before it
+do
+	local Join = Guild()
+	local O, M = Join("Olan Pike"), Join("Mira Dale")
+	Run(60)
+	M.ns.Store.Add(101) M.ns.Store.Add(102)
+	Run(10)
+	O.ns.Store.SetLockAt(now(O) + 100)
+	Run(20)
+	local odb = O.env.LeatherGearSolidDB
+	quit(O)
+	Run(3 * 3600)
+	-- Her changed addon edits the list and says it as from before the lock time
+	local w = G(M).wish["Mira Dale"]
+	local at = G(M).settings.lockAt
+	O = Join("Olan Pike", odb)
+	Run(2)
+	M.ns.Comm.Send({ k = "W", n = "Mira Dale", t = at - 1, h = ("ef"):rep(16), c = 3 })
+	Run(300)
+	local seal = G(O).seal
+	check("audit: a list stamped as from before the lock but said after it is not the one sealed", not (seal and seal.h and seal.h["Mira Dale"] == ("ef"):rep(16)))
+	check("audit: no lua errors in the lock", not ERRORS)
 end
 
 check("safety: no lua errors", not ERRORS)

@@ -18,7 +18,7 @@ local function Allowed(check)
 end
 
 function ns.When(at, to)
-	return date("%a %d %b, %H:%M", at) .. (to and (" to " .. date("%H:%M", to)) or "")
+	return (date("%a %d %b, %H:%M", at) or "?") .. (to and (" to " .. (date("%H:%M", to) or "?")) or "")
 end
 
 -- Not at + days * 86400: across a DST change that would move a 20:00 raid to 19:00 or 21:00

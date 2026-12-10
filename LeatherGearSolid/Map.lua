@@ -206,53 +206,138 @@ do
 
 	Guide.SIZES = { 10, 20, 40 }
 	Guide.ROLES = { { "tk", "Tank" }, { "hl", "Healer" }, { "dp", "DPS" } }
-	local NAME, ROLE, ABILITIES, ENTRANCES, ITEMS = 40, 220, 300, 3, 12
+	local NAME, ROLE, ABILITIES, ENTRANCES, ITEMS = 40, 220, 300, 3, 24
 
-	-- Seed data from the game files; tactics are left for the officers to write.
-	-- Boss: name, creature id, item ids, abilities
-	local function Bosses(id, list)
+	-- From the game files and from the first kills' logs and loot reports (December 2026). Tactics are
+	-- the guides' and the developers' so far; the officers can rewrite them.
+	-- Boss: name, creature id, item ids, abilities, tank, healer, DPS. keys: each boss's record number,
+	-- kept when the order changes, as an officer's saved text for a boss goes by it.
+	local function Bosses(id, list, keys)
 		local out = {}
-		for i, b in ipairs(list) do out[i] = { id = id .. "/" .. i, r = id, o = i, n = b[1], npc = b[2], it = b[3], ab = b[4] } end
+		for i, b in ipairs(list) do
+			out[i] = { id = id .. "/" .. (keys and keys[i] or i), r = id, o = i, n = b[1], npc = b[2], it = b[3], ab = b[4], tk = b[5], hl = b[6], dp = b[7] }
+		end
 		return out
 	end
 
 	local SEED = {
 		{ id = "barrow", n = "Barrow Deeps", s = 10, o = 1,
-			e = { { z = "Winterspring", x = 52.8, y = 40.4, n = "The Watchers" }, { z = "Azshara", x = 38.7, y = 33.4, n = "Blackmaw Hold" } },
+			e = { { z = "Winterspring", x = 51.0, y = 47.0, n = "Ruins of Kel'Theril" }, { z = "Azshara", x = 38.7, y = 33.4, n = "Through Blackmaw Hold" },
+				{ z = "Mount Hyjal", x = 70.0, y = 62.0, n = "Hyjal foothills" } },
 			b = Bosses("barrow", {
-				{ "Chillhowl", 259867, { 277172 } },
-				{ "Khalith the Dreadspinner", 259902, { 277174 } },
-				{ "Amethrax", 259907, { 277179 } },
-				{ "Ravus and Darlissa", 259905 },
-				{ "Elder Tangleclaw", 259904, { 277175 } },
-				{ "Well of Sorrow", 259866, { 277178 } },
-				{ "Del'lynar Songwood", 259911 },
-				{ "Sonya Darkhallow", 259912, { 286300 } },
-			}) },
+				{ "Chillhowl", 259867, { 279493, 278555, 278611, 278657, 277172 },
+					"Rime Slam hits the tank and stacks Bitter Cold, each slam 2% harder. Stalagmite Upheaval hits a player and all within 5 yards. Frigid Squall pulls players in under a Blizzard. Snowlder Toss knocks back. Snowdrift patches on the floor.",
+					"Rime Slam stacks Bitter Cold, so every slam hits harder than the last. Expect tank damage to climb over the fight.",
+					"Stalagmite Upheaval and Blizzard are most of the damage taken: steady Frost damage to the raid.",
+					"Spread 5 yards apart so Stalagmite Upheaval hits only you. Move out of Blizzard and Snowdrift patches." },
+				{ "Elder Tangleclaw", 259904, { 278668, 278669, 278958, 278960, 278962, 278963, 277175 },
+					"Puts down 2 of 4 totems: Earth (Earthen Rumblers), Fire (Flame Nova, 20% stronger each cast), Water (Crushing Waters traps a player in a bubble), Wind (stacks his attack speed). Chain Lightning hits up to 5. Totemic Resurgence brings the totems back.",
+					"Melee is most of your damage. The Wind totem stacks his attack speed until it dies; killing it resets the stacks.",
+					"Flame Nova grows each cast while the Fire totem stands. A player in a Crushing Waters bubble takes damage until it breaks. Bring curse and poison removal.",
+					"Kill the most dangerous totem first, all on one. Break Crushing Waters bubbles. Spread out for Chain Lightning. Bring a slow for the Rumblers." },
+				{ "Khalith the Dreadspinner", 259902, { 278664, 278934, 278936, 278938, 278939, 278942, 277174 },
+					"Khalith and Broodweaver Arrax share one health pool (Life Mate). Arrax is tanked and spits poison. Khalith cannot be tanked: it fixates a player and cocoons them at the ceiling. Ruinous Blight hits the raid. Webs on the floor slow you.",
+					"Tank Arrax, the big spider: Dreadful Pierce hits hard. Khalith, the small one, cannot be tanked.",
+					"Ruinous Blight is most of the damage: a raid hit, then 15 seconds of damage over time. Remove poison. Plan who heals the tank if a healer is cocooned.",
+					"Damage to either spider counts. Break cocoons at once. Stay out of the webs: they slow you and shrink the room." },
+				{ "Well of Sorrow", 259866, { 278932, 277178 },
+					"Power Overwhelming: a player buff, +3% haste and no mana cost, but every 3 seconds it deals Frost to you and everyone within 8 yards. Merciless Flood hits the raid. Hydraulic Press hits the tank. Summons Corrupted Tears.",
+					"Hydraulic Press hits you for Frost damage.",
+					"Power Overwhelming and Merciless Flood are most of the damage: constant Frost damage to the raid.",
+					"With Power Overwhelming you hurt everyone within 8 yards of you: spread out." },
+				{ "Amethrax", 259907, { 278914, 278918, 278920, 278921, 277179 },
+					"Three phase changes: Amethyst Attunement, Empowerment and Expulsion. Geode Pulse hits the raid, then burns for 5 seconds. Crystal Breaker: a frontal cone that knocks back and leaves Jagged Wounds, the next one 50% stronger. Unstable Amethyst.",
+					"Crystal Breaker leaves Jagged Wounds: the next one hits you 50% harder for 20 seconds, so swap tanks.",
+					"Geode Pulse is over half the damage: 40 Arcane to everyone, then 5 a second for 5 seconds.",
+					"Stay out of the Crystal Breaker cone in front of him." },
+				{ "Del'lynar Songwood", 259911, nil,
+					"Behind the Vord'anaar Prison door (Brooch of the Wardens); not killed yet, from the game files. Runic Tempest: spread 5 yards. Arcane Orb: take turns soaking. Arcane Images cannot be hurt. Overflowing Mana pools. Time Stop stuns the raid 12 seconds." },
+				{ "Ravus and Darlissa", 259905, nil,
+					"Behind the door; not killed yet, from the game files. They share health (Eternal Bondage). Primal Attraction pulls players to a boss, and Love Crazed charms them. Each boss grows stronger for every charmed player and enrages at 7.",
+					nil, nil,
+					"Damage to either boss counts. Keep players from being charmed: 7 charmed means enrage." },
+				{ "Sonya Darkhallow", 259912, nil,
+					"The Iron Raven, last boss, behind the door; not killed yet, from the game files. Fan of Knives, Enveloping Shadows (Shadow damage to the raid, then knives at one spot), Shadowstep, Shadow Barrage leaves Shadow Pools, Shadow Wave knocks back.",
+					nil,
+					"Enveloping Shadows hurts the whole raid every second. Fan of Knives adds damage over time to those near her.",
+					"Move off your spot when the knives come. Stay out of Shadow Pools." },
+			}, { 1, 5, 2, 6, 3, 7, 4, 8 }) },
 		{ id = "hyjal", n = "Hyjal Summit", s = 20, o = 2, mi = 2981,
 			e = { { z = "Mount Hyjal", x = 89, y = 32, n = "Nordrassil" } },
 			b = Bosses("hyjal", {
-				{ "Bandalar" },
-				{ "Ancient of Decay" },
-				{ "Time-Lost Battalion", nil, nil, "A group, not one boss. Time-Lost Arrow: 462-538 physical at one player within 50 yards." },
-				{ "Sylvestris Dusksong", 257638, nil, "Shares health with Stormwraith. Elune's Grace: 99% less damage taken. Stormcharged: up to 3 stacks." },
-				{ "Old Gloomlurker", 250070, nil, "Renewing Fog: heals 10% of max health per second within 30 yards." },
-				{ "Gharalis the Abyssal", 250075, nil, "Rotting Spit: 3 bolts, each leaves an acid pool for 40 s. Unstable Possession: +5% damage dealt and +20% damage taken per stack." },
-				{ "Kathris the Haunted", 250077, nil, "Soul Tether: each soul that reaches Kathris gives everyone within 100 yards Malady, 20 Shadow per second, up to 10 stacks. Aura of Fear: 3 s fear within 50 yards. Players ride something in this fight." },
-				{ "Anara Chillwind", 249787, nil, "Lunar Mark and Umbral Mark on 3 players. A removed Umbral Mark leaves a void that kills on contact. Singularity pulls players in and kills. Starfall. Lunar Cascade knocks back." },
-				{ "Elder Minderel", 253861, nil, "Crystallize: stunned for 10 s and takes 25% more Fire damage." },
-				{ "Tracker Stillwind", nil, { 254679 } },
-				{ "Council of Thorns" },
-				{ "Nythus the Dreambound", 250078, nil, "Unstable Dream: players get far more mana regeneration and haste but take 15% more damage. Dreamless Waking: stunned for 10 s and takes 100% more damage. Emerald Stasis is used by players." },
-				{ "The Wild King", 250079, { 268967, 278488 }, "Convoke the Spirits: a spirit every 8 s closes in and explodes. Dreadful Screech: fear within 30 yards. Dire Laceration: bleed and 50% less healing. Wild Form: 15 s cast. Crown of the Heavens keeps his spells going for the rest of the fight." },
+				{ "Bandalar", 249790, { 278496, 278202, 278203, 278204, 278205, 278206, 278207, 278208, 278209, 278210, 278211, 278212, 278509, 278519, 278215 },
+					"Summit Guardian. Wild Slash: a big frontal cone. Force of Nature: Treants about 20 seconds in, then about every minute. Entangling Roots, Heaven's Wrath about every minute. Thorns Aura hurts melee.",
+					"Hold him at the rim facing out, set before Roots land. A second tank picks up every Treant and brings them to the boss to be cleaved.",
+					"Heal the main tank through Wild Slash, Roots and Heaven's Wrath, and the Treant tank while Treants are up. Dispel Entangling Roots.",
+					"Never stand in front. Cleave the Treants once tanked; any left vanish when he dies. A kill takes 3 to 4 minutes." },
+				{ "Ancient of Decay", 250076, { 278251, 279485, 278240 },
+					"Rotting Breath: a 15 yard frontal that cuts healing taken by 25%. Mycosis: Nature damage over time, most of the damage. Spore-Scarred: 20% more Nature damage taken. Putrid Strike, Spore Explosion, Marked for Detonation.",
+					"Point Rotting Breath away from the raid; only you in front.",
+					"Rotting Breath cuts healing taken by 25%, so the tank needs more. Mycosis and Spore-Scarred make Nature damage climb.",
+					"Stay out of his front." },
+				{ "Time-Lost Battalion", 250080, { 278264, 278266, 278267, 278269, 278526 },
+					"Several enemies at once, among them Basaltus, Vaelorian and Ala'ro. Phasic Rend, Chaotic Attack, Boulder Toss, Avalanche Wave, Fel Fire, Prismatic Aegis, Arcane Bloom. Time-Lost Arrow: about 500 physical at a player within 50 yards.",
+					"Several enemies need a tank at once: give each tank their own.",
+					"Time-Lost Arrow hits players at range. The longest fight in the raid, 5 to 7 minutes: pace your mana.",
+					"Agree on one kill order and keep to it." },
+				{ "Sylvestris Dusksong", 257638, { 278278 },
+					"Fought with Stormwraith; they share health (Everlasting Bond). Elune's Grace: 99% less damage taken. Stormcharged stacks to 3. Storm Leap, Ricochet, Charged Shot, Lightning Aura, Rupture.",
+					"Tank both Sylvestris and Stormwraith.", nil,
+					"Stop damage while Elune's Grace is up. Health is shared, so hitting both does not count twice." },
+				{ "Old Gloomlurker", 250070, { 278419, 278514, 278226, 278227, 278413, 278414, 278416, 278417, 278418, 278420, 278421, 278422, 278424, 278425, 278426 },
+					"Starts hidden in the water. Unnerving Mist hides players and mobs far away. Knocks the tank back. A Foglurker add hits hard. Beseech the Mists brings a Mist-Forgotten Horror that channels Writhing Agony on the raid. Renewing Fog heals him 10% a second.",
+					"Stay out of the water until ready. The main tank pulls and stands so the knockback keeps him in sight. A second tank holds the Foglurker.",
+					"About 5 healers: Gruesome Wail and Writhing Agony hit the raid hard. Give the Foglurker tank a healer of their own.",
+					"Find and kill each Mist-Forgotten Horror fast; leave the Foglurker. Pull him out of Renewing Fog." },
+				{ "Gharalis the Abyssal", 250075, { 278504, 278228, 278428, 278430, 278431, 278432, 278433, 278434, 278435, 278436, 278438, 278439, 278440, 278442, 279491 },
+					"Rotting Spit: 3 bolts, each leaves an acid pool for 40 seconds. Unstable Possession: per stack he deals 5% more and takes 20% more damage. Boiling Scream is most of the damage; Reeking Miasma, Vicious Bite, Piercing Wail.",
+					"Damage rises over the fight: save your cooldowns for the end.",
+					"Nature resistance helps against the acid. Boiling Scream hits the raid most, and damage grows as the fight goes on.",
+					"Push damage while Unstable Possession makes him take more. Stay out of acid pools." },
+				{ "Kathris the Haunted", 250077, { 278449, 278450, 278463, 279028, 279029, 279030 },
+					"Soul Tether calls Fragmented Souls to him; each that arrives gives everyone within 100 yards Malady, 20 Shadow a second, up to 10 stacks. Aura of Fear: 3 second fear within 50 yards. Haunt, Shadow Vent, Tortured Mind. Drops the tier shoulder tokens.",
+					"Fear Ward, Tremor Totem or Berserker Rage against Aura of Fear.",
+					"Malady stacks hurt the whole raid: keep group heals ready. Fear protection on healers too.",
+					"Stop the Fragmented Souls before they reach him." },
+				{ "Anara Chillwind", 249787, { 278500, 278221, 278299, 278301, 278302, 278303, 278304, 278305, 278306, 278309 },
+					"Lunar and Umbral Marks on 3 players: a Lunar Mark ends in a slowing Collapsing Star, an Umbral Mark in a void that kills on touch. Starfall: 155 Arcane within 3 yards. Lunar Cascade knocks the raid back. Singularity pulls in for 15 seconds and kills.",
+					nil,
+					"Plan who dispels each mark and where. Top everyone up before Lunar Cascade; players land scattered.",
+					"Take your mark away from the group. Never touch a void. Spread 3 yards for Starfall. Run out of Singularity: it kills the most." },
+				{ "Elder Minderel", 253861, { 278312, 278480 },
+					"Crystallize: frozen 10 seconds and takes 25% more Fire damage. Moonfire killed in the first kill. Glaive, Bloom, Lucent Beam, Debilitate.",
+					nil,
+					"Watch Moonfire targets: it killed players in the first kill.",
+					"Crystallize is the burn window for Fire: save your cooldowns for it." },
+				{ "Tracker Stillwind", 250074, { 278224, 278451, 279040, 279041, 279042 },
+					"Serrated Barb is most of the damage. Freezing Trap and Freezing Arrow freeze players; Freezing Trap killed the most in the first kill. Biting Chill, Burning Blade, Chilling Blade, Multi-Shot. Drops the tier boot tokens.",
+					nil,
+					"Serrated Barb is most of the damage taken.",
+					"Watch for Freezing Trap: it killed the most in the first kill." },
+				{ "Council of Thorns", 250082, nil,
+					"Elder Sendariel and four druids. Hurricane, Mass Insect Swarm, Arcane Wrath, Starsurge, Sunfire, Maul. Hurricane killed in the first kill; melee killed most in wipes.",
+					"Melee hits killed the most in wipes: plan your cooldowns.",
+					"Tank healing first: melee damage killed the most in wipes.",
+					"Move out of Hurricane. Assign interrupts for each druid." },
+				{ "Nythus the Dreambound", 250078, nil,
+					"Unstable Dream: players get far more mana regeneration and 15% haste but take 15% more damage. Emerald Stasis: players use it to subdue him. Dreamless Waking: stunned 10 seconds, takes 100% more damage. Crushing Brambles killed the most.",
+					nil,
+					"Spend mana freely during Unstable Dream; you take 15% more damage while it lasts.",
+					"Save cooldowns for Dreamless Waking: he takes double damage. Assign who uses Emerald Stasis." },
+				{ "The Wild King", 250079, { 268967 },
+					"Valdrus Blackthorne, last boss. Dire Laceration: bleed and 50% less healing. Convoke the Spirits: a spirit every 8 seconds closes in and explodes. Assimilation: pools that heal him. Dreadful Screech: fear. Kingly Conviction: immune. Royal Defiance: +20% damage.",
+					"Swap or use a cooldown when Dire Laceration stacks: it halves your healing taken. It killed the most.",
+					"Fear protection for Dreadful Screech. Save cooldowns for Royal Defiance, after Wild Form.",
+					"Leave Assimilation pools at once. Ranged kill the spirits before they reach the raid. Hold cooldowns during Kingly Conviction." },
 			}) },
 		{ id = "onyxia", n = "Onyxia's Lair", s = 40, o = 3,
 			e = { { z = "Dustwallow Marsh", x = 52.3, y = 76.1, n = "Wyrmbog" } },
 			b = { { id = "onyxia/1", r = "onyxia", o = 1, n = "Onyxia", npc = 10184,
-				tk = "Phase 1: hold her sideways to the raid, her back to the wall. Phase 2: off-tanks pick up the whelps and the elite Lair Guards. Phase 3: pick her up at once where she lands. Fear Ward or Berserker Rage for her fear.",
-				hl = "Fire damage all fight: fire resistance helps. Phase 2: spread out, heal through her Fireballs and never stand in front of her. Phase 3: she fears the raid, so keep clear of the lava.",
-				dp = "Stand at her sides, never in front of or behind her. Phase 2: ranged on Onyxia, melee on whelps and Lair Guards, and leave her path before Deep Breath. Fire spells work on her in Forever.",
-				ab = "Three phases. Summon Lair Guard brings an elite dragonkin into the fight.", it = { 17966, 18423, 18422 } } } },
+				tk = "Hold her on the back wall facing away. She cannot be taunted: build threat early and again after phase 2. Tanks get fire resistance first. Fear Ward or Tremor Totem in phase 3.",
+				hl = "Greater Fire Protection Potion lasts 2 minutes in Forever: drink one in phase 2 and one in phase 3. Spread out for Fireballs. Top everyone up before each Bellowing Roar.",
+				dp = "Let the tank build threat. Stand at her sides, never front or back. Step sideways out of Deep Breath; AoE the whelps. Forever's bosses are said to have no immunities, so fire should work.",
+				ab = "Phase 1 on the ground. From 65% in the air: Fireballs, Deep Breath, whelps. From 40% on the ground: Bellowing Roar fears, lava erupts. Before her, 4 Onyxian Warders: Cleave, Fire Nova, Flame Lash, Pierce Armor; pull them one at a time. World buffs end on entry.",
+				it = { 278548, 278549, 278550, 278551, 278552, 278553, 279031, 279032, 279033, 17966, 18423, 18422, 18705, 15410 } } } },
 	}
 	Guide.SEED = SEED
 
@@ -316,7 +401,7 @@ do
 			local npc, display = Number(r.npc, 1, 9999999), Number(r.d, 1, 9999999)
 			return { by = Store.Name(r.by), r = r.r, o = math.floor(Number(r.o, 0, 999) or 99), n = Share.Text(r.n, NAME) or "Boss",
 				npc = npc and math.floor(npc) or nil, d = display and math.floor(display) or nil, it = Guide.Items(r.it),
-				tk = Share.Text(r.tk, ROLE), hl = Share.Text(r.hl, ROLE), dp = Share.Text(r.dp, ROLE), ab = Share.Text(r.ab, ABILITIES) }
+				tk = Share.Text(r.tk, ROLE, true), hl = Share.Text(r.hl, ROLE, true), dp = Share.Text(r.dp, ROLE, true), ab = Share.Text(r.ab, ABILITIES, true) }
 		end,
 	})
 
@@ -432,8 +517,8 @@ do
 		if not Officer() or not Id(raidId) or not Share.Text(fields.n, NAME) then return nil end
 		id = id or (raidId .. "/b" .. ns.Now())
 		local record = { by = ns.Me(), r = raidId, o = fields.o or 99, n = Share.Text(fields.n, NAME) or "Boss", npc = fields.npc, d = fields.d,
-			it = Guide.Items(fields.it), tk = Share.Text(fields.tk, ROLE), hl = Share.Text(fields.hl, ROLE), dp = Share.Text(fields.dp, ROLE),
-			ab = Share.Text(fields.ab, ABILITIES) }
+			it = Guide.Items(fields.it), tk = Share.Text(fields.tk, ROLE, true), hl = Share.Text(fields.hl, ROLE, true), dp = Share.Text(fields.dp, ROLE, true),
+			ab = Share.Text(fields.ab, ABILITIES, true) }
 		return Share.Put("Z", id, record) and id or nil
 	end
 

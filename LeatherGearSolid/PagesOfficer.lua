@@ -207,7 +207,7 @@ do
 		c.heart = c:CreateTexture(nil, "OVERLAY")
 		c.heart:SetSize(12, 12)
 		c.heart:SetPoint("BOTTOMRIGHT", -18, 3)
-		c.heart:SetTexture("Interface\\FriendsFrame\\UI-Toast-FriendOnlineIcon")
+		c.heart:SetTexture("Interface\\FriendsFrame\\XX")
 		c.hearts = UI.Text(c, "small", C.good)
 		c.hearts:SetPoint("LEFT", c.heart, "RIGHT", 2, 0)
 		c:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -652,6 +652,8 @@ do
 	local picked, loaded
 	-- What the panel still shows for an empty row
 	local OPEN_SHOWS = { Team = true, Row = true, Role = true }
+	-- Marks a friend who named this player too
+	local MUTUAL = " |TInterface\\RaidFrame\\ReadyCheck-Ready:12:12|t"
 	local function Painted(names)
 		local out = {}
 		for i, name in ipairs(names) do
@@ -795,15 +797,26 @@ do
 			local editing = card.friends:HasFocus()
 			if who and not editing then card.friends:SetText(table.concat(friends, ", ")) end
 			card.friendsEditing(editing)
-			card.friendsShown:SetText(#friends > 0 and Painted(friends) or "|cff948a78None set yet. Add the players they raid with.|r")
-			card.friendsChange.text:SetText(#friends > 0 and "Edit friends" or "Add friend")
-			-- Friends set either way round count
-			local also = {}
-			local mine = {}
-			for _, name in ipairs(friends) do mine[name] = true end
-			for name in pairs(who and Share.FriendMap()[who] or {}) do if not mine[name] then also[#also + 1] = name end end
+			-- Friends set either way round count. Those named back are marked; those who named this
+			-- player and are not named back get a line of their own, with a button to name them back.
+			local named = {}
+			for other, list in pairs(who and Store.AllNoteFriends() or {}) do
+				for _, name in ipairs(list) do if name == who and other ~= who then named[other] = true end end
+			end
+			local shown, also, mine = {}, {}, {}
+			for i, name in ipairs(friends) do
+				mine[name] = true
+				shown[i] = Painted({ name }) .. (named[name] and MUTUAL or "")
+			end
+			for name in pairs(named) do if not mine[name] then also[#also + 1] = name end end
 			table.sort(also)
-			card.friendsListed:SetText(#also > 0 and ("Also named as a friend by " .. Painted(also)) or "")
+			card.friendsAlso = also
+			card.friendsTitle:SetText(#friends > 0 and ("Friends (%d)"):format(#friends) or "Friends")
+			card.friendsShown:SetText(#friends > 0 and table.concat(shown, ", ") or "|cff948a78None set yet. Pick the players they raid with.|r")
+			card.friendsListed:SetText(#also > 0 and ("|cffd4af37Named them as a friend:|r " .. Painted(also)) or "")
+			card.friendsBack:SetShown(#also > 0 and not editing)
+			card.friendsBack.text:SetText(#also > 1 and "Add all back" or "Add back")
+			if card.friendsPick then card.friendsPick:Relabel() end
 
 			for key, tile in pairs(card.tiles) do tile:SetShown(who ~= nil or OPEN_SHOWS[key] == true) end
 			for _, part in ipairs(card.whoOnly) do part:SetShown(who ~= nil) end
@@ -1284,17 +1297,83 @@ do
 		local FRIENDS_Y = PROF_Y - 46 - GAP
 		local friends = Section(body, "Friends", 0, FRIENDS_Y, RIGHT_W, 70)
 		card.whoOnly[#card.whoOnly + 1] = friends
-		local change = UI.Button(friends, "Add friend", 96, 20)
+		card.friendsTitle = friends.title
+		-- Picked from the guild: a box per member, grouped by class, the friends already picked on top.
+		-- Ticking saves at once and leaves the menu open. Names from outside the guild are typed.
+		local change
+		card.friendsPick = UI.Dropdown(friends, 120, function(root)
+			local row = Row()
+			local who = row and row.p
+			if not who then return end
+			local function Is(name) return function() for _, have in ipairs(Share.Friends(who)) do if have == name then return true end end return false end end
+			local function Flip(name)
+				return function()
+					Share.ToggleFriend(who, name)
+					UI.Refresh()
+					return MenuResponse and MenuResponse.Refresh or nil
+				end
+			end
+			local function Box(menu, name) menu:CreateCheckbox(Painted({ name }), Is(name), Flip(name)) end
+			-- In the order of when the menu opened, so boxes do not jump while ticking
+			local picked = {}
+			for i, name in ipairs(Share.Friends(who)) do picked[i] = name end
+			table.sort(picked)
+			if #picked > 0 then
+				if root.CreateTitle then root:CreateTitle("Friends now") end
+				for _, name in ipairs(picked) do Box(root, name) end
+				if root.CreateDivider then root:CreateDivider() end
+			end
+			local byClass = {}
+			for name in pairs(ns.roster) do
+				if name ~= who then
+					local class = Store.ClassOf(name) or "Other"
+					byClass[class] = byClass[class] or {}
+					table.insert(byClass[class], name)
+				end
+			end
+			local classes = {}
+			for _, class in ipairs(ns.CLASSES) do classes[#classes + 1] = class end
+			classes[#classes + 1] = "Other"
+			for _, class in ipairs(classes) do
+				local names = byClass[class]
+				if names then
+					table.sort(names)
+					local sub = root:CreateButton(("%s (%d)"):format(class, #names))
+					if sub.SetScrollMode then sub:SetScrollMode(400) end
+					for _, name in ipairs(names) do Box(sub, name) end
+				end
+			end
+			if root.CreateDivider then root:CreateDivider() end
+			root:CreateButton("Type names ...", function() change:Click() end)
+		end, function() return "Pick friends" end)
+		change = UI.Button(friends, "Add friend", 96, 20)
 		change:SetPoint("LEFT", friends.title, "RIGHT", 10, 0)
 		card.friendsChange = change
 		UI.Tip(change, "Friends", "Who this player raids with: names with a comma between them, a few letters are enough. Only officers see them.")
+		if card.friendsPick then
+			card.friendsPick:SetPoint("LEFT", friends.title, "RIGHT", 10, 0)
+			UI.Tip(card.friendsPick, "Friends", "Tick the guild members this player raids with; each tick is saved at once. A green check beside a friend means they named this player too. Only officers see them.")
+			-- Kept for names from outside the guild, opened from the menu
+			change:SetAlpha(0)
+			change:EnableMouse(false)
+		end
 		card.friendsShown = UI.Text(friends, "body")
 		card.friendsShown:SetPoint("TOPLEFT", IN, -32)
 		card.friendsShown:SetPoint("RIGHT", -IN, 0)
 		card.friendsShown:SetWordWrap(false)
-		card.friendsListed = UI.Text(friends, "small", C.muted)
+		-- Who named this player, in full color: the officers set friends on those cards, not here
+		card.friendsBack = UI.Button(friends, "Add back", 90, 18)
+		card.friendsBack:SetPoint("TOPRIGHT", -IN, -47)
+		UI.Tip(card.friendsBack, "Add back", "Names them as this player's friends too, so it goes both ways.")
+		card.friendsBack:SetScript("OnClick", function()
+			local row = Row()
+			if row and row.p and card.friendsAlso then Share.AddFriendsBack(row.p, card.friendsAlso) end
+			UI.Refresh()
+		end)
+		card.friendsBack:Hide()
+		card.friendsListed = UI.Text(friends, "small", C.text)
 		card.friendsListed:SetPoint("TOPLEFT", IN, -50)
-		card.friendsListed:SetPoint("RIGHT", -IN, 0)
+		card.friendsListed:SetPoint("RIGHT", card.friendsBack, "LEFT", -6, 0)
 		card.friendsListed:SetWordWrap(false)
 		card.friends = UI.Edit(friends, RIGHT_W - 2 * IN - 72, 22, "Names, with a comma between them")
 		card.friends:SetPoint("TOPLEFT", IN + 4, -30)
@@ -1313,7 +1392,8 @@ do
 			card.friendsHint:SetShown(on)
 			card.friendsShown:SetShown(not on)
 			card.friendsListed:SetShown(not on)
-			change:SetShown(not on)
+			if on then card.friendsBack:Hide() end
+			if card.friendsPick then card.friendsPick:SetShown(not on) else change:SetShown(not on) end
 		end
 		card.friendsEditing = Editing
 		change:SetScript("OnClick", function()

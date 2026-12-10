@@ -399,7 +399,7 @@ do
 		if g then
 			for name, role in pairs(Store.TeamRoles()) do names[name] = role end
 			if not teamOnly then
-				for name in pairs(g.gear or {}) do names[name] = names[name] or "" end
+				for name in pairs(ns.Share.Shown("K")) do names[name] = names[name] or "" end
 			end
 		end
 		local find = search:GetText():lower()

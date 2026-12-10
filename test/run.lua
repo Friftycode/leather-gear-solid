@@ -141,6 +141,11 @@ do
 	g.catalog[18403], g.seeded = nil, true
 	B.ns.G()
 	check("known loot: a guild seeded before gets the new known loot, and keeps its own", g.catalog[18403] ~= nil and g.seeded == B.ns.SEED_VERSION and g.catalog[300777] ~= nil)
+	-- A drop learned by its raid alone gets the boss; one added by hand keeps what it says
+	g.catalog[278419], g.catalog[278514], g.seeded = { t = 50, s = "Hyjal Summit" }, { t = 51, s = "Added by hand" }, 5
+	B.ns.G()
+	check("known loot: a drop known by its raid alone now names the boss, keeping its stamp", g.catalog[278419].s == "Hyjal Summit, Old Gloomlurker" and g.catalog[278419].t == 50
+		and g.catalog[278514].s == "Added by hand")
 end
 B.env.SlashCmdList.LEATHERGEARSOLID()
 check("decode rejects junk", B.ns.Comm.Decode("{s3:ab") == nil and B.ns.Comm.Decode("zzz") == nil)
@@ -332,8 +337,13 @@ do
 		and A.ns.seedInfo[280974][4]:find("robe_leather_raiddruid", 1, true) ~= nil and A.ns.seedInfo[280450][4]:find("chest_cloth_raidmage", 1, true) ~= nil and A.ns.seedInfo[280974][2] == "Druid")
 	check("hidden tier piece: the other three druid sets are known, with their slots", A.ns.seedInfo[280998][1] == "Head" and A.ns.seedInfo[281000][1] == "Chest"
 		and A.ns.seedInfo[280993][1] == "Shoulder" and A.ns.seedInfo[280991][1] == "Hands" and A.ns.seedInfo[280995][1] == "Legs" and A.ns.seedInfo[281002][1] == "Feet")
-	check("unconfirmed loot: Deathbringer is marked, the backpack and a tier piece are not", A.ns.SourceText(17068) == "Onyxia's Lair, unconfirmed" and A.ns.SourceText(17966) == "Onyxia's Lair" and A.ns.SourceText(280883) == "Tier 1 set")
-	check("unconfirmed loot: it still counts as Onyxia's, and a source the guild learned stands as it is", A.ns.RaidOf(A.ns.SourceText(17068)) == "Onyxia's Lair" and A.ns.SourceText(17068, "Hyjal Summit") == "Hyjal Summit")
+	check("unconfirmed loot: the Ring of Binding is marked; Deathbringer, reported from Forever, the backpack and a tier piece are not", A.ns.SourceText(18813) == "Onyxia's Lair, unconfirmed"
+		and A.ns.SourceText(17068) == "Onyxia's Lair" and A.ns.SourceText(17966) == "Onyxia's Lair" and A.ns.SourceText(280883) == "Tier 1 set")
+	check("unconfirmed loot: it still counts as Onyxia's, and a source the guild learned stands as it is", A.ns.RaidOf(A.ns.SourceText(18813)) == "Onyxia's Lair" and A.ns.SourceText(18813, "Hyjal Summit") == "Hyjal Summit")
+	check("raid loot: a reported drop names its boss, and still counts for its raid", A.ns.SourceText(278419) == "Hyjal Summit, Old Gloomlurker" and A.ns.RaidOf(A.ns.SourceText(278419)) == "Hyjal Summit"
+		and A.ns.RaidOf(A.ns.SourceText(279493)) == "Barrow Deeps" and A.ns.RaidOf(A.ns.SourceText(278551)) == "Onyxia's Lair")
+	check("raid loot: a tier token counts as tier, even the one from Onyxia", A.ns.SourceText(279031) == "Tier 1 token, Onyxia" and A.ns.RaidOf(A.ns.SourceText(279031)) == "Tier 1 sets"
+		and A.ns.RaidOf(A.ns.SourceText(279040)) == "Tier 1 sets")
 	local tip = { lines = {} }
 	function tip:SetHyperlink(link) self.link = link end
 	function tip:SetText(text) self.title = text end
@@ -1561,7 +1571,7 @@ do
 		-- A made-up record: a profession that is none, a book of the wrong letters
 		M.ns.Comm.Send({ k = "X", c = "C", r = { { id = "Nils Voss", t = G.env.GetServerTime(), r = { { "Tailoring", "bad book!" } } }, { id = "Pia Holt", t = G.env.GetServerTime(), r = { { "Juggling", "AB" } } } } })
 		Run(10)
-		check("recipes: a book that is no book is not taken", next(G.ns.G().recipes["Nils Voss"].r) == nil and next(G.ns.G().recipes["Pia Holt"].r) == nil and Names(ShG, "Tailoring", 18560) == "Mira Dale,Olaf Reed")
+		check("recipes: a book that is no book is not taken", G.ns.G().recipes["Nils Voss"] == nil and G.ns.G().recipes["Pia Holt"] == nil and Names(ShG, "Tailoring", 18560) == "Mira Dale,Olaf Reed")
 
 		G.ns.UI.Open("recipes") Run(1)
 		local page = G.ns.recipesPage
@@ -1762,6 +1772,45 @@ do
 					and pcall(card.note.handlers.OnMouseWheel, card.note, -1))
 				check("place card: the raid lead button says what a click does", card.lead.text:GetText() == "Make raid lead" or card.lead.text:GetText() == "Not raid lead")
 				card.note:SetFocus() card.note:SetText("Brings flasks") card.note:ClearFocus() Run(1)
+				-- Friends: ticked from the guild by class, saved at once; who named this player is shown apart
+				local function Menu()
+					local boxes, subs = {}, {}
+					local function Root(into)
+						local root = {}
+						function root:CreateCheckbox(text, on, pick) boxes[#boxes + 1] = { text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""), on = on, pick = pick, top = into == nil } end
+						function root:CreateButton(text, pick) local sub = Root(text) subs[#subs + 1] = { text = text, pick = pick } return sub end
+						function root:CreateTitle() end
+						function root:CreateDivider() end
+						function root:SetScrollMode() end
+						return root
+					end
+					rawget(card.friendsPick, "menuSetup")(card.friendsPick, Root())
+					return boxes, subs
+				end
+				local SS = O.ns.Share
+				SS.SetFriends(who, "") Run(1)
+				local boxes, subs = Menu()
+				local other
+				for _, b in ipairs(boxes) do if b.text ~= who and not b.on() then other = other or b end end
+				check("friends: the picker lists the guild by class, not the player, nothing ticked yet", other ~= nil and #subs > 1 and subs[#subs].text == "Type names ..." and subs[1].text:find("%(%d+%)") ~= nil)
+				local friend = other.text
+				local response = other.pick()
+				Run(1)
+				check("friends: a tick saves at once and leaves the menu open", SS.Friends(who)[1] == friend and (response == nil or response == MenuResponse.Refresh) and other.on())
+				boxes = Menu()
+				check("friends: the ticked one is listed on top of the menu", boxes[1].top and boxes[1].text == friend)
+				check("friends: the card counts them", card.friendsTitle:GetText() == "Friends (1)" and card.friendsShown:GetText():find(friend, 1, true) ~= nil and not card.friendsShown:GetText():find("ReadyCheck", 1, true))
+				-- Named back: a check beside the name. Named only the other way: a line of its own and a button
+				SS.SetFriends(friend, who) Run(1)
+				O.ns.UI.Refresh() Run(1)
+				check("friends: one named back gets a check beside the name", card.friendsShown:GetText():find("ReadyCheck", 1, true) ~= nil and card.friendsListed:GetText() == "" and not card.friendsBack:IsShown())
+				other.pick() Run(1)
+				O.ns.UI.Refresh() Run(1)
+				check("friends: one who named this player and is not named back is shown apart, in full color, with a button", card.friendsListed:GetText():find("Named them as a friend", 1, true) ~= nil
+					and card.friendsListed:GetText():find(friend, 1, true) ~= nil and card.friendsBack:IsShown())
+				card.friendsBack.handlers.OnClick(card.friendsBack) Run(1)
+				check("friends: Add back names them, both ways now", SS.Friends(who)[1] == friend and card.friendsListed:GetText() == "")
+				SS.SetFriends(who, "") SS.SetFriends(friend, "") Run(1)
 			else
 				check("place card: an open place has no note and says it puts a member here", not card.noteBox:IsShown() and card.pickLabel:GetText() == "Put a guild member here")
 			end
@@ -3537,13 +3586,17 @@ do
 	check("guide: what the game files hold comes with it: map, creatures, items and spells", hyjal.mi == 2981 and hyjal.b[13].n == "The Wild King"
 		and hyjal.b[13].npc == 250079 and hyjal.b[13].it[1] == 268967 and hyjal.b[13].ab ~= nil and raids[1].b[1].npc == 259867)
 	check("guide: the raid list is worked out once and kept", Guide.Raids() == raids)
+	local byKey = {}
+	for _, boss in ipairs(raids[1].b) do byKey[boss.id] = boss.n end
+	check("guide: a boss keeps its record number when the order changes, so officers' texts stay on it", byKey["barrow/4"] == "Ravus and Darlissa" and byKey["barrow/6"] == "Well of Sorrow"
+		and raids[1].b[4].n == "Well of Sorrow" and raids[1].b[2].n == "Elder Tangleclaw")
 	check("guide: Onyxia has a model and a text for every role", raids[3].b[1].npc == 10184 and raids[3].b[1].tk and raids[3].b[1].hl and raids[3].b[1].dp)
 	B.ns.UI.Open("instances") Run(1)
 	local page = B.ns.guidePage
 	page.view("bosses") page.set("barrow") Run(1)
 	check("guide: the page opens on the first raid and its first boss", page.detail.name:GetText() == "Chillhowl" and #page.bosses.list == 8)
 	page.set("onyxia") Run(1)
-	check("guide: another raid, its boss and the text for the role picked", page.detail.name:GetText() == "Onyxia" and page.roleText:GetText():find("Phase 1", 1, true) ~= nil)
+	check("guide: another raid, its boss and the text for the role picked", page.detail.name:GetText() == "Onyxia" and page.roleText:GetText():find("back wall", 1, true) ~= nil)
 	for _, view in ipairs({ "entrance", "map", "bosses" }) do page.view(view) Run(1) end
 	check("guide: a member cannot change it", not B.ns.Guide.SaveBoss("barrow", "barrow/1", { n = "Mine" }) and Guide.Raids()[1].b[1].n == "Chillhowl")
 
@@ -3565,7 +3618,7 @@ do
 	check("guide: and shows on the member's page", page.roleText:GetText() == "" or page.roleText:GetText() == "Face it away from the raid.")
 	A.ns.Guide.MoveBoss("barrow", "barrow/1", 1) Run(3)
 	local order = Guide.Raids()[1].b
-	check("guide: a boss moved down changes places with the next", order[1].n == "Khalith the Dreadspinner" and order[2].n == "Chillhowl" and #order == 8)
+	check("guide: a boss moved down changes places with the next", order[1].n == "Elder Tangleclaw" and order[2].n == "Chillhowl" and #order == 8)
 	A.ns.Guide.RemoveBoss("barrow", "barrow/8") Run(3)
 	check("guide: a boss removed goes for everyone", #Guide.Raids()[1].b == 7)
 

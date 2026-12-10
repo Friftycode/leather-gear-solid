@@ -34,10 +34,11 @@ ns.WISH_RAIDS = { "All raids", "Barrow Deeps", "Hyjal Summit", "Onyxia's Lair", 
 -- The raid a known item drops in, or its label
 function ns.RaidOf(source)
 	local s = (source or ""):lower()
+	-- First, as a tier token's source also names its boss, Onyxia among them
+	if s:find("tier", 1, true) then return "Tier 1 sets" end
 	if s:find("barrow", 1, true) then return "Barrow Deeps" end
 	if s:find("hyjal", 1, true) then return "Hyjal Summit" end
 	if s:find("onyxia", 1, true) then return "Onyxia's Lair" end
-	if s:find("tier", 1, true) then return "Tier 1 sets" end
 	return "Added by hand"
 end
 
@@ -123,7 +124,7 @@ local function WishPage(officers, extra)
 		if g then
 			for id, entry in pairs(g.catalog) do
 				local name = ns.Item(id)
-				if not onList[id] and (find == "" or name:lower():find(find, 1, true)) and (not raid or ns.RaidOf(entry.s) == raid) then
+				if not onList[id] and not ns.SEED_GONE[id] and (find == "" or name:lower():find(find, 1, true)) and (not raid or ns.RaidOf(entry.s) == raid) then
 					items[#items + 1] = { id = id, tip = id, icon = Icon(id), item = ns.ItemText(id), itemSub = ns.SourceText(id, entry.s), name = name }
 				end
 			end

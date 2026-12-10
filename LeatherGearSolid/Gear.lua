@@ -48,7 +48,7 @@ local function BonusOf(link)
 end
 
 Share.Define({
-	key = "K", field = "gear", signal = "GEAR", own = true,
+	key = "K", field = "gear", signal = "GEAR", owner = function(r) return r.id end, own = true, vouch = true, fits = Share.Mine,
 	live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
 	-- Guildmates on older versions relay sheets without bonus numbers or enchants
 	fuller = function(have, record)
@@ -230,8 +230,7 @@ function Gear.UpdateMe()
 end
 
 function Gear.Of(name)
-	local g = ns.G()
-	return g and g.gear and g.gear[name] or nil
+	return Share.ShownOne("K", name)
 end
 
 function Gear.Link(sheet, slot)
