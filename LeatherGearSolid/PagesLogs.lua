@@ -11,8 +11,24 @@ local BODY_H = H - TOP - BODY_TOP
 local STRIP = 30
 local LIST_TOP, LIST_H = BODY_TOP + STRIP, BODY_H - STRIP
 
-local READY, NOT_READY, WAITING = "Interface\\RaidFrame\\ReadyCheck-Ready", "Interface\\RaidFrame\\ReadyCheck-NotReady", "Interface\\RaidFrame\\ReadyCheck-Waiting"
+local READY, NOT_READY = "Interface\\RaidFrame\\ReadyCheck-Ready", "Interface\\RaidFrame\\ReadyCheck-NotReady"
+-- The skull and the star of the raid target marks: trash, and the night as a whole
+local SKULL, STAR = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8", "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1"
 local GOOD, BAD = "|cff4dd959", "|cffff594d"
+
+-- Boss health left, to one decimal under ten
+local function Pct(left)
+	if not left then return nil end
+	return left < 10 and ("%.1f%%"):format(left) or ("%d%%"):format(math.floor(left + 0.5))
+end
+
+-- " at 49%, phase 2" for a wipe whose boss health is known
+local function WipeAt(f)
+	local left = Logs.BossLeft(f)
+	if not left then return "" end
+	local phase = Logs.Phase(f.e, left)
+	return " at " .. Pct(left) .. (phase and (", phase " .. phase) or "")
+end
 
 local VIEWS = {
 	{ key = "summary", text = "Summary" }, { key = "damage", text = "Damage" }, { key = "healing", text = "Healing" },
@@ -77,13 +93,24 @@ local function Spell(id)
 	return name, icon or 134400
 end
 
-local function When(f)
-	return date("%a %d %b", f.a)
+-- What a hit was: its spell, or for the world (lava, a fall) the game's own word
+local function Cause(hit)
+	if hit.world then return hit.world, 134400 end
+	return Spell(hit.spell)
+end
+
+-- Killing blows are counted by spell, and world deaths by the game's word for them
+local function KeyOf(hit)
+	return hit.world and ("w:" .. hit.world) or hit.spell
+end
+local function KeyName(key)
+	if type(key) == "string" then return key:sub(3), 134400 end
+	return Spell(key)
 end
 
 -- Four groups in one raid on one night: told apart by start time, and by whether you were there
 local function RaidTitle(r)
-	return ("%s, %s %s, %d players%s"):format(r.z, When(r), date("%H:%M", r.a), r.size, r.names[ns.Me()] and ", with you" or "")
+	return ("%s, %s, %d players%s"):format(r.z, date("%d %b %H:%M", r.a), r.size, r.names[ns.Me()] and ", with you" or "")
 end
 
 -- How many deaths make a wipe: about a fifth of the raid, so the chaos after it is left out
@@ -126,10 +153,13 @@ local function Items(raid)
 	for _, f in ipairs(raid.fights) do count[f.e] = (count[f.e] or 0) + 1 end
 	for _, f in ipairs(raid.fights) do
 		pulls[f.e] = (pulls[f.e] or 0) + 1
-		local result = f.k == 1 and (GOOD .. "Kill|r") or (BAD .. "Wipe|r" .. (f.hp and (" at " .. f.hp .. "%") or ""))
+		local left = Logs.BossLeft(f)
+		local result = f.k == 1 and (GOOD .. "Kill|r") or (BAD .. "Wipe|r" .. (left and (" at " .. Pct(left)) or ""))
 		items[#items + 1] = {
 			key = f.id, label = f.n, labelSub = result .. ", " .. Clock(f.l) .. (count[f.e] > 1 and (", pull " .. pulls[f.e]) or ""),
 			icon = f.k == 1 and READY or NOT_READY, records = { f }, fight = f, pull = pulls[f.e],
+			-- How far the boss went down, drawn under the row
+			progress = left and (1 - left / 100) or nil,
 		}
 	end
 	if raid.trash[1] then
@@ -138,13 +168,13 @@ local function Items(raid)
 			l = l + (f.l or 0)
 			n = n + (f.np or 0)
 		end
-		items[#items + 1] = { key = "trash", label = "Trash", labelSub = ("%d pulls, %s"):format(n, Clock(l)), icon = WAITING, records = raid.trash, group = true }
+		items[#items + 1] = { key = "trash", label = "Trash", labelSub = ("%d %s, %s"):format(n, n == 1 and "pull" or "pulls", Clock(l)), icon = SKULL, records = raid.trash, group = true }
 	end
 	if #items > 1 then
 		local all = {}
 		for _, f in ipairs(raid.fights) do all[#all + 1] = f end
 		for _, f in ipairs(raid.trash) do all[#all + 1] = f end
-		items[#items + 1] = { key = "all", label = "Whole raid", labelSub = Clock(raid.last - raid.a), icon = WAITING, records = all, group = true }
+		items[#items + 1] = { key = "all", label = "Whole raid", labelSub = Clock(raid.last - raid.a), icon = STAR, records = all, group = true }
 	end
 	return items
 end
@@ -221,7 +251,7 @@ local function Report()
 	if lock and lock() then return ns.Print("Chat is locked during a boss fight. Report after it.") end
 	local item, sum, view = current.item, current.sum, Ui().view or "summary"
 	if not sum.names[1] then return ns.Print("Nothing to report here.") end
-	local head = item.fight and (item.label .. " (" .. (item.fight.k == 1 and "kill " or "wipe ") .. Clock(item.fight.l) .. ")") or item.label
+	local head = item.fight and (item.label .. " (" .. (item.fight.k == 1 and "kill " or ("wipe" .. WipeAt(item.fight) .. ", ")) .. Clock(item.fight.l) .. ")") or item.label
 	local parts, drill = {}, current.player
 	if drill and (view == "damage" or view == "healing" or view == "taken") then
 		local key = view == "damage" and "d" or view == "healing" and "h" or "v"
@@ -244,7 +274,7 @@ local function Report()
 		for i, d in ipairs(sum.deaths) do
 			if i > 5 then break end
 			local hit = d.hits[1]
-			parts[#parts + 1] = ("%s %s (%s)"):format(item.fight and Clock(d.at) or date("%H:%M", d.clock), sum.names[d.player] or "?", hit and (Spell(hit.spell) .. " " .. Commas(hit.amount)) or "?")
+			parts[#parts + 1] = ("%s %s (%s)"):format(item.fight and Clock(d.at) or date("%H:%M", d.clock), sum.names[d.player] or "?", hit and (Cause(hit) .. " " .. Commas(hit.amount)) or "?")
 		end
 		head = "Deaths, " .. head
 		if not parts[1] then parts[1] = "nobody died" end
@@ -281,18 +311,19 @@ local function SpellCounts(deaths, upto)
 		if upto and i > upto then break end
 		local hit = d.hits[1]
 		if hit then
-			if not by[hit.spell] then
-				by[hit.spell] = 0
-				order[#order + 1] = hit.spell
+			local key = KeyOf(hit)
+			if not by[key] then
+				by[key] = 0
+				order[#order + 1] = key
 			end
-			by[hit.spell] = by[hit.spell] + 1
+			by[key] = by[key] + 1
 		else
 			unknown = unknown + 1
 		end
 	end
 	table.sort(order, function(a, b)
 		if by[a] ~= by[b] then return by[a] > by[b] end
-		return a < b
+		return tostring(a) < tostring(b)
 	end)
 	return order, by, unknown
 end
@@ -300,9 +331,23 @@ end
 local function Best(raid, f)
 	local best
 	for _, other in ipairs(raid.fights) do
-		if other.e == f.e and other.k == 0 and other.hp and (not best or other.hp < best) then best = other.hp end
+		local left = other.e == f.e and other.k == 0 and Logs.BossLeft(other)
+		if left and (not best or left < best) then best = left end
 	end
 	return best
+end
+
+-- The phase every wipe on this boss ended in, once there are a few: the wall to get past
+local function Wall(raid, f)
+	local phase, n = nil, 0
+	for _, other in ipairs(raid.fights) do
+		if other.e == f.e and other.k == 0 then
+			local p = Logs.Phase(other.e, Logs.BossLeft(other))
+			if not p or (phase and p ~= phase) then return nil end
+			phase, n = p, n + 1
+		end
+	end
+	return n >= 3 and phase or nil
 end
 
 local function Previous(raid, f)
@@ -330,23 +375,30 @@ local function WipeText(raid, f, sum)
 	local deaths = sum.deaths
 	local lines = {}
 	if not deaths[1] then
-		lines[1] = f.hp and ("Nobody died. The boss had %d%% left when the pull ended."):format(f.hp) or "Nobody died before the pull ended."
+		local left = Logs.BossLeft(f)
+		lines[1] = left and ("Nobody died. The boss had %s left when the pull ended."):format(Pct(left)) or "Nobody died before the pull ended."
 	else
 		local order, by, unknown = SpellCounts(deaths)
 		local named = {}
-		for i = 1, math.min(2, #order) do named[#named + 1] = ("%s (%d)"):format(Spell(order[i]), by[order[i]]) end
+		for i = 1, math.min(2, #order) do named[#named + 1] = ("%s (%d)"):format(KeyName(order[i]), by[order[i]]) end
 		if named[1] then lines[#lines + 1] = "Most deaths came from " .. table.concat(named, " and ") .. "." end
 		if unknown > 0 then lines[#lines + 1] = unknown == 1 and "One death has no recap." or (unknown .. " deaths have no recap.") end
 		local first = deaths[1]
 		local hit = first.hits[1]
 		lines[#lines + 1] = ("The first death was %s at %s%s."):format(ClassText(sum.names[first.player] or "?", sum.classes[first.player]), Clock(first.at),
-			hit and (", to " .. Spell(hit.spell)) or "")
+			hit and (", to " .. Cause(hit)) or "")
 		if deaths[cut] then lines[#lines + 1] = ("Death %d of %d came at %s: that is where the wipe started."):format(cut, #sum.names, Clock(deaths[cut].at)) end
+		local left = Logs.BossLeft(f)
+		local phase = Logs.Phase(f.e, left)
+		if left then lines[#lines + 1] = ("The boss had %s left%s."):format(Pct(left), phase and (", in phase " .. phase) or "") end
 	end
 	-- One hint, from plain rules
 	local hint
-	if f.hp and f.hp <= 10 then
-		hint = ("Close: the boss had %d%% left. A little more damage would do it."):format(f.hp)
+	local left, wall = Logs.BossLeft(f), Wall(raid, f)
+	if left and left <= 10 then
+		hint = ("Close: the boss had %s left. A little more damage would do it."):format(Pct(left))
+	elseif wall then
+		hint = ("Every pull on this boss so far ended in phase %d: that phase is the one to work on."):format(wall)
 	elseif deaths[1] and Tank(sum.names[deaths[1].player]) then
 		hint = "A tank died first. Look at their last hits under Deaths."
 	elseif deaths[1] and select(3, SpellCounts(deaths, cut)) * 2 >= math.min(cut, #deaths) then
@@ -361,7 +413,7 @@ local function WipeText(raid, f, sum)
 		if avoid > 0 and avoid * 2 >= early then
 			hint = ("Mechanics: %d of the first %d deaths were to damage the game marks avoidable."):format(avoid, early)
 		elseif order[1] and by[order[1]] * 2 >= early and early > 1 then
-			hint = ("Mechanics: %d of the first %d deaths were to %s."):format(by[order[1]], early, Spell(order[1]))
+			hint = ("Mechanics: %d of the first %d deaths were to %s."):format(by[order[1]], early, KeyName(order[1]))
 		else
 			hint = "The deaths are spread out: check healing and avoidable damage."
 		end
@@ -508,12 +560,16 @@ local function FillSummary(raid, item, sum)
 		local text
 		text, hint = WipeText(raid, f, sum)
 		s.text:SetText(text)
-		local best = Best(raid, f)
+		local best, left = Best(raid, f), Logs.BossLeft(f)
+		local phase = Logs.Phase(f.e, left)
 		local t = s.tiles[1]
 		t.label:SetText("Boss health left")
-		t.value:SetText(f.hp and (f.hp .. "%") or "?")
+		t.value:SetText(Pct(left) or "?")
 		t.value:SetTextColor(C.amber[1], C.amber[2], C.amber[3])
-		t.note:SetText(f.hp and best and (best >= f.hp and "best pull yet" or ("best " .. best .. "%")) or "")
+		local note = {}
+		if phase then note[#note + 1] = "phase " .. phase end
+		if left and best then note[#note + 1] = best >= left - 0.05 and "best pull" or ("best " .. Pct(best)) end
+		t.note:SetText(table.concat(note, ", "))
 	else
 		s.text:SetText(f and ("Killed in %s with %s."):format(Clock(f.l), deaths == 1 and "1 death" or (deaths == 0 and "no deaths" or (deaths .. " deaths")))
 			or ("%s of fighting, %d %s."):format(Clock(seconds), deaths, deaths == 1 and "death" or "deaths"))
@@ -545,15 +601,15 @@ local function FillSummary(raid, item, sum)
 		local order, by, unknown = SpellCounts(sum.deaths)
 		local rows = math.min(unknown > 0 and 3 or 4, #order)
 		for i = 1, rows do
-			local name, icon = Spell(order[i])
-			s.left:Set(i, icon, name, by[order[i]] == 1 and "1 death" or (by[order[i]] .. " deaths"), order[i])
+			local name, icon = KeyName(order[i])
+			s.left:Set(i, icon, name, by[order[i]] == 1 and "1 death" or (by[order[i]] .. " deaths"), type(order[i]) == "number" and order[i] or nil)
 		end
 		if unknown > 0 then s.left:Set(rows + 1, nil, "|cff948a78No recap|r", unknown == 1 and "1 death" or (unknown .. " deaths")) end
 		s.right.head:SetText("First deaths")
 		for i = 1, math.min(4, #sum.deaths) do
 			local d = sum.deaths[i]
 			local hit = d.hits[1]
-			s.right:Set(i, nil, Clock(d.at) .. "  " .. ClassText(sum.names[d.player] or "?", sum.classes[d.player]), hit and Spell(hit.spell) or "")
+			s.right:Set(i, nil, Clock(d.at) .. "  " .. ClassText(sum.names[d.player] or "?", sum.classes[d.player]), hit and Cause(hit) or "")
 		end
 		s.bottom.head:SetText("Avoidable damage taken")
 		local list = {}
@@ -567,7 +623,16 @@ local function FillSummary(raid, item, sum)
 			local r, g, b = UI.ClassRGB(sum.classes[e.i])
 			s.bottom:Set(i, nil, ClassText(e.name, sum.classes[e.i]) .. (top and ("   |cff948a78" .. Spell(top.id) .. "|r") or ""), Big(e.amount), top and top.id, e.amount / list[1].amount, { r, g, b })
 		end
-		if not list[1] then s.bottom:Set(1, nil, "|cff948a78None, or the game marks nothing here as avoidable.|r", "") end
+		if not list[1] then
+			s.bottom.head:SetText("Most damage taken from")
+			local top = sum.taken[1] and sum.taken[1].amount or 0
+			for i = 1, math.min(3, #sum.taken) do
+				local t = sum.taken[i]
+				local name, icon = Spell(t.id)
+				s.bottom:Set(i, icon, name, Big(t.amount), t.id, top > 0 and t.amount / top or 0, C.bad)
+			end
+			if not sum.taken[1] then s.bottom:Set(1, nil, "|cff948a78Not recorded for this pull.|r", "") end
+		end
 	else
 		s.left.head:SetText("Top damage")
 		local list = Rows(sum, "damage", seconds)
@@ -717,11 +782,11 @@ local function RecapTip(row)
 		for i = #death.hits, 1, -1 do
 			local h = death.hits[i]
 			local c = i == 1 and C.bad or ((h.avoid or h.deadly) and C.amber or C.text)
-			GameTooltip:AddDoubleLine(("-%.1fs  %s"):format(h.dt, Spell(h.spell)), Commas(h.amount) .. (h.hp and ("  " .. h.hp .. "%") or ""), c[1], c[2], c[3], C.sec[1], C.sec[2], C.sec[3])
+			GameTooltip:AddDoubleLine(("-%.1fs  %s"):format(h.dt, Cause(h)), Commas(h.amount) .. (h.hp and ("  " .. h.hp .. "%") or ""), c[1], c[2], c[3], C.sec[1], C.sec[2], C.sec[3])
 		end
 		local kill = death.hits[1]
 		local from = kill.src ~= "" and (" from " .. kill.src) or ""
-		GameTooltip:AddLine(("Killing blow: %s%s%s."):format(Spell(kill.spell), from, kill.over > 0 and (", " .. Commas(kill.over) .. " overkill") or ""), C.sec[1], C.sec[2], C.sec[3], true)
+		GameTooltip:AddLine(("Killing blow: %s%s%s."):format(Cause(kill), kill.world and "" or from, kill.over > 0 and (", " .. Commas(kill.over) .. " overkill") or ""), C.sec[1], C.sec[2], C.sec[3], true)
 		if kill.avoid then GameTooltip:AddLine("The game marks it avoidable.", C.amber[1], C.amber[2], C.amber[3]) end
 	end
 	GameTooltip:Show()
@@ -765,7 +830,8 @@ local function FillDetail(raid, item)
 	title:SetText(item.label)
 	local deaths = #sum.deaths
 	if f then
-		local result = f.k == 1 and (GOOD .. "Kill|r in ") or (BAD .. "Wipe|r" .. (f.hp and (" at " .. f.hp .. "%") or "") .. " after ")
+		local left = Logs.BossLeft(f)
+		local result = f.k == 1 and (GOOD .. "Kill|r in ") or (BAD .. "Wipe|r" .. (left and (" at " .. Pct(left)) or "") .. " after ")
 		if hidden then
 			titleNote:SetText(("%s%s, numbers hidden, %s"):format(result, Clock(f.l), date("%H:%M", f.a)))
 		else
@@ -794,7 +860,7 @@ local function FillDetail(raid, item)
 		local list = {}
 		for i, d in ipairs(sum.deaths) do
 			local hit = d.hits[1]
-			local name, icon = Spell(hit and hit.spell or 0)
+			local name, icon = Cause(hit or { spell = 0 })
 			list[#list + 1] = {
 				death = d, class = sum.classes[d.player], who = sum.names[d.player] or "?",
 				at = f and Clock(d.at) or date("%H:%M", d.clock), icon = hit and icon or nil,
@@ -935,7 +1001,7 @@ end
 local function Build(holder)
 	page = holder
 	local x = 0
-	raidPick = UI.Dropdown(page, 330, function(root)
+	raidPick = UI.Dropdown(page, 360, function(root)
 		for _, r in ipairs(Logs.Raids()) do
 			root:CreateRadio(RaidTitle(r), function() return r.id == state.raid end, function()
 				state.raid, state.fight, state.player, state.pick = r.id, nil, nil, nil
@@ -950,7 +1016,7 @@ local function Build(holder)
 	raidLabel = UI.Text(page, "bold", C.text)
 	if raidPick then
 		raidPick:SetPoint("TOPLEFT", 0, -4)
-		x = 340
+		x = 370
 	else
 		prevRaid = UI.Button(page, "<", 24, 22)
 		prevRaid:SetPoint("TOPLEFT", 0, -6)
@@ -973,7 +1039,7 @@ local function Build(holder)
 	end
 	page.who = UI.Text(page, "small", C.muted)
 	page.who:SetPoint("TOPLEFT", x, -12)
-	page.who:SetWidth(150)
+	page.who:SetWidth(140)
 	page.who:SetWordWrap(false)
 	page.who:SetJustifyH("LEFT")
 	reportButton = UI.Button(page, "Report", 74, 22)
@@ -991,6 +1057,20 @@ local function Build(holder)
 		{ key = "label", title = "Fights", sub = true },
 	}, 32, {
 		empty = "No fights yet.",
+		build = function(row)
+			row.progress = row:CreateTexture(nil, "ARTWORK")
+			row.progress:SetHeight(2)
+			row.progress:SetPoint("BOTTOMLEFT", 30, 2)
+		end,
+		fill = function(row, d)
+			local p = d.progress
+			row.progress:SetShown(p ~= nil)
+			if p then
+				local c = d.fight and d.fight.k == 1 and C.good or C.amber
+				row.progress:SetColorTexture(c[1], c[2], c[3], 0.8)
+				row.progress:SetWidth(math.max(1, (LIST_W - 50) * math.max(0, math.min(1, p))))
+			end
+		end,
 		selected = function(d) return d.key == state.fight end,
 		onClick = function(d)
 			state.fight, state.player = d.key, nil

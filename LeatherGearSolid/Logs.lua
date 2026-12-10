@@ -267,7 +267,14 @@ local function Recap(id)
 		local e = Check(events[i])
 		local hp = max > 0 and math.floor(math.min(Num(e.currentHP) / max, 1) * 100 + 0.5) or nil
 		local flags = (Check(e.avoidable) == true and 1 or 0) + (Check(e.deadly) == true and 2 or 0)
-		hits[i] = { dt = math.max(0, last - Num(e.timestamp)), spell = Num(e.spellId), amount = Num(e.amount), over = Num(e.overkill), hp = hp, flags = flags, src = Plain(Check(e.sourceName), 40) }
+		local spell, src = Num(e.spellId), Plain(Check(e.sourceName), 40)
+		local world = Check(e.environmentalType)
+		if spell == 0 and type(world) == "string" and world ~= "" then
+			src, flags = Plain(world, 40), flags + 4
+		elseif spell == 0 then
+			spell = 6603
+		end
+		hits[i] = { dt = math.max(0, last - Num(e.timestamp)), spell = spell, amount = Num(e.amount), over = Num(e.overkill), hp = hp, flags = flags, src = src }
 	end
 	return hits
 end
@@ -543,8 +550,56 @@ local function Prune(g)
 	if removed then version = version + 1 end
 end
 
+-- A boss's full health, until a kill shows it: Onyxia's is from the combat log's own health figures
+local BOSS_HEALTH = { [1084] = 6044247 }
+-- Where a boss's phases change, by health left
+local PHASES = { [1084] = { 65, 40 } }
+
+local function BossDamage(f)
+	for entry in (f.en or ""):gmatch("[^;]+") do
+		local name, amount = entry:match("^(.-):(%w+)$")
+		if name and name == f.n then return N(amount) end
+	end
+end
+
+-- A kill's damage on the boss is its full health, for the wipes before and after it
+local function Learn(g, record)
+	if record.k ~= 1 or record.e == 0 then return end
+	local damage = BossDamage(record)
+	if not damage or damage <= 0 then return end
+	g.logMax = g.logMax or {}
+	g.logMax[record.e] = math.floor(damage)
+end
+
+function Logs.BossHealth(e)
+	local g = ns.G()
+	return g and g.logMax and g.logMax[e] or BOSS_HEALTH[e]
+end
+
+-- Health left at the end of a pull, as a percent: what the game gave, else full health less the damage
+-- the boss took. nil when neither is known.
+function Logs.BossLeft(f)
+	if not f or f.e == 0 then return nil end
+	if f.k == 1 then return 0 end
+	if f.hp then return f.hp end
+	local max, damage = Logs.BossHealth(f.e), BossDamage(f)
+	if not max or max <= 0 or not damage then return nil end
+	return math.max(0, math.min(100, (1 - damage / max) * 100))
+end
+
+function Logs.Phase(e, left)
+	local marks = PHASES[e]
+	if not marks or not left then return nil end
+	local phase = 1
+	for _, mark in ipairs(marks) do
+		if left < mark then phase = phase + 1 end
+	end
+	return phase
+end
+
 local function Keep(g, record)
 	g.logs[record.id] = record
+	Learn(g, record)
 	Prune(g)
 	version = version + 1
 	ns.Fire("LOGS")
@@ -708,7 +763,9 @@ local function Finish(job)
 	-- A copy at least as full from someone else came first
 	if job.sharer ~= ns.Me() and Fuller(g, record) then return end
 	Keep(g, record)
-	Offer(g, record, job.sharer, job.rank)
+	-- Our meter lost part of the pull, as when another addon reset it: wait for a fuller copy
+	local partial = job.reset or ((job.size or 0) >= 5 and #job.order < job.size * 0.75)
+	Offer(g, record, partial and "" or job.sharer, job.rank)
 end
 
 -- The open visit's trash ids are saved, so a logout, a reload or a crash in the raid still sends them
@@ -837,11 +894,32 @@ ns.On("ENCOUNTER_START", function(id, name, difficulty, size)
 	if not InRaidZone() or ns.IsSecret(id) or ns.IsSecret(name) then return end
 	local zone, _, _, map = Zone()
 	local sharer = Logs.Sharer()
+	local guids = Members()
+	local size = 0
+	for _ in pairs(guids) do size = size + 1 end
 	fight = Empty({ boss = true, e = tonumber(id) or 0, n = Plain(name, 80), d = tonumber(difficulty), s = tonumber(size), a = ns.Now(), started = GetTime(),
-		z = zone or "?", m = map, w = WithAddon(), guids = Members(), sharer = sharer, rank = Rank(sharer) })
+		z = zone or "?", m = map, w = WithAddon(), guids = guids, size = size, sharer = sharer, rank = Rank(sharer) })
 end)
 
-ns.On("ENCOUNTER_END", function(id, _, _, _, success, status)
+-- What the game handed over at the last encounter's end, to check how it gives the boss's health
+local function Shape(status, extra)
+	local shape = { t = type(status), secret = ns.IsSecret(status) or nil, extra = extra }
+	if type(status) == "table" and not shape.secret then
+		shape.n = #status
+		local first = status[1]
+		if type(first) == "table" and not ns.IsSecret(first) then
+			shape.fields = {}
+			for k, v in pairs(first) do
+				shape.fields[#shape.fields + 1] = tostring(k) .. "=" .. (ns.IsSecret(v) and "secret" or tostring(v))
+			end
+		end
+	end
+	return shape
+end
+
+ns.On("ENCOUNTER_END", function(id, _, _, _, success, status, ...)
+	local ok, shape = pcall(Shape, status, select("#", ...))
+	if ok and ns.db then ns.db.encounterEnd = shape end
 	if not fight or ns.IsSecret(id) or fight.e ~= (tonumber(id) or -1) then return end
 	local job = fight
 	fight = nil
@@ -900,7 +978,10 @@ local function Visit()
 	end
 end
 
-ns.On("DAMAGE_METER_RESET", function() seen = 0 end)
+ns.On("DAMAGE_METER_RESET", function()
+	seen = 0
+	if fight then fight.reset = true end
+end)
 
 -- The combat log file. The game names each file by the time logging started, so turning it on as a raid
 -- is entered and off once it has been left a while gives each raid a file of its own. Running back
@@ -1281,7 +1362,11 @@ function Logs.Open(f)
 				local dt, spell, amount, over, hp, flags, src = part:match("^(%w*),(%w*),(%w*),(%w*),(%w*),(%w*),(.*)$")
 				if dt then
 					flags = N(flags)
-					d.hits[#d.hits + 1] = { dt = N(dt) / 10, spell = N(spell), amount = N(amount), over = N(over), hp = hp ~= "" and N(hp) or nil, avoid = flags % 2 == 1, deadly = flags >= 2, src = src }
+					spell = N(spell)
+					-- Recorded before swings were named: a hit with an attacker and no spell is melee
+					if spell == 0 and src ~= "" and flags < 4 then spell = 6603 end
+					d.hits[#d.hits + 1] = { dt = N(dt) / 10, spell = spell, amount = N(amount), over = N(over), hp = hp ~= "" and N(hp) or nil,
+						avoid = flags % 2 == 1, deadly = flags % 4 >= 2, world = flags >= 4 and src or nil, src = src }
 				end
 			end
 		end

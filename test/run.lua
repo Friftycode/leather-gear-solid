@@ -4494,6 +4494,29 @@ do
 		end
 	end
 
+	-- Boss health left: Forever gives none at an encounter's end, so it comes from the damage the boss took
+	do
+		local gB = B.ns.G()
+		local function Boss(by, e, name, at, k, damage)
+			local r = { by = by, f = 1, a = at, l = 200, z = "Onyxia's Lair", e = e, n = name, k = k, p = "Alda Stonefield;Brom Ashdown", c = "LI", v = { d = "a,a" }, t = now - 20, en = name .. ":" .. LB.B36(damage) }
+			r.id = LB.IdOf(r)
+			return r
+		end
+		local ony = Boss("Alda Stonefield", 1084, "Onyxia", now - 600, 0, 3050644)
+		LB.Receive(ony, "Alda Stonefield")
+		local left = LB.BossLeft(gB.logs[ony.id])
+		check("logs: Onyxia's health left comes from the damage she took, as the combat log shows it", left and math.abs(left - 49.5) < 0.1 and LB.Phase(1084, left) == 2)
+		check("logs: and her phases by health", LB.Phase(1084, 70) == 1 and LB.Phase(1084, 30) == 3)
+		local kill = Boss("Alda Stonefield", 4201, "Test Boss", now - 500, 1, 1000000)
+		local wipeTest = Boss("Alda Stonefield", 4201, "Test Boss", now - 450, 0, 600000)
+		LB.Receive(wipeTest, "Alda Stonefield")
+		check("logs: a boss never killed has no health left to show", LB.BossLeft(gB.logs[wipeTest.id]) == nil)
+		LB.Receive(kill, "Alda Stonefield")
+		check("logs: a kill teaches the boss's full health, so its wipes show what was left", math.abs((LB.BossLeft(gB.logs[wipeTest.id]) or 0) - 40) < 0.01)
+		gB.logs[ony.id], gB.logs[kill.id], gB.logs[wipeTest.id] = nil, nil, nil
+		gB.logMax[4201] = nil
+	end
+
 	-- Deaths are cut to what guildmates accept: the newest whole, the oldest without their hits
 	do
 		local job = { e = 0, a = now - 600, l = 400, z = "Barrow Deeps", n = "Trash", who = {}, order = {}, taken = {}, deaths = {}, enemies = {} }
