@@ -17,6 +17,9 @@ calls them. Where a rank may do the thing, the addon opens the game's own guild 
 | Invite to the guild | `C_GuildInfo.Invite` | GuildOS (direct call, secure macro, chat line and saved macro all refused) |
 | Message of the day, guild information | `C_GuildInfo.SetMOTD`, `SetInfoText` | GuildOS (#377) |
 
+There is no `COMBAT_LOG_EVENT_UNFILTERED` for addons: the raid logs read the game's damage meter instead
+(see Works).
+
 The guild slash commands (`/gpromote`, `/gdemote`, `/gremove`, `/ginvite`, `/gmotd`) are not registered on
 Forever, so a secure macro button cannot run them either (DragonGildMaster). A popup of the game's own
 (`StaticPopup_Show`) opened by an addon runs its accept with the addon's taint, so it is refused too.
@@ -32,6 +35,10 @@ Forever, so a secure macro button cannot run them either (DragonGildMaster). A p
 | Send guild or officer chat | `C_ChatInfo.SendChatMessage(text, "GUILD")` | from a key press or a click |
 | Whisper, group invite | `ChatFrame_SendTell(name)`, `C_PartyInfo.InviteUnit(name)` | the bare name, surname and all |
 | Addon messages | `C_ChatInfo.SendAddonMessage(prefix, text, "GUILD")` | not in a chat lockdown |
+| Fight numbers | `C_DamageMeter.GetAvailableCombatSessions`, `GetCombatSessionFromID`, `GetCombatSessionSourceFromID` | the game's own meter; every value is secret until the fight is over for the player |
+| Last hits before a death | `C_DeathRecap.GetRecapEvents`, `GetRecapMaxHealth` | by the recap id the meter's Deaths list gives; the first event is the killing blow |
+| Boss health at a wipe | `ENCOUNTER_END`, 6th argument | `remainingHealthPercent` per boss unit; `UnitHealth` of a boss is always secret |
+| The combat log file | `LoggingCombat(true)` | ignored for about ten seconds after a loading screen, reports the new state late, five calls in ten seconds for all addons together |
 | Open the game's guild window | `ToggleGuildFrame()` | not in combat; nothing else of that window is touched, or it taints |
 | The guild key | `SetOverrideBindingClick` | not in combat. Not used: the key is left to the game |
 

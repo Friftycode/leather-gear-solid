@@ -2808,6 +2808,7 @@ do
 		rows.map.button.text:SetText(ui.map ~= false and "On" or "Off")
 		rows.bank.button.text:SetText(ui.bankShare ~= false and "On" or "Off")
 		rows.groups.button.text:SetText(ui.groupNotice ~= false and "On" or "Off")
+		rows.combatLog.button.text:SetText(ns.Logs.FileOn() and "On" or "Off")
 		rows.key.button.text:SetText(capturing and "Press a key ..." or UI.ToggleKey() or "Not set")
 		rows.key.note:SetText(capturing and "Press the key now. Esc keeps the one you have." or keyNote or KEY_NOTE)
 		if not main:HasFocus() then main:SetText(ui.main or "") end
@@ -2865,6 +2866,11 @@ do
 			UI.Refresh()
 		end)
 		rows.alerts.note:SetText("A box and a sound for the officers' alerts, and reminders about your wishlist around a lock.")
+		rows.combatLog = SettingRow(page, left, Y(5), colW, "Combat log in raids", function()
+			ns.Logs.SetFileOn(not ns.Logs.FileOn())
+			UI.Refresh()
+		end)
+		rows.combatLog.note:SetText("Turns the game's combat log on in raids, a file for each raid, for Warcraft Logs. See Raids, Raid logs.")
 
 		rows.map = SettingRow(page, right, Y(1), colW, "Guildmates on the world map", function()
 			ns.db.ui.map = ns.db.ui.map == false

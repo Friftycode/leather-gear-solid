@@ -9,6 +9,8 @@ Open it with /lgs, the minimap button or a key you choose under Settings. Only y
 - Raid teams of 10, 20 and 40, with every place's role, class, spec and player, and the raids each player is already saved to.
 - Raid nights with a start and end time, sign-ups and attendance. Only your own addon can answer for you.
 - Gear check with item level, missing enchants, an Armory link and where each raider's Onyxia key is.
+- Raid logs: every pull is recorded from the game's own damage meter and shared with the guild, one log per raid group, so four 10-man groups are four logs. See damage, healing, damage taken, deaths with their last hits, dispels and interrupts, and what went wrong on a wipe.
+- The combat log turns on by itself when you enter a raid, a file for each raid, ready to upload to Warcraft Logs.
 
 ## Loot
 

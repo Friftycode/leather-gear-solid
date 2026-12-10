@@ -18,6 +18,8 @@ Open it with `/lgs`, the minimap button or a key you set under Settings.
 - Raid teams of 10, 20 and 40 with roles, specs and raid leads. Each player's line shows which raids they are already saved to.
 - Raid nights with sign-ups and attendance.
 - Gear check: item level, empty slots, missing enchants and the Onyxia key.
+- Raid logs: each pull read from the game's own damage meter and shared with the guild, one log per raid group. Damage, healing, damage taken, deaths with their last hits, dispels, interrupts, and a short account of each wipe.
+- The game's combat log turns itself on in raids, a file per raid, for Warcraft Logs.
 
 **Loot**
 - Wishlists ranked by number. The lowest number in the raid wins; ties roll, or go to whoever has had the least loot if the officers choose that.

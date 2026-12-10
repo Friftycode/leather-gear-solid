@@ -627,7 +627,7 @@ local listed, marked = Listed()
 check("the left list holds the pages of the picked tab", listed == 6 and marked == "members")
 check("there is a name tab for every group and one for the settings", #rawget(window, "tabs") == 5)
 rawget(window, "strip"):SetTab(2) Run(1)
-check("a name tab opens its own pages, the loot pages among the raid ones", Group() == "Raids" and Listed() == 7)
+check("a name tab opens its own pages, the loot pages among the raid ones", Group() == "Raids" and Listed() == 8)
 rawget(window, "strip"):SetTab(5) Run(1)
 check("the last name tab is the settings", A.ns.db.ui.page == "settings" and Listed() == 0)
 A.ns.UI.Open("members") Run(1)
@@ -644,14 +644,14 @@ check("the heading of the list folds it", Listed() == 0)
 Heads()[1]:Click() Run(1)
 check("and opens it again", Listed() == 6)
 A.ns.UI.Open("roster") Run(1)
-check("the raid tab lists its pages under three headings, Raid, Loot and Instances", #Heads() == 3 and Listed() == 7)
+check("the raid tab lists its pages under four headings, Raid, Loot, Instances and Logs", #Heads() == 4 and Listed() == 8)
 Heads()[2]:Click() Run(1)
-check("a heading folds its own part and leaves the others", Listed() == 4)
+check("a heading folds its own part and leaves the others", Listed() == 5)
 A.ns.UI.Open("settings") Run(1)
 check("the settings keep a heading and no list", #Heads() == 1 and Listed() == 0)
 A.ns.UI.Open("roster") Run(1)
 Heads()[2]:Click() Run(1)
-check("and the part opens again", Listed() == 7)
+check("and the part opens again", Listed() == 8)
 local outside, placed = {}, 0
 for _, c in ipairs({ A, B }) do
 	local W, H = c.ns.UI.CONTENT_W, c.ns.UI.CONTENT_H
@@ -4259,6 +4259,368 @@ do
 	check("bugfix: officers whose notes differ swap them, not only the newer ones", A.ns.Store.Note("Edda Marsh") == "Older note A lacks")
 	E.ns.G().notes["Edda Marsh"], A.ns.G().notes["Edda Marsh"] = nil, nil
 	A.ns.Store.SetNote("Cira Vale", "") Run(10)
+end
+-- Raid logs
+do
+	local LA, LB = A.ns.Logs, B.ns.Logs
+	-- The game's damage meter: sessions by id, each meter type a list of { name, guid, class, total }
+	local function Meter(c, sessions)
+		c.env.C_DamageMeter = {
+			GetAvailableCombatSessions = function()
+				local out = {}
+				for id, s in pairs(sessions) do out[#out + 1] = { sessionID = id, name = "", durationSeconds = s.dur } end
+				table.sort(out, function(a, b) return a.sessionID < b.sessionID end)
+				return out
+			end,
+			GetCombatSessionFromID = function(id, kind)
+				local s = sessions[id]
+				if not s then return nil end
+				if c.meterSecret then return { totalAmount = { secret = true }, combatSources = {} } end
+				local list, total = {}, 0
+				for _, src in ipairs(s[kind] or {}) do
+					list[#list + 1] = { name = src[1], sourceGUID = src[2], classFilename = src[3], totalAmount = src[4], deathRecapID = src.recap, deathTimeSeconds = src.at, sourceCreatureID = src.npc }
+					total = total + (src[4] or 0)
+				end
+				return { combatSources = list, totalAmount = total, maxAmount = 0, durationSeconds = s.dur }
+			end,
+			GetCombatSessionSourceFromID = function(id, kind, guid)
+				for _, src in ipairs(sessions[id] and sessions[id][kind] or {}) do
+					if src[2] == guid then
+						local spells = {}
+						for _, sp in ipairs(src.spells or {}) do spells[#spells + 1] = { spellID = sp[1], totalAmount = sp[2], isAvoidable = sp[3] == true, isDeadly = sp[4] == true } end
+						return { combatSpells = spells, totalAmount = src[4] }
+					end
+				end
+				return { combatSpells = {} }
+			end,
+		}
+	end
+	local recaps = {
+		[71] = { max = 5000, events = {
+			{ timestamp = 100.0, spellId = 1302766, amount = 2968, overkill = 900, currentHP = 0, sourceName = "Chillhowl", avoidable = true },
+			{ timestamp = 98.5, spellId = 6603, amount = 1500, overkill = 0, currentHP = 2968, sourceName = "Chillhowl" } } },
+	}
+	A.env.C_DeathRecap = {
+		HasRecapEvents = function(id) return recaps[id] ~= nil end,
+		GetRecapEvents = function(id) return recaps[id] and recaps[id].events end,
+		GetRecapMaxHealth = function(id) return recaps[id] and recaps[id].max end,
+	}
+	local guidA, guidB, guidP, boss = "Player-77-0001", "Player-77-0002", "Player-77-0009", "Creature-0-1-2-3-4-250060-0"
+	local kill = { dur = 180,
+		[0] = { { "Alda Stonefield", guidA, "WARLOCK", 300000, spells = { { 686, 200000 }, { 172, 100000 } } }, { "Brom Ashdown", guidB, "PRIEST", 20000 },
+			{ "Pug Person-12", guidP, "MAGE", 250000, spells = { { 133, 250000 } } }, { "Chillhowl", boss, "", 5000, npc = 250060 } },
+		[2] = { { "Brom Ashdown", guidB, "PRIEST", 150000, spells = { { 2061, 150000 } } } },
+		[4] = { { "Brom Ashdown", guidB, "PRIEST", 30000 } },
+		[5] = { { "Pug Person-12", guidP, "MAGE", 2 } },
+		[6] = { { "Brom Ashdown", guidB, "PRIEST", 3 } },
+		[7] = { { "Alda Stonefield", guidA, "WARLOCK", 40000, spells = { { 1302766, 30000, true }, { 6603, 10000 } } }, { "Pug Person-12", guidP, "MAGE", 9000, spells = { { 1302766, 9000, true } } } },
+		[8] = { { "Alda Stonefield", guidA, "WARLOCK", 30000, spells = { { 1302766, 30000, true } } } },
+		[9] = { { "Pug Person-12", guidP, "MAGE", 0, recap = 71, at = 95.5 } },
+		[10] = { { "Chillhowl", boss, "", 570000, npc = 250060 } },
+	}
+	local sessions = {}
+	Meter(A, sessions)
+	A.env.InCombatLockdown = function() return A.combat == true end
+	-- Which prefixes A's messages go under
+	local prefixes, plainSend = {}, A.env.C_ChatInfo.SendAddonMessage
+	A.env.C_ChatInfo.SendAddonMessage = function(prefix, ...)
+		prefixes[prefix] = (prefixes[prefix] or 0) + 1
+		return plainSend(prefix, ...)
+	end
+	A.inRaid = true
+	A.env.GetInstanceInfo = function() return "Barrow Deeps", "raid", 14, "Normal", 10, 0, false, 2856 end
+	Event(A, "PLAYER_ENTERING_WORLD") Run(2)
+	check("logs: the meter's sessions from before the raid are not taken in", LA.Seen() == 0)
+	Event(A, "ENCOUNTER_START", 3001, "Chillhowl", 14, 10)
+	sessions[1] = kill
+	A.combat = true
+	Event(A, "ENCOUNTER_END", 3001, "Chillhowl", 14, 10, 1, { { creatureID = 250060, creatureName = "Chillhowl", remainingHealthPercent = 0 } })
+	Run(5)
+	check("logs: nothing is read while the game still counts the fight", LA.Pending() == 1)
+	A.combat = false
+	A.meterSecret = true
+	Run(5)
+	check("logs: numbers the game still hides are waited for", LA.Pending() == 1)
+	A.meterSecret = false
+	Run(5)
+	check("logs: the kill is read once the numbers show", LA.Pending() == 0)
+	local rec
+	for _, f in pairs(A.ns.G().logs or {}) do if f.e == 3001 then rec = f end end
+	check("logs: a kill keeps its boss, place, result and length", rec ~= nil and rec.n == "Chillhowl" and rec.k == 1 and rec.hp == 0 and rec.z == "Barrow Deeps" and rec.l >= 0)
+	local o = rec and LA.Open(rec) or { names = {}, v = {}, spells = {}, deaths = {}, taken = {}, enemies = {} }
+	local index = {}
+	for i, name in ipairs(o.names) do index[name] = i end
+	check("logs: players only, by their names without the server, and no enemies", #o.names == 3 and index["Alda Stonefield"] and index["Pug Person"] and not index["Chillhowl"])
+	local a, b, p = index["Alda Stonefield"], index["Brom Ashdown"], index["Pug Person"]
+	check("logs: damage, healing and absorbs by player", a and o.v.d[a] == 300000 and o.v.d[p] == 250000 and o.v.h[b] == 150000 and o.v.b[b] == 30000)
+	check("logs: interrupts, dispels, damage taken and avoidable damage", p and o.v.i[p] == 2 and o.v.x[b] == 3 and o.v.t[a] == 40000 and o.v.v[a] == 30000)
+	check("logs: each player's top abilities", a and o.spells.d[a] and o.spells.d[a][1].id == 686 and o.spells.d[a][1].amount == 200000 and o.spells.d[a][2].id == 172)
+	local d = o.deaths[1]
+	check("logs: a death with its time, killing blow and the hit before", d and o.names[d.player] == "Pug Person" and d.at == 95.5 and d.hits[1].spell == 1302766
+		and d.hits[1].amount == 2968 and d.hits[1].over == 900 and d.hits[1].avoid and d.hits[2].dt == 1.5 and d.hits[2].hp == 59)
+	check("logs: what hit the raid, with the game's avoidable mark", o.taken[1] and o.taken[1].id == 1302766 and o.taken[1].amount == 39000 and o.taken[1].avoid)
+	check("logs: damage on the boss", o.enemies[1] and o.enemies[1].name == "Chillhowl" and o.enemies[1].amount == 570000)
+	check("logs: classes by player", o.classes[a] == "WARLOCK" and o.classes[p] == "MAGE")
+	Run(40)
+	local copy = rec and B.ns.G().logs and B.ns.G().logs[rec.id]
+	check("logs: alone in a raid, our addon shares each pull with the guild", copy ~= nil and copy.t == rec.t)
+	check("logs: and the guild reads the same numbers", copy and LB.Open(copy).v.d[1] == 300000)
+	check("logs: logs go under a prefix of their own, so loot and awards never wait behind them", (prefixes.LGSolidLogs or 0) > 0 and A.ns.Comm.Waiting() == 0 and LA.Waiting() == 0)
+
+	-- A wipe: the boss's health left, as the game tells it at the end
+	Event(A, "ENCOUNTER_START", 3001, "Chillhowl", 14, 10)
+	sessions[2] = { dur = 75, [0] = { { "Alda Stonefield", guidA, "WARLOCK", 90000 } }, [9] = { { "Alda Stonefield", guidA, "WARLOCK", 0, at = 70 } } }
+	Event(A, "ENCOUNTER_END", 3001, "Chillhowl", 14, 10, 0, { { creatureID = 250060, creatureName = "Chillhowl", remainingHealthPercent = 0.34 } })
+	Run(5)
+	local wipe
+	for _, f in pairs(A.ns.G().logs) do if f.e == 3001 and f.k == 0 then wipe = f end end
+	check("logs: a wipe keeps the boss's health left, given as a fraction or a percent", wipe ~= nil and wipe.hp == 34)
+	check("logs: health left is the healthiest boss of a council", LA.HealthLeft({ { remainingHealthPercent = 20 }, { remainingHealthPercent = 45 } }) == 45
+		and LA.HealthLeft({ { remainingHealthPercent = { secret = true } } }) == nil and LA.HealthLeft(nil) == nil)
+	check("logs: the wipe takes only its own session", wipe and LA.Open(wipe).v.d[1] == 90000 and #LA.Open(wipe).deaths == 1)
+
+	-- Trash: each pull outside a boss fight added into one record for the visit
+	Event(A, "PLAYER_REGEN_DISABLED") Run(3)
+	sessions[3] = { dur = 30, [0] = { { "Alda Stonefield", guidA, "WARLOCK", 50000 } } }
+	Event(A, "PLAYER_REGEN_ENABLED") Run(5)
+	Event(A, "PLAYER_REGEN_DISABLED") Run(3)
+	sessions[4] = { dur = 20, [0] = { { "Alda Stonefield", guidA, "WARLOCK", 30000 }, { "Brom Ashdown", guidB, "PRIEST", 1000 } } }
+	Event(A, "PLAYER_REGEN_ENABLED") Run(5)
+	local trash, trashCount = nil, 0
+	for _, f in pairs(A.ns.G().logs) do if f.e == 0 then trash, trashCount = f, trashCount + 1 end end
+	check("logs: trash pulls add up in one record", trashCount == 1 and trash.np == 2 and LA.Open(trash).v.d[1] == 80000 and #LA.Open(trash).names == 2)
+	check("logs: and stay unsent while we are still in the raid", not (B.ns.G().logs or {})[trash and trash.id or ""])
+	A.inRaid = false
+	Event(A, "ZONE_CHANGED_NEW_AREA") Run(40)
+	check("logs: leaving the raid sends its trash", trash ~= nil and (B.ns.G().logs or {})[trash.id] ~= nil)
+
+	-- A wipe the game still hides when the raid releases and runs back keeps its numbers
+	A.inRaid = true
+	Event(A, "ZONE_CHANGED_NEW_AREA") Run(5)
+	Event(A, "ENCOUNTER_START", 3002, "Elder Tangleclaw", 14, 10)
+	sessions[5] = { dur = 60, [0] = { { "Alda Stonefield", guidA, "WARLOCK", 70000 } } }
+	A.meterSecret = true
+	Event(A, "ENCOUNTER_END", 3002, "Elder Tangleclaw", 14, 10, 0, { { creatureID = 250061, creatureName = "Elder Tangleclaw", remainingHealthPercent = 51 } })
+	Run(3)
+	A.inRaid = false
+	Event(A, "ZONE_CHANGED_NEW_AREA") Run(5)
+	A.inRaid = true
+	Event(A, "ZONE_CHANGED_NEW_AREA") Run(5)
+	A.meterSecret = false
+	Run(5)
+	local runBack
+	for _, f in pairs(A.ns.G().logs) do if f.e == 3002 then runBack = f end end
+	check("logs: a wipe read after a run back still has its numbers", runBack ~= nil and runBack.hp == 51 and LA.Open(runBack).v.d[1] == 70000)
+	A.inRaid = false
+	Event(A, "ZONE_CHANGED_NEW_AREA") Run(5)
+
+
+	-- One log per raid: groups by place and players; a pull two players shared is shown once
+	local g = A.ns.G()
+	local saved = g.logs
+	local now = A.ns.Now()
+	local function R(id, by, z, e, at, names, k)
+		local v = {}
+		for i = 1, #names do v[i] = "a" end
+		return { id = id, t = now, by = by, f = 1, a = at, l = 120, z = z, e = e, n = e == 0 and "Trash" or ("Boss " .. e), k = k, p = table.concat(names, ";"), c = ("W"):rep(#names), v = { d = table.concat(v, ",") } }
+	end
+	local g1, g2, g3 = {}, {}, {}
+	for i = 1, 10 do g1[i], g2[i] = "Alpha" .. i, "Bravo" .. i end
+	for i = 1, 20 do g3[i] = "Hyjal" .. i end
+	g.logs = {
+		x1 = R("x1", "Alpha1", "Barrow Deeps", 3001, now - 3000, g1, 1),
+		x2 = R("x2", "Bravo1", "Barrow Deeps", 3001, now - 2990, g2, 0),
+		x3 = R("x3", "Alpha2", "Barrow Deeps", 3001, now - 2980, g1, 1),
+		x4 = R("x4", "Hyjal1", "Hyjal Summit", 4001, now - 1000, g3, 1),
+		x5 = R("x5", "Alpha1", "Barrow Deeps", 3002, now - 2500, g1, 0),
+	}
+	local raids = LA.Raids()
+	local byFirst = {}
+	for _, r in ipairs(raids) do byFirst[r.fights[1] and r.fights[1].by or "?"] = r end
+	check("logs: four 10-man groups in one raid at once are separate logs, a 20-man is one", #raids == 3)
+	check("logs: a pull shared by two players in the group shows once", byFirst.Alpha1 and #byFirst.Alpha1.fights == 2 and byFirst.Alpha1.kills == 1 and byFirst.Alpha1.wipes == 1)
+	check("logs: the newest raid comes first", raids[1] and raids[1].z == "Hyjal Summit" and raids[1].size == 20)
+	g.logs = saved
+
+	-- Anything odd from a changed addon is dropped
+	local good = { t = now, by = "Alda Stonefield", f = 1, a = now - 60, l = 30, z = "Barrow Deeps", e = 1, n = "Boss", p = "A;B", c = "WM", v = { d = "1,2" } }
+	good.id = LA.IdOf(good)
+	check("logs: a sound record is kept", LA.Clean(good) ~= nil)
+	local function Bad(field, value)
+		local r = {}
+		for k, v in pairs(good) do r[k] = v end
+		r[field] = value
+		return LA.Clean(r) == nil
+	end
+	check("logs: a record with a made-up id, a future start or long text is dropped", Bad("id", "a b") and Bad("a", now + 5000) and Bad("p", ("x"):rep(5000)) and Bad("v", { d = "1;2" }) and Bad("k", 7) and Bad("f", 2))
+	check("logs: escape codes, a stamp far ahead or someone else's name on the id are dropped", Bad("n", "|cffff0000Red|r") and Bad("p", "A;B\n") and Bad("t", now + 900) and Bad("by", "Brom Ashdown"))
+	local ahead = {}
+	for k, v in pairs(good) do ahead[k] = v end
+	ahead.a = now + 5000
+	ahead.id = LA.IdOf(ahead)
+	check("logs: a start far ahead is dropped under its own id too", LA.Clean(ahead) == nil)
+
+	-- Only the author changes a record. A copy never gives way to an emptier one, nor to another group's.
+	do
+		local gB = B.ns.G()
+		local function Rec(by, e, at, names, k)
+			local d = {}
+			for i = 1, #names do d[i] = "a" end
+			local r = { by = by, f = 1, a = at, l = 100, z = "Barrow Deeps", e = e, n = e == 0 and "Trash" or ("Boss " .. e), k = k, p = table.concat(names, ";"), c = ("W"):rep(#names), v = names[1] and { d = table.concat(d, ",") } or {}, t = now - 30 }
+			r.id = LA.IdOf(r)
+			return r
+		end
+		local mine = Rec("Alda Stonefield", 4101, now - 900, { "Alda Stonefield", "Brom Ashdown", "Cira Vale" }, 1)
+		LB.Receive(mine, "Alda Stonefield")
+		local forged = Rec("Alda Stonefield", 4101, now - 900, { "Alda Stonefield" }, 1)
+		forged.t = now
+		LB.Receive(forged, "Cira Vale")
+		check("logs: a guildmate cannot overwrite someone else's record", gB.logs[mine.id] and LB.Players(gB.logs[mine.id]) == 3)
+		LB.Receive(forged, "Alda Stonefield")
+		check("logs: its author can", gB.logs[mine.id] and LB.Players(gB.logs[mine.id]) == 1)
+		gB.logs[mine.id] = nil
+		local own = Rec("Brom Ashdown", 4102, now - 800, { "Alda Stonefield", "Brom Ashdown", "Cira Vale" }, 0)
+		gB.logs[own.id] = own
+		LB.Receive(Rec("Cira Vale", 4102, now - 799, {}, 0), "Cira Vale")
+		check("logs: our full copy of a pull stays when an empty copy arrives", gB.logs[own.id] ~= nil)
+		LB.Receive(Rec("Dunn Harrow", 4102, now - 799, { "Alda Stonefield", "Brom Ashdown", "Cira Vale" }, 0), "Dunn Harrow")
+		check("logs: and gives way to one as full", gB.logs[own.id] == nil)
+		local ownTrash = Rec("Brom Ashdown", 0, now - 700, { "Brom Ashdown", "Cira Vale" }, nil)
+		gB.logs[ownTrash.id] = ownTrash
+		LB.Receive(Rec("Dunn Harrow", 0, now - 650, { "Pug One", "Pug Two", "Pug Three" }, nil), "Dunn Harrow")
+		check("logs: another group's trash in the same raid leaves ours alone", gB.logs[ownTrash.id] ~= nil)
+		for id, r in pairs(gB.logs) do
+			if r.e == 4101 or r.e == 4102 or (r.e == 0 and r.a >= now - 700) then gB.logs[id] = nil end
+		end
+	end
+
+	-- Deaths are cut to what guildmates accept: the newest whole, the oldest without their hits
+	do
+		local job = { e = 0, a = now - 600, l = 400, z = "Barrow Deeps", n = "Trash", who = {}, order = {}, taken = {}, deaths = {}, enemies = {} }
+		job.who["Alda Stonefield"] = { class = "L", v = { d = 1000 }, sp = {} }
+		job.order[1] = "Alda Stonefield"
+		for i = 1, 120 do
+			local hits = {}
+			for h = 1, 5 do hits[h] = { dt = h, spell = 1302766, amount = 2968, over = 0, hp = 50, flags = 1, src = "A Very Long Creature Name Here" } end
+			job.deaths[i] = { name = "Alda Stonefield", at = i, hits = hits }
+		end
+		local r = LA.Pack(job)
+		r.t = now
+		local o = LA.Open(r)
+		check("logs: a long trash visit's deaths fit what guildmates accept", #(r.x or "") <= 12000 and LA.Clean(r) ~= nil and o.deaths[#o.deaths].hits[1] ~= nil)
+	end
+
+	-- Catching up: a guildmate who missed the raid asks when opening the page
+	local dunn = E.ns.G()
+	local had = rec and dunn.logs and dunn.logs[rec.id] ~= nil
+	dunn.logs = {}
+	E.ns.Logs.Ask() Run(80)
+	check("logs: a guildmate who lacks a raid's logs is sent them", had and rec and dunn.logs[rec.id] ~= nil and wipe and dunn.logs[wipe.id] ~= nil)
+
+	-- The page
+	A.ns.UI.Open("logs") Run(2)
+	local state = A.ns.logsPage.State()
+	check("logs: the page opens on the newest raid's last boss pull", state.raid ~= nil and state.fight ~= nil)
+	-- The kill with three players, so every view has rows to draw
+	state.fight, state.pick = rec and rec.id, rec
+	for _, view in ipairs({ "summary", "damage", "healing", "taken", "deaths", "dispels", "interrupts" }) do
+		A.ns.db.ui.logs.view = view
+		A.ns.UI.Refresh() Run(1)
+	end
+	A.ns.db.ui.logs.taken = "abilities"
+	A.ns.UI.Refresh() Run(1)
+	state.player = "Alda Stonefield"
+	A.ns.db.ui.logs.view = "damage"
+	A.ns.UI.Refresh() Run(1)
+	state.fight = "all"
+	A.ns.db.ui.logs.view = "summary"
+	A.ns.UI.Refresh() Run(1)
+	check("logs: every view draws without errors", not ERRORS)
+	A.env.IsInRaid = function() return true end
+	state.fight, state.player = rec and rec.id, nil
+	A.ns.db.ui.logs.view = "damage"
+	A.ns.UI.Refresh() Run(1)
+	A.ns.logsPage.Report()
+	check("logs: Report posts the view's top players in raid chat", A.said and A.said[2] == "RAID" and A.said[1]:find("Damage, Chillhowl", 1, true) and A.said[1]:find("Alda Stonefield 300.0k", 1, true))
+	state.player = "Brom Ashdown"
+	A.ns.db.ui.logs.view = "healing"
+	A.ns.UI.Refresh() Run(1)
+	A.ns.logsPage.Report()
+	check("logs: a healer's report lists what the screen shows, absorbs included", A.said and A.said[1]:find("Brom Ashdown, healing", 1, true) and A.said[1]:find("Absorbs 30.0k", 1, true))
+	state.player = nil
+	A.env.IsInRaid = function() return false end
+
+	-- The combat log file: on in a raid, kept through a run back, off once the raid is left
+	A.env.LoggingCombat = function(on)
+		if on ~= nil then A.logging = on end
+		return A.logging == true
+	end
+	A.env.GetCVar = function() return "0" end
+	A.env.SetCVar = function(k, v) A.cvar = { k, v } end
+	-- In a group, as raids are: leaving the group ends the raid's file
+	A.env.IsInGroup = function() return true end
+	A.inRaid = true
+	Event(A, "PLAYER_ENTERING_WORLD") Run(5)
+	check("logs: no start in the first seconds after a loading screen", A.logging ~= true)
+	Run(12)
+	local files = #(A.ns.db.logFiles or {})
+	check("logs: entering a raid turns the combat log on, with advanced logging", A.logging == true and files == 1 and A.cvar and A.cvar[1] == "advancedCombatLogging" and A.cvar[2] == "1")
+	check("logs: the file is listed by the minute its name starts with", (A.ns.db.logFiles[1].file or ""):find("^WoWCombatLog%-%d%d%d%d%d%d_%d%d%d%d$") ~= nil)
+	A.inRaid = false
+	Event(A, "ZONE_CHANGED_NEW_AREA") Run(120)
+	check("logs: a run back from the graveyard keeps the same file", A.logging == true)
+	A.inRaid = true
+	Event(A, "PLAYER_ENTERING_WORLD") Run(20)
+	check("logs: back in the same raid, no new file", A.logging == true and #A.ns.db.logFiles == files)
+	A.inRaid = false
+	Event(A, "ZONE_CHANGED_NEW_AREA") Run(960)
+	check("logs: a while after leaving, the combat log goes off", A.logging == false and A.ns.db.logState == nil)
+	A.logging = true
+	Run(120)
+	check("logs: logging someone turned on by hand outside a raid is left alone", A.logging == true)
+	A.logging = false
+	LA.SetFileOn(false)
+	A.inRaid = true
+	Event(A, "PLAYER_ENTERING_WORLD") Run(20)
+	check("logs: with the setting off, no combat log in raids", A.logging == false)
+	LA.SetFileOn(true) Run(2)
+	check("logs: turning it back on in a raid starts it", A.logging == true and #A.ns.db.logFiles == files + 1)
+	-- A stop the game refuses is tried again, not forgotten
+	local refuse = 1
+	A.env.LoggingCombat = function(on)
+		if on == false and refuse > 0 then
+			refuse = refuse - 1
+			return nil
+		end
+		if on ~= nil then A.logging = on end
+		return A.logging == true
+	end
+	LA.SetFileOn(false) Run(3)
+	check("logs: a refused stop keeps the log's state", A.logging == true and A.ns.db.logState ~= nil)
+	Run(20)
+	check("logs: and stops it on the next try", A.logging == false and A.ns.db.logState == nil)
+	LA.SetFileOn(true) Run(3)
+	-- Quick clicks on the setting make one call to the game
+	local calls = 0
+	A.env.LoggingCombat = function(on)
+		calls = calls + 1
+		if on ~= nil then A.logging = on end
+		return A.logging == true
+	end
+	for _ = 1, 4 do
+		LA.SetFileOn(not LA.FileOn())
+		Run(0.5)
+	end
+	Run(3)
+	check("logs: quick clicks on the setting make no more than a stop and a start", calls <= 2 and LA.FileOn() and A.logging == true)
+	A.inRaid = false
+	A.env.IsInGroup = function() return false end
+	Event(A, "ZONE_CHANGED_NEW_AREA") Run(960)
+	A.env.LoggingCombat = nil
+	A.env.C_ChatInfo.SendAddonMessage = plainSend
+	A.env.C_DamageMeter = nil
+	A.env.InCombatLockdown = function() return false end
+	check("logs: no lua errors", not ERRORS)
 end
 check("no lua errors at end", not ERRORS)
 -- Then a changed addon, an older version, a second character or an away officer, each in its

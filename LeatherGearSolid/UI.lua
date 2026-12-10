@@ -796,7 +796,8 @@ end
 local confirm
 -- An addon cannot open a web page, so the link stands selected in a box to copy from
 local copyBox
-function UI.Copy(title, link)
+-- note: what the box says under the text, when it is not a link for the browser
+function UI.Copy(title, link, note)
 	if not copyBox then
 		copyBox = CreateFrame("Frame", "LeatherGearSolidCopy", UIParent)
 		copyBox:SetSize(420, 104)
@@ -830,6 +831,7 @@ function UI.Copy(title, link)
 	end
 	copyBox.link = link
 	copyBox.title:SetText(title)
+	copyBox.note:SetText(note or "Press Ctrl+C to copy, then paste it in your browser.")
 	copyBox:ClearAllPoints()
 	copyBox:SetPoint("CENTER", _G.LeatherGearSolidFrame or UIParent, "CENTER", 0, 40)
 	copyBox:Show()
@@ -1633,7 +1635,7 @@ function UI.KeyName(key)
 	return (Down(IsAltKeyDown) and "ALT-" or "") .. (Down(IsControlKeyDown) and "CTRL-" or "") .. (Down(IsShiftKeyDown) and "SHIFT-" or "") .. key
 end
 
-for _, signal in ipairs({ "GUIDE", "OPTIONS", "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW" }) do
+for _, signal in ipairs({ "GUIDE", "OPTIONS", "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW", "LOGS" }) do
 	ns.Listen(signal, UI.Refresh)
 end
 ns.Listen("INFLOW", function()
