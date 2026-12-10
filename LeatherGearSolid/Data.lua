@@ -2,7 +2,7 @@ local _, ns = ...
 
 -- Loot known before it drops. The boss is named where players have reported the drop; the rest
 -- only by raid. Fourth field: dropped there in Classic, not yet reported from Forever's Onyxia.
-ns.SEED_VERSION = 6
+ns.SEED_VERSION = 7
 ns.SEED = {
 	{ 17966, "Onyxia Hide Backpack", "Onyxia's Lair" },
 	{ 17068, "Deathbringer", "Onyxia's Lair" },
@@ -32,6 +32,8 @@ ns.SEED = {
 	{ 22393, "Codex: Prayer of Shadow Protection", "Onyxia's Lair" },
 	{ 22890, "Tome of Frost Ward V", "Onyxia's Lair" },
 	{ 22891, "Grimoire of Shadow Ward IV", "Onyxia's Lair" },
+	{ 21106, "Draconic for Dummies", "Onyxia's Lair", true },
+	{ 21108, "Draconic for Dummies", "Onyxia's Lair", true },
 	{ 280872, "Grimstitch Pants", "Tier 1 set" },
 	{ 280875, "Grimstitch Gloves", "Tier 1 set" },
 	{ 280876, "Grimstitch Spaulders", "Tier 1 set" },

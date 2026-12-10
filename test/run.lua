@@ -3607,6 +3607,10 @@ do
 	check("guide: what the game files hold comes with it: map, creatures, items and spells", hyjal.mi == 2981 and hyjal.b[13].n == "The Wild King"
 		and hyjal.b[13].npc == 250079 and hyjal.b[13].it[1] == 268967 and hyjal.b[13].ab ~= nil and raids[1].b[1].npc == 259867)
 	check("guide: the raid list is worked out once and kept", Guide.Raids() == raids)
+	local chill = raids[1].b[1]
+	check("guide: Chillhowl's snowball (Snowlder Toss) is told as the hit it is, with a tip to step off it, and no knockback",
+		chill.ab:find("snowball", 1, true) ~= nil and chill.ab:find("knocks back", 1, true) == nil and chill.dp:find("snowball", 1, true) ~= nil
+		and chill.ab:find("Furious Smash", 1, true) ~= nil)
 	local byKey = {}
 	for _, boss in ipairs(raids[1].b) do byKey[boss.id] = boss.n end
 	check("guide: a boss keeps its record number when the order changes, so officers' texts stay on it", byKey["barrow/4"] == "Ravus and Darlissa" and byKey["barrow/6"] == "Well of Sorrow"
