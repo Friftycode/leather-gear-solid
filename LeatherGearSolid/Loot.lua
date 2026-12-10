@@ -32,7 +32,36 @@ local function InRaidInstance()
 	return inside and kind == "raid"
 end
 
-function ns.AddDrop(id, byHand)
+-- The boss a drop came from: the creature looted, else the boss killed in the last few minutes.
+-- Named as the raid guide names it, so the guide can list the drop under that boss.
+local BOSS_LOOT = 600
+local lastKill
+
+local function GuideName(npc, name)
+	for _, raid in ipairs(ns.Guide and ns.Guide.Raids() or {}) do
+		for _, boss in ipairs(raid.b) do
+			if (npc and boss.npc == npc) or (name and boss.n == name) then return boss.n end
+		end
+	end
+	return name
+end
+
+for _, event in ipairs({ "ENCOUNTER_END", "BOSS_KILL" }) do
+	ns.On(event, function(_, name, _, _, success)
+		if event == "ENCOUNTER_END" and success ~= 1 then return end
+		if type(name) == "string" and name ~= "" and not ns.IsSecret(name) then lastKill = { n = GuideName(nil, name), t = ns.Now() } end
+	end)
+end
+
+local function SourceNpc(slot)
+	if type(GetLootSourceInfo) ~= "function" then return nil end
+	local ok, guid = pcall(GetLootSourceInfo, slot)
+	if not ok or type(guid) ~= "string" or ns.IsSecret(guid) then return nil end
+	local kind, _, _, _, _, npc = strsplit("-", guid)
+	return (kind == "Creature" or kind == "Vehicle") and tonumber(npc) or nil
+end
+
+function ns.AddDrop(id, byHand, npc)
 	local now = ns.Now()
 	for _, d in ipairs(ns.drops) do
 		if d.item == id and now - d.t < SAME_DROP then return end
@@ -40,20 +69,26 @@ function ns.AddDrop(id, byHand)
 	local place = GetInstanceInfo and GetInstanceInfo() or ""
 	table.insert(ns.drops, 1, { item = id, t = now })
 	if #ns.drops > 60 then table.remove(ns.drops) end
-	Store.Learn(id, (not byHand and place ~= "") and place or "Added by hand")
+	local boss = npc and GuideName(npc)
+	if not boss and lastKill and now - lastKill.t < BOSS_LOOT then boss = lastKill.n end
+	if byHand or place == "" then
+		Store.Learn(id, "Added by hand")
+	else
+		Store.Learn(id, place, type(boss) == "string" and boss or nil)
+	end
 	ns.Fire("DROP", id)
 end
 
-local function Seen(link)
+local function Seen(link, npc)
 	if not link or ns.IsSecret(link) or not InRaidInstance() then return end
 	local id = ns.ItemID(link)
-	if id and (Quality(id, link) or 0) >= MIN_QUALITY then ns.AddDrop(id) end
+	if id and (Quality(id, link) or 0) >= MIN_QUALITY then ns.AddDrop(id, nil, npc) end
 end
 
 ns.On("LOOT_READY", function()
 	for slot = 1, GetNumLootItems() do
 		local ok, link = pcall(GetLootSlotLink, slot)
-		if ok then Seen(link) end
+		if ok then Seen(link, SourceNpc(slot)) end
 	end
 end)
 ns.On("START_LOOT_ROLL", function(rollID)

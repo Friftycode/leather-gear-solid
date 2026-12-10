@@ -134,6 +134,16 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 	env.GetServerTime = function() return BASE + math.floor(clock) end
 	env.time, env.date = function(t) if type(t) == "table" then return os.time(t) end return env.GetServerTime() end, os.date
 	env.UnitName = function(u) if u == "player" then return first, surname end end
+	-- The class the roster gives this player; a test may set c.class
+	env.UnitClass = function(u)
+		if u ~= "player" then return nil end
+		local class = c.class
+		for _, r in ipairs(roster or {}) do
+			if not class and r[1] == full then class = r[3] end
+		end
+		class = class or "Warrior"
+		return class, class:upper()
+	end
 	env.IsInGuild = function() return guild ~= nil end
 	env.GetGuildInfo = function() return guild, "Rank" .. rankIndex, rankIndex end
 	env.GetNumGuildMembers = function() return #roster end
@@ -149,7 +159,14 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 	-- Known recipes, by spell ID
 	c.spells = {}
 	env.IsPlayerSpell = function(id) return c.spells[id] == true end
-	env.GetItemInfoInstant = function(id) return id, "Armor", "Cloth", "INVTYPE_HEAD", 134400 end
+	-- A test may set c.itemInstant to give an item its own kind, slot, icon and class numbers
+	env.GetItemInfoInstant = function(id)
+		if c.itemInstant then
+			local r = { c.itemInstant(id) }
+			if r[1] then return unpack(r) end
+		end
+		return id, "Armor", "Cloth", "INVTYPE_HEAD", 134400
+	end
 	env.INVTYPE_HEAD = "Head"
 	local version = ADDON_VERSION or "test"
 	env.GetAddOnMetadata = function() return version end

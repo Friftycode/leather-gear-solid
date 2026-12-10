@@ -858,6 +858,7 @@ do
 
 	do
 		local pick, bosses, detail, model, roleChips, roleText, entranceView, mapView, viewChips, spotChips, floorPick, worldButton
+		local paneChips, tactics, lootPane, lootList, lootMine, lootCount
 		local raidChips, floorChips = {}, {}
 		local VIEWS = { { "bosses", "Bosses" }, { "entrance", "Entrance" }, { "map", "Map" } }
 		local state = { boss = nil, spot = 1, floor = 1 }
@@ -918,6 +919,103 @@ do
 			return text
 		end
 
+		-- What a class can wear and wield at 60. Armor and weapons by the item's class and subclass
+		-- numbers, which the game knows before the item itself is loaded.
+		local ARMOR = { WARRIOR = 4, PALADIN = 4, HUNTER = 3, SHAMAN = 3, ROGUE = 2, DRUID = 2, PRIEST = 1, MAGE = 1, WARLOCK = 1 }
+		local SHIELD = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+		local RELIC = { [7] = "PALADIN", [8] = "DRUID", [9] = "SHAMAN" }
+		local WEAPONS = {
+			WARRIOR = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 16, 18 },
+			PALADIN = { 0, 1, 4, 5, 6, 7, 8 },
+			HUNTER = { 0, 1, 2, 3, 6, 7, 8, 10, 13, 15, 16, 18 },
+			ROGUE = { 2, 3, 4, 7, 13, 15, 16, 18 },
+			PRIEST = { 4, 10, 15, 19 },
+			SHAMAN = { 0, 1, 4, 5, 10, 13, 15 },
+			MAGE = { 7, 10, 15, 19 },
+			WARLOCK = { 7, 10, 15, 19 },
+			DRUID = { 4, 5, 10, 13, 15 },
+		}
+		local TOKENS = { Warden = { HUNTER = true, MAGE = true, DRUID = true }, Sentinel = { PALADIN = true, ROGUE = true, PRIEST = true },
+			Harbinger = { WARRIOR = true, SHAMAN = true, WARLOCK = true } }
+		local TOKEN_NAMES = { Warden = "Hunter, Mage, Druid", Sentinel = "Paladin, Rogue, Priest", Harbinger = "Warrior, Shaman, Warlock" }
+		-- Order on the list: armor from head to feet, then jewelry, then weapons; tokens and the rest last
+		local SLOT_ORDER = { INVTYPE_HEAD = 1, INVTYPE_SHOULDER = 2, INVTYPE_CLOAK = 3, INVTYPE_CHEST = 4, INVTYPE_ROBE = 4, INVTYPE_WRIST = 5,
+			INVTYPE_HAND = 6, INVTYPE_WAIST = 7, INVTYPE_LEGS = 8, INVTYPE_FEET = 9, INVTYPE_NECK = 10, INVTYPE_FINGER = 11, INVTYPE_TRINKET = 12,
+			INVTYPE_2HWEAPON = 13, INVTYPE_WEAPON = 14, INVTYPE_WEAPONMAINHAND = 15, INVTYPE_WEAPONOFFHAND = 16, INVTYPE_SHIELD = 17,
+			INVTYPE_HOLDABLE = 18, INVTYPE_RANGED = 19, INVTYPE_RANGEDRIGHT = 19, INVTYPE_THROWN = 19, INVTYPE_RELIC = 20 }
+		local weaponSets = {}
+		for class, list in pairs(WEAPONS) do
+			weaponSets[class] = {}
+			for _, sub in ipairs(list) do weaponSets[class][sub] = true end
+		end
+
+		local function Instant(id)
+			local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+			if not fn then return end
+			local ok, _, kind, subName, loc, _, classID, subID = pcall(fn, id)
+			if ok then return kind, subName, loc, classID, subID end
+		end
+
+		local function Token(id)
+			local name = ns.Item(id)
+			for word in pairs(TOKENS) do
+				if name:find("of the " .. word, 1, true) and name:find("^Corrupted ") then return word end
+			end
+		end
+
+		-- true, false, or nil when the game cannot tell yet
+		local function CanUse(id, class)
+			if not class then return nil end
+			local word = Token(id)
+			if word then return TOKENS[word][class] == true end
+			local known = ns.seedInfo[id]
+			if known then return known[2]:upper() == class end
+			local _, _, loc, classID, subID = Instant(id)
+			if classID == 4 then
+				if subID == 6 then return SHIELD[class] == true end
+				if RELIC[subID] then return RELIC[subID] == class end
+				if subID and subID >= 1 and subID <= 4 and loc ~= "INVTYPE_CLOAK" then return subID <= (ARMOR[class] or 1) end
+				return true
+			elseif classID == 2 then
+				return subID ~= nil and weaponSets[class] and weaponSets[class][subID] == true or false
+			end
+			return nil
+		end
+
+		local function LootLine(id, class)
+			local word = Token(id)
+			if word then return "Tier token: " .. TOKEN_NAMES[word], CanUse(id, class) end
+			local _, subName, loc = Instant(id)
+			local slot = ns.Slot(id)
+			if slot == "" and loc and loc ~= "" then slot = _G[loc] or "" end
+			local kind = (type(subName) == "string" and subName ~= "" and subName ~= "Miscellaneous" and subName ~= slot) and subName or nil
+			local line = slot ~= "" and (kind and (slot .. ", " .. kind) or slot) or (kind or ns.SourceText(id))
+			return line, CanUse(id, class)
+		end
+
+		local function MyClass()
+			if type(UnitClass) ~= "function" then return nil end
+			local _, class = UnitClass("player")
+			return type(class) == "string" and class or nil
+		end
+
+		local function OnWish(id)
+			for _, have in ipairs(Store.List(ns.Me())) do
+				if have == id then return true end
+			end
+			return false
+		end
+
+		local function ToggleWish(id)
+			if OnWish(id) then
+				Store.Remove(id)
+			else
+				local ok, why = Store.Add(id)
+				if not ok and why then ns.Print(why) end
+			end
+			UI.Refresh()
+		end
+
 		local function Refresh()
 			local raid = Current()
 			if pick then
@@ -926,7 +1024,7 @@ do
 			end
 			for id, chip in pairs(raidChips) do UI.Lit(chip, raid ~= nil and raid.id == id) end
 			local view = View()
-			for key, chip in pairs(viewChips) do UI.Lit(chip, key == view) end
+			viewChips:Select(view)
 			bosses:SetShown(view == "bosses")
 			detail:SetShown(view == "bosses")
 			entranceView:SetShown(view == "entrance")
@@ -955,34 +1053,44 @@ do
 				detail.name:SetText(picked.n)
 				if model then model:Show3D(picked) end
 				local role = Role()
-				for key, chip in pairs(roleChips) do
-					UI.Lit(chip, key == role)
-					chip:SetOn(picked[key] ~= nil)
-				end
-				Fit(roleText, picked[role])
-				-- Items with a version per faction (Head of Onyxia) are named once
-				local names, named = {}, {}
-				for _, id in ipairs(picked.it or {}) do
-					local name, _, quality = ns.Item(id)
+				roleChips:Select(role)
+				for key, chip in pairs(roleChips.buttons) do chip:SetOn(picked[key] ~= nil) end
+				Fit(roleText, picked[role] or "No tips written for this role yet.")
+				Part(detail.abilitiesHead, detail.abilities, picked.ab, roleText)
+
+				-- Loot: items with a version per faction (Head of Onyxia) are listed once
+				local class, only = MyClass(), Ui().usable == true
+				local items, named, shown = {}, {}, 0
+				for _, id in ipairs(Guide.Loot(raid, picked)) do
+					local name, link, quality, icon = ns.Item(id)
 					if not named[name] then
 						named[name] = true
-						local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
-						names[#names + 1] = (color and color.hex or "") .. name .. (color and color.hex and "|r" or "")
+						local line, usable = LootLine(id, class)
+						if not (only and usable == false) then
+							local wished = OnWish(id)
+							items[#items + 1] = { id = id, tip = id, link = link, icon = icon, name = name, order = SLOT_ORDER[select(3, Instant(id)) or ""] or (Token(id) and 30 or 40),
+								item = (wished and "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t " or "") .. ns.ItemText(id),
+								itemSub = usable == false and ("|cffd05a4a" .. line .. "|r") or line, wished = wished,
+								tipLines = { "|cff948a78Shift-click: link in chat.  Ctrl-click: try on.  Alt-click: wishlist.|r" } }
+						end
+						shown = shown + 1
 					end
 				end
-				local last = Part(detail.abilitiesHead, detail.abilities, picked.ab, roleText)
-				-- Loot is listed as far as the page goes, with a count of the rest
-				local function High(text) return text:IsShown() and (tonumber((text:GetHeight())) or 14) or 0 end
-				local used = 64 + High(roleText) + (detail.abilities:IsShown() and (32 + High(detail.abilities)) or 0) + 32
-				local high = tonumber((detail:GetHeight()))
-				if not high or high <= 0 then high = 427 end
-				local fits = math.max(1, math.floor((high - used - 4) / 16))
-				if #names > fits then
-					local more = #names - (fits - 1)
-					for k = #names, fits, -1 do names[k] = nil end
-					names[#names + 1] = ("|cff948a78and %d more|r"):format(more)
-				end
-				Part(detail.lootHead, detail.loot, #names > 0 and table.concat(names, "\n") or nil, last)
+				table.sort(items, function(a, b)
+					if a.order ~= b.order then return a.order < b.order end
+					return a.name < b.name
+				end)
+				if state.lootFor ~= picked.id then state.lootFor, lootList.offset = picked.id, 0 end
+				lootList.empty:SetText(shown == 0 and "No loot known for this boss yet. It fills in once your guild has looted the boss with the addon on."
+					or ("None of the %d items fit a %s. Untick the box to see them all."):format(shown, class and (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class] or class:lower()) or "your class"))
+				lootList:SetData(items)
+				lootCount:SetText(only and shown > 0 and ("%d of %d"):format(#items, shown) or (shown == 1 and "1 item" or ("%d items"):format(shown)))
+				lootMine:SetChecked(only)
+				paneChips.buttons.loot.text:SetText(("Loot (%d)"):format(shown))
+				local pane = Ui().pane == "loot" and "loot" or "tactics"
+				paneChips:Select(pane)
+				tactics:SetShown(pane == "tactics")
+				lootPane:SetShown(pane == "loot")
 			elseif view == "entrance" then
 				local spots = raid.e or {}
 				state.spot = math.min(state.spot, math.max(1, #spots))
@@ -1053,16 +1161,13 @@ do
 					x = x + width + 6
 				end
 			end
-			viewChips = {}
-			for i, v in ipairs(VIEWS) do
-				local chip = UI.Button(page, v[2], 86, 22, "chip")
-				chip:SetPoint("TOPRIGHT", -PAD - (#VIEWS - i) * 90, -8)
-				chip:SetScript("OnClick", function()
-					Ui().view = v[1]
-					UI.Refresh()
-				end)
-				viewChips[v[1]] = chip
-			end
+			local views = {}
+			for i, v in ipairs(VIEWS) do views[i] = { key = v[1], text = v[2] } end
+			viewChips = UI.Segments(page, views, 92, 24, function(key)
+				Ui().view = key
+				UI.Refresh()
+			end)
+			viewChips:SetPoint("TOPRIGHT", -PAD, -7)
 			local top = 40
 
 			local listW = 220
@@ -1092,27 +1197,39 @@ do
 			if model then model:SetPoint("CENTER") end
 			local textX = modelW + 16
 			local textW = W - listW - PAD * 2 - textX
-			roleChips = {}
-			for i, role in ipairs(Guide.ROLES) do
-				local chip = UI.Button(detail, role[2], 84, 22, "chip")
-				chip:SetPoint("TOPLEFT", textX + (i - 1) * 90, -30)
-				chip:SetScript("OnClick", function()
-					Ui().role = role[1]
-					UI.Refresh()
-				end)
-				roleChips[role[1]] = chip
-			end
-			roleText = UI.Text(detail, "body", C.text)
-			roleText:SetPoint("TOPLEFT", textX, -64)
+			local ROLE_ICONS = {
+				tk = { "groupfinder-icon-role-large-tank", "UI-LFG-RoleIcon-Tank", "roleicon-tiny-tank" },
+				hl = { "groupfinder-icon-role-large-heal", "UI-LFG-RoleIcon-Healer", "roleicon-tiny-healer" },
+				dp = { "groupfinder-icon-role-large-dps", "UI-LFG-RoleIcon-DPS", "roleicon-tiny-dps" },
+			}
+			local roles = {}
+			for i, role in ipairs(Guide.ROLES) do roles[i] = { key = role[1], text = role[2], atlas = ROLE_ICONS[role[1]] } end
+			roleChips = UI.Segments(detail, roles, math.min(110, math.floor(textW / #roles)), 26, function(key)
+				Ui().role = key
+				UI.Refresh()
+			end)
+			paneChips = UI.Segments(detail, { { key = "tactics", text = "Tactics" }, { key = "loot", text = "Loot" } }, math.floor(textW / 2), 26, function(key)
+				Ui().pane = key
+				UI.Refresh()
+			end)
+			paneChips:SetPoint("TOPLEFT", textX, -30)
+			tactics = CreateFrame("Frame", nil, detail)
+			tactics:SetPoint("TOPLEFT", textX, -64)
+			tactics:SetPoint("BOTTOMRIGHT")
+			roleChips:SetParent(tactics)
+			roleChips:ClearAllPoints()
+			roleChips:SetPoint("TOPLEFT", 0, 0)
+			roleText = UI.Text(tactics, "body", C.text)
+			roleText:SetPoint("TOPLEFT", 0, -36)
 			roleText:SetWidth(textW)
 			roleText:SetJustifyH("LEFT")
 			roleText:SetJustifyV("TOP")
 			if roleText.SetSpacing then roleText:SetSpacing(3) end
 			local function Section(title, anchor)
-				local head = UI.Text(detail, "bold", C.accent)
+				local head = UI.Text(tactics, "bold", C.accent)
 				head:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -14)
 				head:SetText(title)
-				local text = UI.Text(detail, "body", C.sec)
+				local text = UI.Text(tactics, "body", C.sec)
 				text:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -4)
 				text:SetWidth(textW)
 				text:SetJustifyH("LEFT")
@@ -1121,7 +1238,49 @@ do
 				return head, text
 			end
 			detail.abilitiesHead, detail.abilities = Section("Abilities", roleText)
-			detail.lootHead, detail.loot = Section("Loot", detail.abilities)
+
+			lootPane = CreateFrame("Frame", nil, detail)
+			lootPane:SetPoint("TOPLEFT", textX, -62)
+			lootPane:SetSize(textW, H - top - 62)
+			local okBox, box = pcall(CreateFrame, "CheckButton", nil, lootPane, "UICheckButtonTemplate")
+			if not okBox or not box then box = CreateFrame("CheckButton", nil, lootPane) end
+			box:SetSize(24, 24)
+			box:SetPoint("TOPLEFT", -3, 1)
+			box:SetScript("OnClick", function()
+				Ui().usable = not Ui().usable or nil
+				lootList.offset = 0
+				UI.Refresh()
+			end)
+			lootMine = box
+			local boxLabel = UI.Text(lootPane, "body", C.sec)
+			boxLabel:SetPoint("LEFT", box, "RIGHT", 2, 0)
+			boxLabel:SetText("Only what my class can use")
+			lootCount = UI.Text(lootPane, "small", C.muted)
+			lootCount:SetPoint("TOPRIGHT", -2, -6)
+			lootList = UI.Table(lootPane, textW, H - top - 62 - 28, {
+				{ key = "icon", w = 28, icon = true },
+				{ key = "item", sub = true },
+				{ key = "wish", w = 58 },
+			}, 34, {
+				noHeader = true,
+				empty = "No loot known for this boss yet.",
+				build = function(row)
+					row.wish = UI.Button(row, "Wish", 58, 22, "ghost")
+					row.wish:SetPoint("RIGHT", -8, 0)
+					row.wish:SetScript("OnClick", function() if row.data then ToggleWish(row.data.id) end end)
+				end,
+				fill = function(row, d)
+					row.wish:SetText(d.wished and "Remove" or "Wish")
+					row.wish:SetOn(Store.CanEdit(nil) and true or false)
+				end,
+				onClick = function(d)
+					local link = d.link or select(2, ns.Item(d.id)) or ("item:" .. d.id)
+					if IsAltKeyDown and IsAltKeyDown() then return ToggleWish(d.id) end
+					if HandleModifiedItemClick then pcall(HandleModifiedItemClick, link) end
+				end,
+			})
+			lootList:SetPoint("TOPLEFT", 0, -28)
+			UI.Box(lootList, { 0, 0, 0, 0.25 }, C.line)
 			local mapH = H - top - 34
 			entranceView = MapView(page, W - PAD * 2, mapH)
 			entranceView:SetPoint("TOPLEFT", PAD, -top)
@@ -1172,6 +1331,7 @@ do
 			worldButton:SetPoint("BOTTOMRIGHT", -PAD, 4)
 			worldButton:SetScript("OnClick", function(self) if self.go then self.go() end end)
 			ns.guidePage = { bosses = bosses, detail = detail, roleText = roleText, roleChips = roleChips, model = model, entrance = entranceView,
+				panes = paneChips, loot = lootList, lootMine = lootMine, lootCount = lootCount, wished = OnWish,
 				map = mapView, set = SetRaid, view = function(v) Ui().view = v UI.Refresh() end, pick = function(id) state.boss = id UI.Refresh() end }
 		end
 

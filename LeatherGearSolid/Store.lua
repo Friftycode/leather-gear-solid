@@ -568,10 +568,26 @@ local function SendCatalog(list)
 	end
 end
 
-function Store.Learn(item, source)
+-- A source known by its raid alone may gain the boss, once: "Hyjal Summit" to "Hyjal Summit, Bandalar".
+-- Never another boss, so two guildmates who name different ones cannot swap it back and forth.
+local function Bossless(s)
+	return type(s) == "string" and s ~= "" and s ~= "Added by hand" and not s:find(", ", 1, true)
+end
+Store.Bossless = Bossless
+
+function Store.Learn(item, source, boss)
 	local g = ns.G()
-	if not g or g.catalog[item] then return end
-	g.catalog[item] = { t = ns.Now(), s = Store.Trim(source, 40) or "" }
+	if not g then return end
+	local have = g.catalog[item]
+	if have then
+		if not boss or not Bossless(have.s) then return end
+		local s = Store.Trim(have.s .. ", " .. boss, 40)
+		if not s or s == have.s then return end
+		-- Newer, so the guild's catalogs ask for it and take the boss
+		have.s, have.t = s, math.max(ns.Now(), have.t + 1)
+	else
+		g.catalog[item] = { t = ns.Now(), s = Store.Trim(boss and (source .. ", " .. boss) or source, 40) or "" }
+	end
 	newCatalog[#newCatalog + 1] = { i = item, t = g.catalog[item].t, s = g.catalog[item].s }
 	ns.Debounce("catalog", 5, function()
 		SendCatalog(newCatalog)
@@ -2318,7 +2334,13 @@ local function OnCatalog(g, m, sender)
 			if have then
 				-- Two who learned the same drop on their own settle on one stamp, or they would ask
 				-- each other forever
-				if r.t > have.t then have.t = r.t end
+				if r.t > have.t then
+					have.t = r.t
+					local s = Trim(r.s, 40)
+					if Bossless(have.s) and s and s:sub(1, #have.s + 2) == have.s .. ", " then
+						have.s, changed = s, true
+					end
+				end
 			elseif n < room then
 				g.catalog[r.i] = { t = r.t, s = Trim(r.s, 40) or "" }
 				n, changed = n + 1, true

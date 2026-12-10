@@ -476,6 +476,26 @@ do
 		return cache
 	end
 
+	-- A boss's loot: the guide's list, then drops the guild has seen from that boss
+	function Guide.Loot(raid, boss)
+		local out, seen = {}, {}
+		for _, id in ipairs(boss.it or {}) do
+			if not seen[id] then seen[id], out[#out + 1] = true, id end
+		end
+		local g = ns.G()
+		local tail, place = ", " .. boss.n, raid.n:lower()
+		local learned = {}
+		for id, entry in pairs(g and g.catalog or {}) do
+			local s = entry.s or ""
+			if not seen[id] and not ns.SEED_GONE[id] and s:sub(-#tail) == tail and (s:find("Tier 1 token", 1, true) == 1 or s:lower():find(place, 1, true)) then
+				learned[#learned + 1] = id
+			end
+		end
+		table.sort(learned)
+		for _, id in ipairs(learned) do out[#out + 1] = id end
+		return out
+	end
+
 	function Guide.Raid(id)
 		for _, raid in ipairs(Guide.Raids()) do
 			if raid.id == id then return raid end

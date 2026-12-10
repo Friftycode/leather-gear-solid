@@ -161,6 +161,74 @@ function UI.Button(parent, text, width, height, style)
 	return b
 end
 
+-- One flat bar split into choices, the picked one gold and underlined. items: { key, text, atlas }.
+-- An atlas the client lacks is left out rather than drawn as a green box.
+function UI.Segments(parent, items, segW, height, onPick)
+	local bar = CreateFrame("Frame", nil, parent)
+	bar:SetSize(segW * #items, height)
+	UI.Box(bar, { 0, 0, 0, 0.45 }, C.line)
+	bar.buttons = {}
+	for i, item in ipairs(items) do
+		local b = CreateFrame("Button", nil, bar)
+		b:SetSize(segW, height)
+		b:SetPoint("LEFT", (i - 1) * segW, 0)
+		b.fill = b:CreateTexture(nil, "BACKGROUND")
+		b.fill:SetPoint("TOPLEFT", 1, -1)
+		b.fill:SetPoint("BOTTOMRIGHT", -1, 1)
+		b.fill:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.16)
+		b.fill:Hide()
+		b.mark = b:CreateTexture(nil, "ARTWORK")
+		b.mark:SetPoint("BOTTOMLEFT", 1, 1)
+		b.mark:SetPoint("BOTTOMRIGHT", -1, 1)
+		b.mark:SetHeight(2)
+		b.mark:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 1)
+		b.mark:Hide()
+		local hover = b:CreateTexture(nil, "HIGHLIGHT")
+		hover:SetAllPoints()
+		hover:SetColorTexture(1, 0.85, 0.4, 0.08)
+		if i > 1 then
+			local divider = UI.Line(b, C.line)
+			divider:SetWidth(1)
+			divider:SetPoint("TOPLEFT", 0, -4)
+			divider:SetPoint("BOTTOMLEFT", 0, 4)
+		end
+		b.text = UI.Text(b, "bold", C.sec)
+		b.text:SetText(item.text)
+		local atlas
+		for _, name in ipairs(item.atlas or {}) do
+			if not atlas and UI.HasAtlas(name) then atlas = name end
+		end
+		if atlas then
+			b.icon = b:CreateTexture(nil, "OVERLAY")
+			b.icon:SetSize(height - 8, height - 8)
+			UI.Atlas(b.icon, atlas)
+			local textW = tonumber((b.text:GetStringWidth())) or 0
+			b.icon:SetPoint("CENTER", -(textW / 2) - 2, 0)
+			b.text:SetPoint("LEFT", b.icon, "RIGHT", 4, 0)
+		else
+			b.text:SetPoint("CENTER", 0, 0)
+		end
+		b:SetScript("OnClick", function() onPick(item.key) end)
+		function b:SetOn(enabled)
+			self:SetEnabled(enabled)
+			self:SetAlpha(enabled and 1 or 0.4)
+		end
+		b.key = item.key
+		bar.buttons[item.key] = b
+	end
+	function bar:Select(key)
+		for k, b in pairs(self.buttons) do
+			local on = k == key
+			b.fill:SetShown(on)
+			b.mark:SetShown(on)
+			local c = on and C.accent or C.sec
+			b.text:SetTextColor(c[1], c[2], c[3])
+			b.lit = on
+		end
+	end
+	return bar
+end
+
 function UI.Lit(button, on, color)
 	if button.native then
 		-- Held PUSHED with its highlight font: the game's look for a pressed button, same text size

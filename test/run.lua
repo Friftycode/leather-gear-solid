@@ -3644,6 +3644,63 @@ do
 	for _, boss in ipairs(A.ns.Guide.Raid("hyjal").b) do if boss.n == "Fake boss" then fake = true end end
 	check("guide: a boss a member made up reaches no officer", not fake)
 end
+-- The raid guide's loot tab: every item in a list that scrolls, with icons and tooltips
+do
+	B.ns.UI.Open("instances") Run(1)
+	local page = B.ns.guidePage
+	page.view("bosses") page.set("hyjal") page.pick("hyjal/1") Run(1)
+	page.panes.buttons.loot:GetScript("OnClick")(page.panes.buttons.loot) Run(1)
+	-- A plate chest, a polearm and the rest cloth, each with an icon of its own
+	B.itemInstant = function(id)
+		if id == 278207 then return id, "Armor", "Plate", "INVTYPE_CHEST", 1001, 4, 4 end
+		if id == 278202 then return id, "Weapon", "Polearms", "INVTYPE_2HWEAPON", 1002, 2, 6 end
+		return id, "Armor", "Cloth", "INVTYPE_HEAD", 2000 + id % 100, 4, 1
+	end
+	B.ns.UI.Refresh() Run(1)
+	local list = page.loot.list
+	check("guide loot: a tab of its own, its count in the name", page.panes.buttons.loot.text:GetText() == "Loot (15)" and page.loot:IsShown())
+	local icons, tips = true, true
+	for _, d in ipairs(list) do
+		if not d.icon then icons = false end
+		if d.tip ~= d.id then tips = false end
+	end
+	check("guide loot: all fifteen listed, none hidden behind a count, each with its icon and tooltip", #list == 15 and icons and tips)
+	check("guide loot: sorted by slot, armor first, each with a line saying what it is", list[1].itemSub ~= nil and list[1].itemSub ~= "" and list[#list].id == 278202)
+	check("guide loot: what a priest cannot use says so in red", (function()
+		for _, d in ipairs(list) do if d.id == 278207 then return d.itemSub:find("|cffd05a4a", 1, true) == 1 end end
+	end)())
+	-- Brom is a priest: plate and polearms are not for him
+	page.lootMine:SetChecked(true)
+	page.lootMine:GetScript("OnClick")(page.lootMine) Run(1)
+	local plate = false
+	for _, d in ipairs(page.loot.list) do if d.id == 278207 or d.id == 278202 then plate = true end end
+	check("guide loot: only what my class can use, counted as some of all", not plate and #page.loot.list < 15 and page.lootCount:GetText():find(" of 15", 1, true) ~= nil)
+	page.lootMine:SetChecked(false)
+	page.lootMine:GetScript("OnClick")(page.lootMine) Run(1)
+	check("guide loot: and all again", #page.loot.list == 15)
+	local row = page.loot.rows[1]
+	local id = row.data.id
+	row.wish:GetScript("OnClick")(row.wish) Run(1)
+	check("guide loot: Wish puts it on my wishlist and the row says so", page.wished(id) and page.loot.rows[1].data.wished == true)
+	page.loot.rows[1].wish:GetScript("OnClick")(page.loot.rows[1].wish) Run(1)
+	check("guide loot: and Remove takes it off", not page.wished(id))
+	page.pick("hyjal/11") Run(1)
+	check("guide loot: a boss with no known loot says so", #page.loot.list == 0 and page.loot.empty:GetText():find("No loot known", 1, true) ~= nil
+		and page.panes.buttons.loot.text:GetText() == "Loot (0)")
+	-- A drop after a kill is learned with its boss, and the guide lists it under that boss for everyone
+	A.inRaid = true
+	Event(A, "ENCOUNTER_END", 3001, "Del'lynar Songwood", 0, 10, 1)
+	A.ns.AddDrop(278614) Run(30)
+	A.inRaid = false
+	check("guide loot: a drop after a kill is known with its boss", A.ns.G().catalog[278614].s == "Barrow Deeps, Del'lynar Songwood")
+	check("guide loot: the boss reaches a guildmate who knew the item by its raid alone", B.ns.G().catalog[278614].s == "Barrow Deeps, Del'lynar Songwood")
+	page.set("barrow") page.pick("barrow/7") Run(1)
+	check("guide loot: and the guide lists it under that boss", #page.loot.list == 1 and page.loot.list[1].id == 278614)
+	A.ns.Store.Learn(278614, "Barrow Deeps", "Sonya Darkhallow") Run(30)
+	check("guide loot: a boss once named is not swapped for another", A.ns.G().catalog[278614].s == "Barrow Deeps, Del'lynar Songwood" and B.ns.G().catalog[278614].s == "Barrow Deeps, Del'lynar Songwood")
+	page.panes.buttons.tactics:GetScript("OnClick")(page.panes.buttons.tactics) Run(1)
+	B.itemInstant = nil
+end
 -- Loot, How loot works: the rules as the officers set them, and an example that follows them
 do
 	local function Page(c)
