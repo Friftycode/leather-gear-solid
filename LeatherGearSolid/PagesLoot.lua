@@ -1060,6 +1060,7 @@ do
 
 				-- Loot: items with a version per faction (Head of Onyxia) are listed once
 				local class, only = MyClass(), Ui().usable == true
+				local canWish = Store.CanEdit(nil) and true or false
 				local items, named, shown = {}, {}, 0
 				for _, id in ipairs(Guide.Loot(raid, picked)) do
 					local name, link, quality, icon = ns.Item(id)
@@ -1071,7 +1072,8 @@ do
 							items[#items + 1] = { id = id, tip = id, link = link, icon = icon, name = name, order = SLOT_ORDER[select(3, Instant(id)) or ""] or (Token(id) and 30 or 40),
 								item = (wished and "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t " or "") .. ns.ItemText(id),
 								itemSub = usable == false and ("|cffd05a4a" .. line .. "|r") or line, wished = wished,
-								tipLines = { "|cff948a78Shift-click: link in chat.  Ctrl-click: try on.  Alt-click: wishlist.|r" } }
+								tipLines = { canWish and "|cff948a78Shift-click: link in chat.  Ctrl-click: try on.  Alt-click: wishlist.|r"
+									or "|cff948a78Shift-click: link in chat.  Ctrl-click: try on.|r" } }
 						end
 						shown = shown + 1
 					end
@@ -1270,12 +1272,16 @@ do
 					row.wish:SetScript("OnClick", function() if row.data then ToggleWish(row.data.id) end end)
 				end,
 				fill = function(row, d)
+					-- Gone while the lists are locked: the check beside the name still shows what is on it
 					row.wish:SetText(d.wished and "Remove" or "Wish")
-					row.wish:SetOn(Store.CanEdit(nil) and true or false)
+					row.wish:SetShown(Store.CanEdit(nil) and true or false)
 				end,
 				onClick = function(d)
 					local link = d.link or select(2, ns.Item(d.id)) or ("item:" .. d.id)
-					if IsAltKeyDown and IsAltKeyDown() then return ToggleWish(d.id) end
+					if IsAltKeyDown and IsAltKeyDown() then
+						if Store.CanEdit(nil) then ToggleWish(d.id) end
+						return
+					end
 					if HandleModifiedItemClick then pcall(HandleModifiedItemClick, link) end
 				end,
 			})
@@ -1331,7 +1337,7 @@ do
 			worldButton:SetPoint("BOTTOMRIGHT", -PAD, 4)
 			worldButton:SetScript("OnClick", function(self) if self.go then self.go() end end)
 			ns.guidePage = { bosses = bosses, detail = detail, roleText = roleText, roleChips = roleChips, model = model, entrance = entranceView,
-				panes = paneChips, loot = lootList, lootMine = lootMine, lootCount = lootCount, wished = OnWish,
+				panes = paneChips, loot = lootList, lootMine = lootMine, lootCount = lootCount, wished = OnWish, canUse = CanUse,
 				map = mapView, set = SetRaid, view = function(v) Ui().view = v UI.Refresh() end, pick = function(id) state.boss = id UI.Refresh() end }
 		end
 

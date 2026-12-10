@@ -3684,6 +3684,18 @@ do
 	check("guide loot: Wish puts it on my wishlist and the row says so", page.wished(id) and page.loot.rows[1].data.wished == true)
 	page.loot.rows[1].wish:GetScript("OnClick")(page.loot.rows[1].wish) Run(1)
 	check("guide loot: and Remove takes it off", not page.wished(id))
+	-- Locked: no Wish button on any row, and alt-click changes nothing
+	page.loot.rows[1].wish:GetScript("OnClick")(page.loot.rows[1].wish) Run(1)
+	local listed = page.loot.rows[1].data.id
+	A.ns.Store.SetLock(true) Run(15)
+	B.ns.UI.Refresh() Run(1)
+	local hidden = true
+	for _, r in ipairs(page.loot.rows) do if r:IsShown() and r.wish:IsShown() then hidden = false end end
+	check("guide loot: locked lists, no Wish button, and what is on the list still has its check", hidden and page.wished(listed) and page.loot.list[1].wished == true)
+	A.ns.Store.SetLock(false) Run(15)
+	B.ns.UI.Refresh() Run(1)
+	check("guide loot: unlocked, the buttons are back", page.loot.rows[1].wish:IsShown())
+	page.loot.rows[1].wish:GetScript("OnClick")(page.loot.rows[1].wish) Run(1)
 	page.pick("hyjal/11") Run(1)
 	check("guide loot: a boss with no known loot says so", #page.loot.list == 0 and page.loot.empty:GetText():find("No loot known", 1, true) ~= nil
 		and page.panes.buttons.loot.text:GetText() == "Loot (0)")
@@ -3699,6 +3711,46 @@ do
 	A.ns.Store.Learn(278614, "Barrow Deeps", "Sonya Darkhallow") Run(30)
 	check("guide loot: a boss once named is not swapped for another", A.ns.G().catalog[278614].s == "Barrow Deeps, Del'lynar Songwood" and B.ns.G().catalog[278614].s == "Barrow Deeps, Del'lynar Songwood")
 	page.panes.buttons.tactics:GetScript("OnClick")(page.panes.buttons.tactics) Run(1)
+	-- Who can use what at 60: every class against cloth to plate, shields, relics, each weapon and jewelry
+	local KINDS = {
+		cloth = { 4, 1, "INVTYPE_CHEST" }, leather = { 4, 2, "INVTYPE_CHEST" }, mail = { 4, 3, "INVTYPE_CHEST" }, plate = { 4, 4, "INVTYPE_CHEST" },
+		cloak = { 4, 1, "INVTYPE_CLOAK" }, ring = { 4, 0, "INVTYPE_FINGER" }, trinket = { 4, 0, "INVTYPE_TRINKET" }, offhand = { 4, 0, "INVTYPE_HOLDABLE" },
+		shield = { 4, 6, "INVTYPE_SHIELD" }, libram = { 4, 7, "INVTYPE_RELIC" }, idol = { 4, 8, "INVTYPE_RELIC" }, totem = { 4, 9, "INVTYPE_RELIC" },
+		axe = { 2, 0 }, axe2 = { 2, 1 }, bow = { 2, 2 }, gun = { 2, 3 }, mace = { 2, 4 }, mace2 = { 2, 5 }, polearm = { 2, 6 }, sword = { 2, 7 },
+		sword2 = { 2, 8 }, staff = { 2, 10 }, fist = { 2, 13 }, dagger = { 2, 15 }, thrown = { 2, 16 }, crossbow = { 2, 18 }, wand = { 2, 19 },
+	}
+	local CAN = {
+		WARRIOR = "cloth leather mail plate shield axe axe2 bow gun mace mace2 polearm sword sword2 staff fist dagger thrown crossbow",
+		PALADIN = "cloth leather mail plate shield libram axe axe2 mace mace2 polearm sword sword2",
+		HUNTER = "cloth leather mail axe axe2 bow gun polearm sword sword2 staff fist dagger thrown crossbow",
+		ROGUE = "cloth leather bow gun mace sword fist dagger thrown crossbow",
+		PRIEST = "cloth mace staff dagger wand",
+		SHAMAN = "cloth leather mail shield totem axe axe2 mace mace2 staff fist dagger",
+		MAGE = "cloth sword staff dagger wand",
+		WARLOCK = "cloth sword staff dagger wand",
+		DRUID = "cloth leather idol mace mace2 staff fist dagger",
+	}
+	local ids, n = {}, 0
+	for kind in pairs(KINDS) do n = n + 1 ids[kind] = 300900 + n end
+	B.itemInstant = function(id)
+		for kind, k in pairs(KINDS) do
+			if ids[kind] == id then return id, k[1] == 4 and "Armor" or "Weapon", kind, k[3] or "INVTYPE_WEAPON", 134400, k[1], k[2] end
+		end
+	end
+	local wrong = {}
+	for class, list in pairs(CAN) do
+		local can = {}
+		for kind in list:gmatch("%S+") do can[kind] = true end
+		for kind in pairs(KINDS) do
+			local everyone = kind == "cloak" or kind == "ring" or kind == "trinket" or kind == "offhand"
+			if page.canUse(ids[kind], class) ~= (can[kind] or everyone or false) then wrong[#wrong + 1] = class .. " " .. kind end
+		end
+	end
+	table.sort(wrong)
+	check("guide loot: each class can use what it can at 60: lower armor too, its weapons, shields and relics, and jewelry for all", #wrong == 0, table.concat(wrong, ", "))
+	check("guide loot: a tier token is for its three classes, a tier piece for its own",
+		page.canUse(279024, "DRUID") and page.canUse(279024, "MAGE") and not page.canUse(279024, "WARRIOR") and page.canUse(279026, "WARLOCK")
+		and page.canUse(280974, "DRUID") and not page.canUse(280974, "ROGUE"))
 	B.itemInstant = nil
 end
 -- Loot, How loot works: the rules as the officers set them, and an example that follows them
