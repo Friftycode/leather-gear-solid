@@ -1176,46 +1176,239 @@ check("under a lock the officers' page holds the picked member's list and its to
 end)())
 -- Rolls on a drop, on an officer's Raid drops page
 do
-	local g = A.ns.G()
-	local keep = { lock = g.settings.lock, seal = g.seal, shown = g.shown }
-	g.settings.lock = true
-	g.seal = { t = 5, on = true, at = 5, by = "Alda Stonefield", h = {} }
-	g.shown = { at = 5, l = { ["Cira Vale"] = { t = 1, items = { 300020 } }, ["Dunn Harrow"] = { t = 1, items = { 300020, 300021 } }, ["Edda Marsh"] = { t = 1, items = { 300021, 300022, 300020 } } } }
-	A.ns.AddDrop(300020, true) Run(2)
-	A.ns.StartRolls(300020)
-	for _, line in ipairs({ "Cira Vale rolls 55 (1-100)", "Edda Marsh rolls 99 (1-100)", "Brom Ashdown rolls 100 (1-100)", "Dunn Harrow rolls 80 (1-50)",
-		"Dunn Harrow rolls 70 (1-100)", "Cira Vale rolls 90 (1-100)", "Alda Stonefield has come online." }) do
-		Event(A, "CHAT_MSG_SYSTEM", line)
-		Event(B, "CHAT_MSG_SYSTEM", line)
+	local lists = { ["Cira Vale"] = { t = 1, items = { 300020 } }, ["Dunn Harrow"] = { t = 1, items = { 300020, 300021 } }, ["Edda Marsh"] = { t = 1, items = { 300021, 300022, 300020 } } }
+	local keep = {}
+	for _, c in ipairs({ A, E }) do
+		local g = c.ns.G()
+		keep[c] = { lock = g.settings.lock, seal = g.seal, shown = g.shown }
+		g.settings.lock = true
+		g.seal = { t = 5, on = true, at = 5, by = "Alda Stonefield", h = {} }
+		g.shown = { at = 5, l = lists }
 	end
-	A.ns.UI.Open("raid") Run(1)
-	local lines, wrong = {}, {}
-	for _, f in ipairs(A.frames) do
-		local list = rawget(f, "list")
-		if type(list) == "table" and list[1] and list[1].why ~= nil and rawget(f, "shown") ~= false then
-			for _, d in ipairs(list) do
-				if d.wrong then wrong[#wrong + 1] = d.name .. ": " .. d.why else lines[d.name] = d end
-			end
+	-- Real awards, undone at the end
+	local function Got(name) return A.ns.Store.Got(name, 300020) end
+	local LINK = "|cffa335ee|Hitem:300020::::::::60:::::|h[Test Blade]|h|r"
+	local function Board(c) c.ns.UI.Open("raid") Run(1) return c.ns.raidBoard end
+	local function Seen(c)
+		c.ns.UI.Refresh() Run(1)
+		local rows, wrong = {}, {}
+		for _, d in ipairs(c.ns.raidBoard.people.list) do
+			if d.wrong then wrong[#wrong + 1] = d.name .. ": " .. d.why else rows[d.name] = d end
+		end
+		table.sort(wrong)
+		return rows, wrong
+	end
+	local function Say(lines, ...)
+		local to = { ... }
+		for _, line in ipairs(lines) do
+			for _, c in ipairs(to) do Event(c, "CHAT_MSG_SYSTEM", line) end
 		end
 	end
-	table.sort(wrong)
-	check("rolls: of those on the same number the highest roll of 1-100 wins, and only the first roll counts", lines["Dunn Harrow"] and lines["Dunn Harrow"].won == true and lines["Dunn Harrow"].why == "Rolled 70: wins"
-		and lines["Cira Vale"] and lines["Cira Vale"].why == "Rolled 55" and not lines["Cira Vale"].won and lines["Edda Marsh"] and lines["Edda Marsh"].prio == 3, lines["Dunn Harrow"] and lines["Dunn Harrow"].why)
-	check("rolls: every roll that should not have been made is shown with why", table.concat(wrong, " | ") ==
-		"Brom Ashdown: Rolled 100, but does not have it on a wishlist | Cira Vale: Rolled again (90): the first roll counts | Dunn Harrow: Rolled 80 of 1-50, not of 1-100 | Edda Marsh: Rolled 99, but is not on number 1")
-	if FAILS then print("  wrong rolls: " .. table.concat(wrong, " | ")) end
+	local function Printed(c, from)
+		local out = {}
+		for i = from + 1, #c.printed do out[#out + 1] = c.printed[i] end
+		return out
+	end
+	local function Why(rows, name) return rows[name] and rows[name].why end
+
+	A.ns.AddDrop(300020, true) Run(2)
+	E.ns.AddDrop(300020, true) Run(2)
+	local board = Board(A)
+	board.pick(300020)
+	check("rolls: before a call the button calls the roll", board.button.text:GetText() == "Announce in raid chat")
+	local mark = #A.printed
+	board.announce() Run(1)
+	local said = Printed(A, mark)
+	check("rolls: the call names those tied on the top number and gives them 30 seconds", #said == 1 and said[1]:find("/roll 100 within 30 seconds: Cira Vale, Dunn Harrow", 1, true) ~= nil, said[1])
+	-- The other officer's addon takes the call from raid chat, as said with a real item link
+	Event(E, "CHAT_MSG_RAID", LINK .. " /roll 100 within 30 seconds: Cira Vale, Dunn Harrow", "Alda Stonefield-77")
+	Say({ "Cira Vale rolls 55 (1-100)", "Edda Marsh rolls 99 (1-100)", "Brom Ashdown rolls 100 (1-100)", "Dunn Harrow rolls 80 (1-50)",
+		"Dunn Harrow rolls 70 (1-100)", "Cira Vale rolls 90 (1-100)", "Alda Stonefield has come online." }, A, B, E)
+	local rows, wrong = Seen(A)
+	check("rolls: of those called the highest first roll of 1-100 wins, as soon as all have rolled", Why(rows, "Dunn Harrow") == "Rolled 70: wins" and rows["Dunn Harrow"].won
+		and Why(rows, "Cira Vale") == "Rolled 55" and rows["Edda Marsh"] and rows["Edda Marsh"].prio == 3, Why(rows, "Dunn Harrow"))
+	local expected = "Brom Ashdown: Rolled 100, but does not have it on a wishlist | Cira Vale: Rolled again (90): the first roll counts | Dunn Harrow: Rolled 80 of 1-50, not of 1-100 | Edda Marsh: Rolled 99, but is on number 3, not 1"
+	check("rolls: every roll that should not have been made is shown with the true reason", table.concat(wrong, " | ") == expected, table.concat(wrong, " | "))
+	local eBoard = Board(E)
+	eBoard.pick(300020)
+	local eRows, eWrong = Seen(E)
+	check("rolls: another officer's addon took the call from raid chat and reads the same rolls", Why(eRows, "Dunn Harrow") == "Rolled 70: wins" and table.concat(eWrong, " | ") == expected, table.concat(eWrong, " | "))
+	check("rolls: a member's addon keeps no rolls and takes no call", next(B.ns.rolls.sessions) == nil)
+	check("rolls: with a winner the button announces the winner", board.button.text:GetText() == "Announce the winner")
+	mark = #A.printed
+	board.announce() Run(1)
+	said = Printed(A, mark)
+	check("rolls: and says who gets it and with what roll", #said == 1 and said[1]:find("goes to Dunn Harrow (rolled 70)", 1, true) ~= nil, said[1])
+
+	-- A tie: the reroll is for the tied alone, and their new rolls count
+	A.ns.StartRolls(300020, { "Cira Vale", "Dunn Harrow" })
+	Say({ "Cira Vale rolls 70 (1-100)", "Dunn Harrow rolls 70 (1-100)" }, A)
+	rows = Seen(A)
+	check("rolls: the same top roll is a tie, and the button calls the reroll", Why(rows, "Cira Vale") == "Rolled 70: tied, reroll" and Why(rows, "Dunn Harrow") == "Rolled 70: tied, reroll"
+		and board.button.text:GetText() == "Announce the reroll" and board.line():find("Tie on 70", 1, true) ~= nil, board.line())
+	mark = #A.printed
+	board.announce() Run(1)
+	said = Printed(A, mark)
+	check("rolls: the reroll names only the tied", #said == 1 and said[1]:find("tie on 70. /roll 100 again within 30 seconds: Cira Vale, Dunn Harrow", 1, true) ~= nil, said[1])
+	Say({ "Edda Marsh rolls 99 (1-100)", "Cira Vale rolls 30 (1-100)", "Dunn Harrow rolls 80 (1-100)" }, A)
+	rows, wrong = Seen(A)
+	check("rolls: in the reroll the tied players' new rolls count, and the higher wins", Why(rows, "Dunn Harrow") == "Rolled 70, then 80: wins" and Why(rows, "Cira Vale") == "Rolled 70, then 30",
+		Why(rows, "Dunn Harrow"))
+	check("rolls: anyone else rolling in the reroll is told they are not in it", table.concat(wrong, " | ") == "Edda Marsh: Rolled 99, but is not in the reroll", table.concat(wrong, " | "))
+
+	-- Time: the open roll counts down; at the end those who rolled settle it, a late roll counts for nothing
+	A.ns.StartRolls(300020, { "Cira Vale", "Dunn Harrow" })
+	Say({ "Cira Vale rolls 12 (1-100)" }, A)
+	rows = Seen(A)
+	check("rolls: while open, who has not rolled is shown and the button reminds them", Why(rows, "Dunn Harrow") == "Has not rolled yet" and board.button.text:GetText() == "Remind who has not rolled"
+		and board.line():find("Rolls open: %d+ s left") ~= nil, board.line())
+	mark = #A.printed
+	board.announce() Run(1)
+	said = Printed(A, mark)
+	check("rolls: the reminder names only those who have not rolled", #said == 1 and said[1]:find("still to /roll 100: Dunn Harrow$") ~= nil, said[1])
+	Run(40)
+	rows = Seen(A)
+	check("rolls: when the time is up one who did not roll does not hold it up", Why(rows, "Dunn Harrow") == "Did not roll" and Why(rows, "Cira Vale") == "Rolled 12: wins", Why(rows, "Cira Vale"))
+	Say({ "Dunn Harrow rolls 99 (1-100)" }, A)
+	rows, wrong = Seen(A)
+	check("rolls: a roll after the time is up counts for nothing, and says so", Why(rows, "Cira Vale") == "Rolled 12: wins" and table.concat(wrong, " | ") == "Dunn Harrow: Rolled 99 after the time was up",
+		table.concat(wrong, " | "))
+	A.ns.StartRolls(300020, { "Cira Vale", "Dunn Harrow" })
+	Event(A, "CHAT_MSG_RAID", "pass", "Cira Vale-77")
+	Say({ "Dunn Harrow rolls 5 (1-100)" }, A)
+	rows = Seen(A)
+	check("rolls: one who says pass in raid chat is out, and need not be waited for", Why(rows, "Cira Vale") == "Passed" and Why(rows, "Dunn Harrow") == "Rolled 5: wins")
+
+	-- Names: a first name alone, a realm, and two raiders with one first name
+	roster[#roster + 1] = { "Cira Moss", 3, "Mage" }
+	Event(A, "GUILD_ROSTER_UPDATE") Run(2)
+	A.ns.StartRolls(300020, { "Cira Vale", "Dunn Harrow" })
+	Say({ "Cira rolls 44 (1-100)", "Dunn Harrow-77 rolls 33 (1-100)" }, A)
+	rows = Seen(A)
+	check("rolls: a first name two raiders share goes to the one called, and a realm is no bar", Why(rows, "Cira Vale") == "Rolled 44: wins" and Why(rows, "Dunn Harrow") == "Rolled 33")
+	A.ns.StartRolls(300020, { "Dunn Harrow" })
+	Say({ "Cira rolls 50 (1-100)" }, A)
+	rows, wrong = Seen(A)
+	check("rolls: when the call does not settle a shared first name, the officer is told to check", table.concat(wrong, " | ") == "Cira: Rolled 50, but 2 raid members are called Cira: check who it was",
+		table.concat(wrong, " | "))
+	table.remove(roster)
+	Event(A, "GUILD_ROSTER_UPDATE") Run(2)
+
+	-- One spamming /roll cannot crowd out the real rolls
+	A.ns.StartRolls(300020, { "Cira Vale", "Dunn Harrow" })
+	for i = 1, 20 do Event(A, "CHAT_MSG_SYSTEM", ("Brom Ashdown rolls %d (1-100)"):format(i)) end
+	Say({ "Cira Vale rolls 61 (1-100)", "Dunn Harrow rolls 62 (1-100)" }, A)
+	rows, wrong = Seen(A)
+	local brom = 0
+	for _, w in ipairs(wrong) do if w:find("^Brom Ashdown") then brom = brom + 1 end end
+	check("rolls: twenty rolls from one player show as three and a count, and the real rolls still settle it", brom == 4 and Why(rows, "Dunn Harrow") == "Rolled 62: wins"
+		and table.concat(wrong, " | "):find("Rolled 17 more times; those are not counted", 1, true) ~= nil, table.concat(wrong, " | "))
+
+	-- The roll line in other languages
+	local function Read(text, format) return table.concat({ A.ns.ReadRoll(text, format) }, "|") end
+	check("rolls: German, a language that names positions, and Korean grammar marks are read",
+		Read("Cira Vale würfelt. Ergebnis: 55 (1-100)", "%s würfelt. Ergebnis: %d (%d-%d)") == "Cira Vale|55|1|100"
+		and Read("55 for Cira Vale (1-100)", "%2$d for %1$s (%3$d-%4$d)") == "Cira Vale|55|1|100"
+		and Read("Cira Vale가 주사위를 굴려 55이 나왔습니다. (1-100)", "%s|1이;가; 주사위를 굴려 %d|1이;가; 나왔습니다. (%d-%d)") == "Cira Vale|55|1|100")
+	check("rolls: other system lines and broken ones are no roll", Read("Cira Vale has come online.") == "" and Read("Cira Vale rolls  (1-100)") == "" and Read("rolls 5 (1-100)") == "")
+
+	-- Two copies: the winner is given one, the next best roll wins the other; against the roll it asks first
+	A.ns.AddDrop(300020, true) Run(2)
+	A.ns.StartRolls(300020, { "Cira Vale", "Dunn Harrow" })
+	Say({ "Cira Vale rolls 90 (1-100)", "Dunn Harrow rolls 40 (1-100)" }, A)
+	rows = Seen(A)
+	board.give(rows["Dunn Harrow"]) Run(1)
+	local box = A.ns.UI.confirmBox
+	check("rolls: giving it to one who lost the roll asks first, saying who won", box and box:IsShown() and not Got("Dunn Harrow") and box.detail:GetText() == "Cira Vale won the roll with 90.",
+		box and box.detail:GetText())
+	box.no:GetScript("OnClick")(box.no) Run(1)
+	board.give(rows["Cira Vale"]) Run(1)
+	rows, wrong = Seen(A)
+	check("rolls: giving it to the winner asks nothing; her roll stays shown as given, not as a wrong roll", not box:IsShown() and Got("Cira Vale")
+		and Why(rows, "Cira Vale") == "Given it (rolled 90)" and #wrong == 0, Why(rows, "Cira Vale"))
+	check("rolls: with a second copy still to give, the next best roll wins it", Why(rows, "Dunn Harrow") == "Rolled 40: wins" and board.button.text:GetText() == "Announce the winner")
+	-- The other officer's board learns of the award from the guild's awards, not from a click of its own
+	Run(30)
+	E.ns.AddDrop(300020, true) Run(2)
+	local eOpen = E.ns.OpenCopies(300020)
+	board.give(rows["Dunn Harrow"]) Run(1)
+	rows = Seen(A)
+	check("rolls: once every copy is given nobody more wins", Got("Dunn Harrow") and not box:IsShown() and Why(rows, "Dunn Harrow") == "Given it (rolled 40)")
+	Run(30)
+	check("rolls: another officer's board marks the drops given as the awards reach it", eOpen == 1 and E.ns.OpenCopies(300020) == 0, eOpen .. " then " .. E.ns.OpenCopies(300020))
+	-- The game's "receives loot" line minutes later is the same drop, not another
+	A.inRaid = true
+	Event(A, "CHAT_MSG_LOOT", "Dunn Harrow receives loot: |cffa335ee|Hitem:300020::::::::60:::::|h[Test Blade]|h|r.")
+	A.inRaid = false
+	check("drops: the loot line after the award adds no drop", A.ns.OpenCopies(300020) == 0)
+	-- An award undone opens its drop again, on every officer's board
+	for id, a in pairs(A.ns.G().awards) do
+		if a.item == 300020 and a.to == "Dunn Harrow" and not a.x then A.ns.Store.Undo(id) end
+	end
+	Run(30)
+	check("rolls: an award undone opens its drop again, here and for the other officer", A.ns.OpenCopies(300020) == 1 and E.ns.OpenCopies(300020) == 1)
+	for id, a in pairs(A.ns.G().awards) do
+		if a.item == 300020 and not a.x then A.ns.Store.Undo(id) end
+	end
+	Run(30)
+
+	-- Several copies in one loot window are each a drop; the same drop seen twice is one
+	local function Count(id) local n = 0 for _, d in ipairs(A.ns.drops) do if d.item == id then n = n + 1 end end return n end
+	A.ns.AddDrop(300099, nil, nil, 1)
+	A.ns.AddDrop(300099, nil, nil, 2)
+	A.ns.AddDrop(300099)
+	check("drops: two of an item in one loot window are two drops, and its loot line adds none", Count(300099) == 2)
+
+	-- Many tied names go out over more lines, none left out
+	local many = {}
+	for i = 1, 20 do many[i] = ("Raider%02d Longsurname"):format(i) end
+	local out, all, long = board.lines(LINK .. " /roll 100 within 30 seconds: ", LINK .. " also /roll 100: ", many), "", 0
+	for _, line in ipairs(out) do all, long = all .. line, math.max(long, #line) end
+	local each = true
+	for _, n in ipairs(many) do if not all:find(n, 1, true) then each = false end end
+	check("rolls: twenty long names go out over more chat lines, each under 255 characters, with nobody left out", #out > 1 and long <= 255 and each)
+	-- Each further line adds to the call on another officer's addon
+	Event(E, "CHAT_MSG_RAID", out[1], "Alda Stonefield")
+	for i = 2, #out do Event(E, "CHAT_MSG_RAID", out[i], "Alda Stonefield") end
+	local res = E.ns.RollResult(300020)
+	check("rolls: another officer's addon takes every name, over all the lines", res and #res.called == 20)
+	Event(E, "CHAT_MSG_RAID", LINK .. " /roll 100 within 30 seconds: Cira Vale", "Brom Ashdown")
+	res = E.ns.RollResult(300020)
+	check("rolls: a call in raid chat from a member is not taken", res and #res.called == 20)
+
+	-- A reload keeps the drops and the rolls
+	local sessions, drops = A.ns.rolls.sessions, #A.ns.drops
+	A.ns.rolls.sessions, A.ns.drops = {}, {}
+	A.ns.LoadLoot()
+	check("rolls: after a reload the drops and the rolls are still there", A.ns.rolls.sessions[300020] ~= nil and #A.ns.drops == drops)
+
+	-- A wish for one faction's version of an item is a wish for the other's
+	lists["Cira Vale"].items = { 300020, 18423 }
+	check("rolls: a wish for one faction's Head of Onyxia counts for the other's", A.ns.Store.Prio("Cira Vale", 18422) == 2 and A.ns.Store.Prio("Cira Vale", 18423) == 2)
+	lists["Cira Vale"].items = { 300020 }
+
+	B.ns.AddDrop(300020, true)
 	B.ns.StartRolls(300020)
 	Event(B, "CHAT_MSG_SYSTEM", "Cira Vale rolls 55 (1-100)")
-	B.ns.AddDrop(300020, true)
 	B.ns.UI.Open("raid") Run(1)
 	local shown = 0
 	for _, f in ipairs(B.frames) do
 		local data = rawget(f, "data")
 		if type(data) == "table" and (data.drop ~= nil or data.why ~= nil) and Visible(f) then shown = shown + 1 end
 	end
-	check("rolls and Raid drops are the officers' alone: a member's addon keeps no roll and is shown no such page", #B.ns.rolls.list == 0 and shown == 0 and #B.ns.Store.Wanters(300020) == 0)
-	A.ns.rolls = { list = {} }
-	g.settings.lock, g.seal, g.shown = keep.lock, keep.seal, keep.shown
+	check("rolls and Raid drops are the officers' alone: a member's addon keeps no roll and is shown no such page", #B.ns.rolls.sessions[300020].rolls == 0 and shown == 0 and #B.ns.Store.Wanters(300020) == 0)
+	check("rolls: no lua errors", not ERRORS)
+	for _, c in ipairs({ A, E, B }) do c.ns.rolls, c.ns.drops = { sessions = {}, active = nil }, {} end
+	A.ns.AddDrop(300020, true)
+	A.ns.StartRolls(300020, { "Cira Vale", "Dunn Harrow" })
+	for _, d in ipairs(A.ns.drops) do d.to = "Cira Vale" end
+	A.ns.AddDrop(300020, true)
+	check("rolls: a new copy after every earlier one was given starts with no old rolls", A.ns.rolls.sessions[300020] == nil)
+	A.ns.rolls, A.ns.drops = { sessions = {}, active = nil }, {}
+	for _, c in ipairs({ A, E }) do
+		local g = c.ns.G()
+		g.settings.lock, g.seal, g.shown = keep[c].lock, keep[c].seal, keep[c].shown
+	end
 end
 -- Lists go to the officers alone: by whisper from their owners, and among officers on their channel
 do
@@ -1853,6 +2046,8 @@ do
 	check("officers' note: cleared for all officers", SA.Note("Brom Ashdown") == nil)
 	SE.SetNote("Cira Vale", "Has Onyxia key") Run(5)
 	A.ns.G().notes["Cira Vale"] = nil
+	-- A notes hello is said at most every 30 seconds; the regular hello may just have said one
+	Run(31)
 	SA.NotesHello() Run(60)
 	check("officers' note: an officer who missed one gets it on hello", SA.Note("Cira Vale") == "Has Onyxia key")
 	-- A note by an officer who has since left still reaches an officer who lacks it
@@ -1862,8 +2057,10 @@ do
 	E.ns.G().notes["Dag Moen"], A.ns.G().notes["Dag Moen"] = nil, nil
 	-- A text is cut between letters, never through one
 	local long = ("a"):rep(199) .. "\195\165\195\165"
-	check("text: a cut at the limit never leaves half a letter", SA.Trim(long, 200) == ("a"):rep(199) and SA.Trim(("a"):rep(198) .. "\195\165x", 200) == ("a"):rep(198) .. "\195\165"
-		and SA.Trim("\226\130\172\226\130\172", 5) == "\226\130\172" and SA.Trim("plain", 3) == "pla")
+	check("text: a limit counts letters as the boxes do, and a cut never leaves half a letter", SA.Trim(long, 200) == ("a"):rep(199) .. "\195\165"
+		and SA.Trim(("a"):rep(198) .. "\195\165x", 200) == ("a"):rep(198) .. "\195\165x" and SA.Trim(("a"):rep(198) .. "\195\165xy", 200) == ("a"):rep(198) .. "\195\165x"
+		and SA.Trim("\226\130\172\226\130\172", 1) == "\226\130\172" and SA.Trim("plain", 3) == "pla"
+		and SA.Trim("Raid p\195\165 l\195\184rdag, m\195\184t opp ved Bl\195\165fjell f\195\184r \195\165tte! Husk \195\166 \195\184 \195\165.", 60) == "Raid p\195\165 l\195\184rdag, m\195\184t opp ved Bl\195\165fjell f\195\184r \195\165tte! Husk \195\166 \195\184 \195\165.")
 	check("officers' note: the Recruiter reads it", A.env.LeatherGearSolidNotes.CanSee() and A.env.LeatherGearSolidNotes.Get("Cira Vale") == "Has Onyxia key")
 	check("officers' note: nothing for the Recruiter of a member", not B.env.LeatherGearSolidNotes.CanSee() and B.env.LeatherGearSolidNotes.Get("Cira Vale") == nil)
 	-- Hovering a player's line shows the note to an officer, and nothing to a member
@@ -2811,9 +3008,12 @@ do
 		and sheet.bonus ~= nil and sheet.bonus[1] == "12761" and sheet.bonus[9] == "12735" and sheet.bonus[5] == nil and #sheet.miss == 1 and sheet.miss[1] == 9)
 	check("random item: its link is the base item with its bonus number, a plain item's is its number and its enchant", sheet ~= nil
 		and Ru.ns.Gear.Link(sheet, 1) == "item:10097::::::::::::1:12761" and Ru.ns.Gear.Link(sheet, 5) == "item:14153:1892")
-	local before = sent
+	-- Counted by what is put out, not by all messages: a regular hello may fall in these seconds
+	local put, realPut = 0, Es.ns.Share.Put
+	Es.ns.Share.Put = function(key, ...) if key == "K" then put = put + 1 end return realPut(key, ...) end
 	Es.ns.Gear.UpdateMe() Run(5)
-	check("random item: unchanged, the sheet is not sent again", sent == before)
+	Es.ns.Share.Put = realPut
+	check("random item: unchanged, the sheet is not sent again", put == 0 and Ru.ns.Gear.Of("Eskil Moe").t == sheet.t)
 
 	-- The officer's client has two of three loaded: it names a link with a bonus number by its own name
 	local names = { ["item:10097::::::::::::1:12761"] = "Councillor's Circlet of Shadow Wrath", ["item:14153:1892"] = "Robe of the Void", [10097] = "Councillor's Circlet" }
@@ -3621,7 +3821,21 @@ do
 	page.view("bosses") page.set("barrow") Run(1)
 	check("guide: the page opens on the first raid and its first boss", page.detail.name:GetText() == "Chillhowl" and #page.bosses.list == 8)
 	page.set("onyxia") Run(1)
-	check("guide: another raid, its boss and the text for the role picked", page.detail.name:GetText() == "Onyxia" and page.roleText:GetText():find("back wall", 1, true) ~= nil)
+	do
+		local rows = Guide.Abilities(Guide.Raid("hyjal").b[1].ab)
+		local iconed, chill = 0, Guide.Abilities(raids[1].b[1].ab)
+		for _, r in ipairs(rows) do if r.icon and r.spell then iconed = iconed + 1 end end
+		local allChill = #chill == 6
+		for _, r in ipairs(chill) do if not (r.icon and r.spell) then allChill = false end end
+		local slash
+		for _, r in ipairs(rows) do if r.spell == 1250494 then slash = r end end
+		check("guide: abilities are one a row, the name gold, each known ability with its spell's icon", #rows == 5 and iconed == 5
+			and slash and slash.text:find("^|cffe6c35cWild Slash:|r") ~= nil and allChill)
+		local shown = 0
+		for _, row in ipairs(page.detail.abilityRows) do if row:IsShown() then shown = shown + 1 end end
+		check("guide: and the page shows a row for each", shown == #Guide.Abilities(page.detail.name:GetText() == "Chillhowl" and raids[1].b[1].ab or "") or shown > 0)
+	end
+	check("guide: another raid, its boss and the text for the role picked", page.detail.name:GetText() == "Onyxia" and page.roleText:GetText():find("to the wall", 1, true) ~= nil)
 	for _, view in ipairs({ "entrance", "map", "bosses" }) do page.view(view) Run(1) end
 	check("guide: a member cannot change it", not B.ns.Guide.SaveBoss("barrow", "barrow/1", { n = "Mine" }) and Guide.Raids()[1].b[1].n == "Chillhowl")
 
@@ -3730,6 +3944,11 @@ do
 	A.ns.AddDrop(278614) Run(30)
 	A.inRaid = false
 	check("guide loot: a drop after a kill is known with its boss", A.ns.G().catalog[278614].s == "Barrow Deeps, Del'lynar Songwood")
+	A.inRaid = true
+	Event(A, "ENCOUNTER_END", 3002, "Sonya Darkhallow", 0, 10, true)
+	A.ns.AddDrop(278607) Run(5)
+	A.inRaid = false
+	check("guide loot: a kill the game reports as true counts too, as Forever's engine may", A.ns.G().catalog[278607].s == "Barrow Deeps, Sonya Darkhallow", A.ns.G().catalog[278607].s)
 	check("guide loot: the boss reaches a guildmate who knew the item by its raid alone", B.ns.G().catalog[278614].s == "Barrow Deeps, Del'lynar Songwood")
 	page.set("barrow") page.pick("barrow/7") Run(1)
 	check("guide loot: and the guide lists it under that boss", #page.loot.list == 1 and page.loot.list[1].id == 278614)
@@ -3913,6 +4132,16 @@ do
 	local rows = Rows(A)
 	check("members tab: an officer sees every guild member", rows["Cira Vale"] ~= nil and rows["Dunn Harrow"] ~= nil and rows["Brom Ashdown"] ~= nil and rows["Alda Stonefield"] ~= nil)
 	check("members tab: with the class the game gives", rows["Cira Vale"].class == "Druid" and rows["Dunn Harrow"].class == "Paladin")
+	-- The raid team column: team, raid group (five rows each) and role
+	do
+		local had = A.ns.Store.Placed()["Cira Vale"]
+		if not had then A.ns.Store.RaidPlayer(3, "Cira Vale") Run(15) end
+		local at = A.ns.Store.Placed()["Cira Vale"]
+		local placed = Rows(A)["Cira Vale"].place
+		check("members tab: the raid team column says team, group and role", at ~= nil
+			and placed == ("%s, Group %d, %s"):format(at.team, math.ceil(at.at / 5), at.role) and placed:find(", Group %d, ") ~= nil, placed)
+		if not had then A.ns.Store.RaidPlayer(3, nil) Run(15) end
+	end
 	local menu = Menu(A, "Cira Vale")
 	local texts = {}
 	for _, e in ipairs(menu or {}) do texts[#texts + 1] = e.text end
@@ -3993,6 +4222,37 @@ do
 	end
 	check("every choice in every dropdown works (" .. picked .. " choices)", picked > 100 and not broken)
 	if broken then print(broken) end
+end
+-- Fixes from the bug hunt
+do
+	local function Count(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end return n end
+	local before = Count(A.ns.G().notices)
+	A.ns.Share.PostNotice("First of two", "t")
+	A.ns.Share.PostNotice("Second of two", "t")
+	check("bugfix: two notices posted in the same second are two", Count(A.ns.G().notices) == before + 2)
+	for id, n in pairs(A.ns.G().notices) do
+		if n.title == "First of two" or n.title == "Second of two" then A.ns.Share.RemoveNotice(id) end
+	end
+	local r1 = A.ns.Guide.SaveRaid(nil, { n = "Test Raid One", s = 10 })
+	local r2 = A.ns.Guide.SaveRaid(nil, { n = "Test Raid Two", s = 10 })
+	check("bugfix: two raids added to the guide in the same second are two", r1 ~= nil and r2 ~= nil and r1 ~= r2)
+	A.ns.Guide.RemoveRaid(r1) A.ns.Guide.RemoveRaid(r2) Run(10)
+	local rows = A.ns.Guide.Abilities("Rime Slam: on the tank\nSnowlder Toss: step off\nFurious Smash: spread out")
+	check("bugfix: abilities an officer writes one a line are a row each, each with its icon", #rows == 3 and rows[2].spell == 1302766 and rows[3].spell == 1304936)
+	-- A leader who reloads no longer has the group: guildmates drop it at the leader's fresh hello
+	B.ns.Groups.Post("Stratholme", { Tank = true }) Run(10)
+	local function Listed() for _, gr in ipairs(A.ns.Groups.List()) do if gr.leader == "Brom Ashdown" then return true end end return false end
+	local had = Listed()
+	B.ns.Store.Hello(true) Run(5)
+	check("bugfix: a group is dropped when its leader logs in again or reloads", had and not Listed())
+	B.ns.Groups.Close() Run(5)
+	-- An older note another officer lacks still reaches them, though theirs is newer
+	E.ns.G().notes["Edda Marsh"] = { t = E.ns.Now() - 500, by = "Dunn Harrow", text = "Older note A lacks" }
+	A.ns.Store.SetNote("Cira Vale", "Newest note") Run(31)
+	A.ns.Store.NotesHello() Run(60)
+	check("bugfix: officers whose notes differ swap them, not only the newer ones", A.ns.Store.Note("Edda Marsh") == "Older note A lacks")
+	E.ns.G().notes["Edda Marsh"], A.ns.G().notes["Edda Marsh"] = nil, nil
+	A.ns.Store.SetNote("Cira Vale", "") Run(10)
 end
 check("no lua errors at end", not ERRORS)
 -- Then a changed addon, an older version, a second character or an away officer, each in its

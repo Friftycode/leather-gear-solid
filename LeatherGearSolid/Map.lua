@@ -226,117 +226,122 @@ do
 				{ z = "Mount Hyjal", x = 70.0, y = 62.0, n = "Hyjal foothills" } },
 			b = Bosses("barrow", {
 				{ "Chillhowl", 259867, { 279493, 278555, 278611, 278657, 277172 },
-					"Rime Slam: stacks Bitter Cold on the tank. Stalagmite Upheaval: hits a player and all within 5 yards. Frigid Squall: pulls players in under a Blizzard. Furious Smash: when he lands, hits all within 20 yards. Snowlder Toss: a snowball hits a player's spot, 2968 Frost within 5 yards.",
-					"Swap tanks on every leap or every third Rime Slam. Each slam stacks Bitter Cold: 2% more damage per stack, and the stacks never drop.",
-					"Top everyone up before he lands from Frigid Squall: Furious Smash hits all within 20 yards. Stalagmite Upheaval and Blizzard do most of the damage.",
-					"Stand 5 yards apart so Stalagmite Upheaval hits only you. When the snowball (Snowlder Toss) comes at you, step off your spot. Move out of Blizzard and Snowdrift patches." },
+					"Stalagmite Upheaval: 1562 Frost to a player and all within 5 yards. Furious Smash: 2499 Frost within 20 yards. Rime Slam: adds Bitter Cold to the tank. Bitter Cold: Rime Slam hits 2% harder per stack. Frigid Squall: pulls you in for 10 sec. Snowlder Toss: a snowball, 2968 Frost within 5 yards.",
+					"Swap tanks when your Bitter Cold stacks get high. Each stack makes Rime Slam hit you 2% harder. Save defensives for big stacks. Melee and Rime Slam are over a quarter of the raid's damage.",
+					"Keep everyone topped up. Stalagmite Upheaval was the only killer on the first logged kill, and with Blizzard it is two thirds of all damage. Top the raid up before Furious Smash.",
+					"Stand 5 yards apart so Stalagmite Upheaval hits only you. Step off your spot when the snowball (Snowlder Toss) comes. Leave Blizzard and Snowdrift at once. Walk out against Frigid Squall." },
 				{ "Elder Tangleclaw", 259904, { 278668, 278669, 278958, 278960, 278962, 278963, 277175 },
-					"He puts down 2 of 4 totems. Earth totem: brings Earthen Rumblers. Fire totem: Flame Nova, 20% stronger each cast. Water totem: Crushing Waters traps a player in a bubble. Wind totem: stacks his attack speed. Chain Lightning: hits up to 5 players. Totemic Resurgence: brings the totems back.",
-					"Melee hits are most of your damage taken. The Wind totem stacks his attack speed until it dies. Killing it resets the stacks.",
-					"Bring curse and poison removal. Flame Nova grows each cast while the Fire totem stands. A player in a Crushing Waters bubble takes damage until it breaks.",
-					"Kill the most dangerous totem first, all on the same one. Break Crushing Waters bubbles. Spread out for Chain Lightning. Bring a slow for the Rumblers." },
+					"Chain Lightning: about 2000 Nature, up to 5 players. Crushing Waters: traps a player, 625 Nature every 1.5 sec. Furious Assault: Wind totem, +10% attack speed per hit. Flame Nova: hits all, +20% each cast. Call of the Earth: Rumblers keep coming. Totemic Resurgence: at 0% restores and heals totems.",
+					"Use your cooldowns: his melee is 57% of all damage. Call for the Wind totem to die fast, each of his hits adds 10% attack speed. Pick up the Earthen Rumblers.",
+					"Most healing goes to the tank. Chain Lightning hits up to 5 players for about 2000. Flame Nova grows 20% each cast while the Fire totem lives. Heal bubbled players until freed.",
+					"All kill the most dangerous totem first, then switch together. Break Crushing Waters bubbles at once. Spread for Chain Lightning. At 0% he restores and heals his totems, so be ready." },
 				{ "Khalith the Dreadspinner", 259902, { 278664, 278934, 278936, 278938, 278939, 278942, 277174 },
-					"Life Mate: Khalith and Broodweaver Arrax share one health pool. Arrax is tanked and spits poison. Khalith cannot be tanked: it picks a player, follows them and cocoons them at the ceiling. Ruinous Blight: hits the raid. Webs on the floor slow you.",
-					"Tank Arrax, the big spider. Its Dreadful Pierce hits hard. Khalith, the small spider, cannot be tanked.",
-					"Remove poison. Ruinous Blight is most of the damage: a hit to the raid, then 15 seconds of damage over time. Plan who heals the tank if a healer is cocooned.",
-					"Break cocoons at once. Stay out of the webs: they slow you and make the room smaller. Damage to either spider counts." },
+					"Ruinous Blight: 2343 Nature to the raid, then 375 every 3 sec. Dreadful Pierce: 9372 Physical to the tank. Fixate: Khalith chases a player. Coiled Gallows: a web trap that webs anyone who touches it. Paralyzing Venom: 10 sec stun within 8 yards. Binding Webs: slows you 30%. Life Mate: shared health.",
+					"Tank Arrax, the big spider, away from the fixated player's path. Use a cooldown when Dreadful Pierce casts, it hits for 9372. Paralyzing Venom can stun you for 10 sec.",
+					"Heal the raid after Ruinous Blight, it is 60% of all damage and ticks every 3 sec. Remove poison. Watch the tank for Dreadful Pierce. Heal webbed players until freed.",
+					"Free webbed players at once. Do not touch web traps or stand in Binding Webs. Damage to either spider counts. If fixated, keep running. Feign Death, Ice Block and Divine Shield do not drop it." },
 				{ "Well of Sorrow", 259866, { 278932, 277178 },
-					"Power Overwhelming: a buff on a player, +3% haste and no mana cost, but every 3 seconds it deals Frost damage to you and everyone within 8 yards. Merciless Flood: hits the raid. Hydraulic Press: hits the tank. The boss summons Corrupted Tears.",
-					"Hydraulic Press hits you for Frost damage.",
-					"Expect constant Frost damage to the raid. Power Overwhelming and Merciless Flood do most of it.",
-					"Spread out when you have Power Overwhelming: it hurts everyone within 8 yards of you." },
+					"Power Overwhelming: free spells and 3% haste, but it hurts you and all within 8 yards, more every 3 sec, and spreads within 10 yards. Merciless Flood: about 1500 Frost to all. Hydraulic Press: 2812 Frost to the tank. Fel Drenched: no Power Overwhelming for 30 sec. Summon Corrupted Tear: adds spawn.",
+					"Pick up and hold the Corrupted Tears. Plan cooldowns for melee: it is 24% of damage taken, while Hydraulic Press is only 4%.",
+					"Top up the raid during the Merciless Flood cast. Watch Power Overwhelming holders and players near them, it is half of all damage and grows every 3 sec. Split dispels between healers.",
+					"With Power Overwhelming, move away from everyone, it spreads within 10 yards. Never run into a holder. Ranged, switch to priority targets when Corrupted Tears spawn." },
 				{ "Amethrax", 259907, { 278914, 278918, 278920, 278921, 277179 },
-					"Crystal Breaker: a cone in front of him that knocks back and leaves Jagged Wounds, so the next one hits 50% harder. Geode Pulse: hits the raid, then burns for 5 seconds. Unstable Amethyst. He changes phase three times: Amethyst Attunement, Empowerment and Expulsion.",
-					"Swap tanks after Crystal Breaker. It leaves Jagged Wounds: for 20 seconds, the next one hits you 50% harder.",
-					"Geode Pulse is over half the damage: 40 Arcane to everyone, then 5 per second for 5 seconds.",
-					"Stay out of the Crystal Breaker cone in front of him." },
+					"Geode Pulse: 40 Arcane to everyone, then 5 per second for 5 sec. Crystal Breaker: a cone that knocks back and leaves Jagged Wounds, so the next one hits 50% harder. Unstable Amethyst: 10 Arcane per second. Amethyst Attunement: he draws power from nearby crystals. Amethyst Expulsion: he releases it.",
+					"Swap after every Crystal Breaker. Jagged Wounds makes the next one hit you 50% harder for 20 sec. Point him away from the raid. His melee is 28% of all damage, so use cooldowns.",
+					"Top the raid up after each Geode Pulse, it is 53% of all damage. Keep a HoT on Unstable Amethyst targets. Get ahead on the tank with Jagged Wounds.",
+					"Never stand in front of him, Crystal Breaker knocks you back. Use cooldowns on the pull, kills take 2.5 to 4 minutes. Be ready to move when he casts Amethyst Expulsion." },
 				{ "Del'lynar Songwood", 259911, nil,
-					"Not killed yet, from the game files. Behind the Vord'anaar Prison door (Brooch of the Wardens). Time Stop: stuns the raid for 12 seconds. Runic Tempest: stand 5 yards apart. Arcane Orb: take turns absorbing it. Arcane Images: cannot be hurt. Overflowing Mana: leaves pools." },
+					"Not killed yet, from the game files. Time Stop: stuns the raid for 12 sec. Inexorable Advance: he teleports and blasts 10 yards around him and each image. Arcane Orb: hits the raid per charge left, take turns soaking. Runic Tempest: move 5 yards away. Overflowing Mana: pools, 40 Arcane per second.",
+					"Untested, from game files. Move him out of Overflowing Mana pools at once. Do not stand next to his Arcane Images when Inexorable Advance comes, it blasts 10 yards around each.",
+					"Untested. Top everyone up before Time Stop, a 12 sec raid stun. Fewer Arcane Orb soakers means more raid damage. Players in Overflowing Mana pools drop fast.",
+					"Untested. Do not attack the Arcane Images, Astral Presence makes them immune. Stay more than 8 yards from images, they may cast Arcane Cascade. Leave mana pools at once." },
 				{ "Ravus and Darlissa", 259905, nil,
-					"Not killed yet, from the game files. Behind the door. Eternal Bondage: they share health. Primal Attraction: pulls players to a boss. Love Crazed: charms them. Each boss grows stronger for every charmed player and enrages at 7.",
-					nil, nil,
-					"Do not let players get charmed: 7 charmed players means enrage. Damage to either boss counts." },
+					"Not killed yet, from the game files. Primal Attraction: you walk to a boss. Love Crazed: a player who reaches it is charmed, +50% attack speed. Passion Nova: 80 Shadow within 30 yards. Eternal Bondage: they share health. Subjects: each charmed player makes them stronger, at 7 they enrage.",
+					"Untested. Each tank takes one boss. Their melee grows as players get charmed. Keep them where pulled players have the longest walk.",
+					"Untested. Heal the raid after Passion Nova, 80 Shadow within 30 yards. Keep charmed players away from healers, they hit hard. Break charms fast.",
+					"Untested. Damage to either boss counts, they share health. Slow or stun players walking in under Primal Attraction. 7 charmed players means enrage." },
 				{ "Sonya Darkhallow", 259912, nil,
-					"The Iron Raven, last boss, behind the door. Not killed yet, from the game files. Enveloping Shadows: Shadow damage to the raid, then knives at one spot. Fan of Knives. Shadowstep. Shadow Barrage: leaves Shadow Pools. Shadow Wave: knocks back.",
-					nil,
-					"Enveloping Shadows hurts the whole raid every second. Fan of Knives adds damage over time to players near her.",
-					"When the knives come, move off your spot. Stay out of Shadow Pools." },
+					"Not killed yet, from the game files. Enveloping Shadows: 9 Shadow per second to the raid, then knives at one spot. Shadow Barrage: knocks back and leaves a Shadow Pool. Shadow Wave: a 30 yard knockback. Fan of Knives: a 15 sec bleed on all near her. Shadowstep: she appears by a player and hits them.",
+					"Untested. Keep your back to a wall for Shadow Wave and Shadow Barrage knockbacks. Move her out of Shadow Pools. Fan of Knives hits melee near her too.",
+					"Untested. Enveloping Shadows hurts the whole raid every second. Fan of Knives leaves a 15 sec bleed on those near her. Watch the Shadowstep target.",
+					"Untested. Move off your spot when the knives come. Never stand in a Shadow Pool. Keep a wall behind you for knockbacks." },
 			}, { 1, 5, 2, 6, 3, 7, 4, 8 }) },
 		{ id = "hyjal", n = "Hyjal Summit", s = 20, o = 2, mi = 2981,
 			e = { { z = "Mount Hyjal", x = 89, y = 32, n = "Nordrassil" } },
 			b = Bosses("hyjal", {
 				{ "Bandalar", 249790, { 278496, 278202, 278203, 278204, 278205, 278206, 278207, 278208, 278209, 278210, 278211, 278212, 278509, 278519, 278215 },
-					"Summit Guardian. Wild Slash: a big cone in front of him. Force of Nature: Treants appear about 20 seconds in, then about every minute. Entangling Roots and Heaven's Wrath: about every minute each. Thorns Aura: hurts melee.",
-					"Hold him at the edge, facing out. Be in place before Roots land. Second tank: pick up every Treant and bring it to the boss, so the raid's area attacks hit them too.",
-					"Dispel Entangling Roots. Heal the main tank through Wild Slash, Roots and Heaven's Wrath. Heal the Treant tank while Treants are up.",
-					"Never stand in front of him. Once the Treants are tanked, hit them with area attacks. Treants left alive vanish when he dies. A kill takes 3 to 4 minutes." },
+					"Thorns Aura: hurts anyone who hits him in melee, the most damage. Heaven's Wrath: a marked player explodes after 5 seconds, hitting all within 10 yards. Wild Slash: a 15 yard cone in front of him. Entangling Roots: roots players for 9 seconds. Force of Nature: 7 Treants, about every minute.",
+					"Hold him at the edge, facing away from the raid. Be in place before Roots land. Second tank: pick up each Treant wave and bring it to the boss, so area attacks hit them too.",
+					"Heal the melee all fight: Thorns Aura hits them on every swing. Dispel Entangling Roots. Top up Heaven's Wrath targets before they explode. Heal the Treant tank while Treants are up.",
+					"Never stand in front of him. With Heaven's Wrath, run 10 yards from everyone. Ranged do most boss damage, as melee hits cost health. Hit stacked Treants with area attacks. A kill takes 3.5 to 5 minutes." },
 				{ "Ancient of Decay", 250076, { 278251, 279485, 278240 },
-					"Rotting Breath: a 15 yard cone in front of him that cuts healing taken by 25%. Mycosis: Nature damage over time, most of the damage. Spore-Scarred: 20% more Nature damage taken. Putrid Strike, Spore Explosion, Marked for Detonation.",
-					"Turn Rotting Breath away from the raid. Only you stand in front of him.",
-					"Rotting Breath cuts healing taken by 25%, so the tank needs more healing. Mycosis and Spore-Scarred make Nature damage climb.",
-					"Do not stand in front of him." },
+					"Mycosis: a Disease dealing 515 Nature a second until dispelled. Rotting Breath: a 15 yard cone in front of him that cuts healing taken by 25%. Spore Explosion: floor fungi cast it for 5 seconds, then hit nearby. Putrid Strike: a hard hit on the tank. Spore-Scarred: 20% more Nature damage taken.",
+					"Face him away from the raid, so only you take Rotting Breath. Use a cooldown when Putrid Strike lands while Breath is on you. Move him off fungi that start casting Spore Explosion.",
+					"Dispel Mycosis at once, it kills in about 15 seconds. Priests, paladins and shamans can, druids cannot. Set a dispel order. Heal the tank harder while Rotting Breath is up.",
+					"Do not stand in front of him. Walk away from a fungus casting Spore Explosion. If you can cure disease, help dispel Mycosis. A kill takes 4 to 5 minutes." },
 				{ "Time-Lost Battalion", 250080, { 278264, 278266, 278267, 278269, 278526 },
-					"Several enemies at once, among them Basaltus, Vaelorian and Ala'ro. Time-Lost Arrow: about 500 physical damage to a player within 50 yards. Also Phasic Rend, Chaotic Attack, Boulder Toss, Avalanche Wave, Fel Fire, Prismatic Aegis, Arcane Bloom.",
-					"Several enemies need a tank at the same time. Give each tank their own enemy.",
-					"Time-Lost Arrow hits players at range. The fight is long, 4 to 7 minutes, so spend your mana with care.",
-					"Agree on one kill order and keep to it." },
+					"Phasic Rend: Astraea's Arcane damage to the whole raid. Chaotic Attack: Vaelorian hits a 10 yard circle. Avalanche Wave: Basaltus hits everyone and knocks them up. Fel Kindling: Fire damage over time, dispel it. Chaos Brand: you leave fel fire behind you. Time-Lost Arrow: archers shoot players.",
+					"One tank on the active commander, the others on the troops. Use a cooldown for Vaelorian's Metamorphosis. Watch your threat each time a new commander comes in.",
+					"Dispel Fel Kindling and Arcane Bloom, a missed one can kill. Cure the dryads' poison. Top up before Avalanche Wave. Kills take 5 to 7 minutes, so plan your mana.",
+					"The order is fixed: Vaelorian, Basaltus, Astraea, each to a third, then all again. Hit only the active one. Spread for Chaotic Attack. Save cooldowns for the second round." },
 				{ "Sylvestris Dusksong", 257638, { 278278 },
-					"Elune's Grace: she takes 99% less damage. Fought with Stormwraith; they share health (Everlasting Bond). Stormcharged stacks to 3. Storm Leap, Ricochet, Charged Shot, Lightning Aura, Rupture.",
-					"Tank both Sylvestris and Stormwraith.", nil,
-					"Stop all damage while Elune's Grace is up. They share health, so hitting both does not count twice." },
+					"Elune's Grace: one of them takes 99% less damage. Everlasting Bond: Sylvestris and Stormwraith share health. Storm Leap: Nature damage and a slow within 10 yards. Ricochet: bounces between up to 20 players. Charged Shot: a 4 second cast, a big hit on the tank. Rupture: a 10 yard bleed.",
+					"Sylvestris and Stormwraith each need a tank. Have a cooldown ready for Charged Shot, about 7,800 damage. Keep Lightning Aura and Rupture away from the melee.",
+					"Storm Leap and Ricochet are the biggest raid damage, so expect hits on the whole group. Watch the tank during Charged Shot. The fight takes about 4 minutes, so pace your mana.",
+					"Hit whichever one has no Elune's Grace. Health is shared, so damage on either counts. Spread 10 yards for Storm Leap and Ricochet. Melee: stay out of Lightning Aura and Rupture." },
 				{ "Old Gloomlurker", 250070, { 278419, 278514, 278226, 278227, 278413, 278414, 278416, 278417, 278418, 278420, 278421, 278422, 278424, 278425, 278426 },
-					"Starts hidden in the water. Renewing Fog: heals him 10% a second. Beseech the Mists: brings a Mist-Forgotten Horror that channels Writhing Agony on the raid. Unnerving Mist hides players and enemies far away. He knocks the tank back. A Foglurker, an extra enemy, hits hard.",
-					"Stay out of the water until ready. Main tank: pull him and stand so the knockback keeps him in sight. Second tank: hold the Foglurker.",
-					"Bring about 5 healers. Gruesome Wail and Writhing Agony hit the raid hard. Give the Foglurker tank their own healer.",
-					"Pull him out of Renewing Fog. Find and kill each Mist-Forgotten Horror fast. Leave the Foglurker alone." },
+					"Gruesome Wail: hits everyone within 30 yards, about every 18 seconds. Beseech the Mists: brings a Mist-Forgotten Horror. Writhing Agony: the Horror's Nature damage on the raid until it dies. Mournful Blow: knocks the tank back and drops threat. Renewing Fog: heals its carrier near him.",
+					"Only you enter the water first, and leaving it after the pull resets him. Mournful Blow knocks you back and drops threat, so another tank taunts at once. One more tank holds the Foglurker.",
+					"Gruesome Wail and Writhing Agony are most of the damage. Bring about 5 healers. Give the Foglurker tank a healer of their own.",
+					"Switch to each Horror at once and kill it away from the boss, Renewing Fog heals it near him. Ranged: stand over 30 yards out to dodge Gruesome Wail. Wait a moment after tank swaps." },
 				{ "Gharalis the Abyssal", 250075, { 278504, 278228, 278428, 278430, 278431, 278432, 278433, 278434, 278435, 278436, 278438, 278439, 278440, 278442, 279491 },
-					"Boiling Scream: most of the damage. Rotting Spit: 3 bolts, each leaves an acid pool for 40 seconds. Unstable Possession: per stack he deals 5% more damage and takes 20% more. Also Reeking Miasma, Vicious Bite, Piercing Wail.",
-					"Damage rises over the fight. Save your cooldowns for the end.",
-					"Boiling Scream hits the raid most. Damage grows as the fight goes on. Nature resistance helps against the acid.",
-					"Stay out of acid pools. Push damage while Unstable Possession makes him take more." },
+					"Boiling Scream: hits everyone within 60 yards, then bleeds, about half the damage. Vicious Bite: a big tank hit plus a bleed. Reeking Miasma: Nature damage to you and players near you. Boiling Water: hits hard in the water. Piercing Wail: stuns the raid 8 seconds. Rotting Spit: leaves acid pools.",
+					"Taunt swap after each Vicious Bite, it bleeds hard for 20 seconds. Second tank: pick up Kathris when it leaves the body, about 1:10 in. It hits hard.",
+					"Plan raid cooldowns for Boiling Scream, about 5 a kill. Heal the bleeding tank after Vicious Bite. Top everyone up before Piercing Wail stuns the raid.",
+					"Burn the husk, switch to Kathris while it is out, then burn the husk again. Save cooldowns for the second husk. Move away with Reeking Miasma. Leave bubbling water and acid." },
 				{ "Kathris the Haunted", 250077, { 278449, 278450, 278463, 279028, 279029, 279030 },
-					"Soul Tether: calls Fragmented Souls to him. Each one that arrives puts Malady on everyone within 100 yards: 20 Shadow damage a second, stacking up to 10 times. Aura of Fear: 3 second fear within 50 yards. Haunt, Shadow Vent, Tortured Mind. Drops the tier shoulder tokens.",
-					"Use Fear Ward, Tremor Totem or Berserker Rage against Aura of Fear.",
-					"Haunt is most of the damage, then Fractured Soul and Shadow Vent. Malady stacks hurt the whole raid, so keep group heals ready. Healers need fear protection too.",
-					"Stop the Fragmented Souls before they reach him." },
+					"Haunt: the biggest damage, hits everyone within 100 yards. Soul Rip: after 5 seconds you are stunned and leave a Fragmented Soul. Soul Tether: pulls the souls to him. Malady: each soul that arrives hits everyone for 5 seconds. Aura of Fear: 3 second fear within 50 yards.",
+					"Bring Fear Ward, Berserker Rage or a Tremor Totem for Aura of Fear. Each Shrouding Bolt makes the next one hit harder, so swap or use a cooldown when stacks get high.",
+					"Do not dispel Soul Rip unless assigned. It hurts you and sends a Phantasm to him. Keep group heals for Haunt and Malady. Top up Soul Rip targets. You need fear protection too.",
+					"When Soul Tether starts, switch to the Fragmented Souls and kill them before they reach him. Each one that arrives hits the raid and makes him stronger. With Soul Rip, move away from the group." },
 				{ "Anara Chillwind", 249787, { 278500, 278221, 278299, 278301, 278302, 278303, 278304, 278305, 278306, 278309 },
-					"Singularity: pulls players in for 15 seconds and kills. Lunar and Umbral Marks: on 3 players. A Lunar Mark ends in a slowing Collapsing Star. An Umbral Mark leaves a void that pulls in within 20 yards and kills on touch. Starfall: 155 Arcane within 3 yards. Lunar Cascade: knocks the raid back.",
-					nil,
-					"Plan who dispels each mark and where. Heal everyone to full before Lunar Cascade. Players land scattered after it.",
-					"Run out of Singularity: it kills the most. Take your mark away from the group. Never touch a void. Stand 3 yards apart for Starfall." },
+					"Singularity: pulls everyone in for 15 seconds and kills on touch. Umbral Mark: on 3 players, leaves a void that kills on touch when removed. Lunar Mark: on 6 players, leaves a slowing Collapsing Star when removed. Lunar Cascade: 3 knockbacks on the raid. Astral Bulwark: absorbs damage, drains mana.",
+					"When you get Lunar Fire or Umbral Fire, the other tank taunts. Run away from the raid until it ends. Its ticks and final blast hit everyone within 20 yards. Taunt back when the other tank gets it.",
+					"Top everyone off before Lunar Cascade and Starfall. Dispel marks only at the edge of the room, after the player moves out. Marks tick until removed. After Cascade, look for low players far away.",
+					"Run from the center during Singularity, it kills the most. Take your mark to the edge. Never touch a void. Stop hitting her while a Bulwark is up. Spread 3 yards for Starfall." },
 				{ "Elder Minderel", 253861, { 278312, 278480 },
-					"Moonfire: the deadliest spell in the first kill. Crystallize: he is frozen 10 seconds and takes 25% more Fire damage. Also Glaive, Bloom, Lucent Beam, Debilitate.",
-					nil,
-					"Watch Moonfire targets: it was the deadliest spell in the first kill. The fight is long, about 6 minutes. Pace your mana.",
-					"Fire users: save your cooldowns for Crystallize. He takes 25% more Fire damage then." },
+					"Moonfire: 41% of the damage and every death in the first kill. Crystallize: freezes him 10 seconds, he takes 25% more Fire damage. Glaive: 9% of the damage. Bloom: 4% of the damage. Lucent Beam: 3% of the damage. Debilitate: 3% of the damage.",
+					"Use your cooldowns in turn. His melee is 35% of all damage taken. Keep him still in one place so the raid can burn during Crystallize.",
+					"Heal Moonfire targets first. It caused every death in the first kill. Keep one healer on the tank. The fight takes about 5 to 6 minutes, so pace your mana.",
+					"Fire users: save cooldowns and trinkets for Crystallize. He is frozen 10 seconds and takes 25% more Fire damage. If Moonfire leaves you low, use a defensive or a healthstone." },
 				{ "Tracker Stillwind", 250074, { 278224, 278451, 279040, 279041, 279042 },
-					"Freezing Trap: freezes players and killed the most in the first kill. Freezing Arrow: also freezes players. Serrated Barb: most of the damage. Also Biting Chill, Burning Blade, Chilling Blade, Multi-Shot. Drops the tier boot tokens.",
-					nil,
-					"Serrated Barb does most of the damage taken.",
-					"Watch for Freezing Trap. It killed the most in the first kill." },
+					"Freezing Trap: arms after 3 seconds, freezes 6 seconds, leaves a slowing ice patch. Serrated Barb: the most damage. Biting Chill: second most, each stack adds 25% to the next. Multi-Shot: a cone in front of him. Burning Blade: a big Fire hit. Drops the tier boot tokens.",
+					"Face him away from the raid, Multi-Shot hits a cone in front of him. Use a cooldown or Fire resistance for Burning Blade. Chilling Blade slows you and adds Frost damage.",
+					"Heal Serrated Barb targets first, it does the most damage. Biting Chill stacks, so group heals help. Top up frozen players: they cannot move out of anything.",
+					"Walk off a Freezing Trap before it arms after 3 seconds. Stay out of its ice patch. Never stand in front of him. The kill is short, about 4 minutes, so use cooldowns early." },
 				{ "Council of Thorns", 250082, nil,
-					"Elder Sendariel and four druids. Hurricane: the deadliest spell in the kill. Melee hits killed the most in wipes. Also Mass Insect Swarm, Arcane Wrath, Starsurge, Sunfire, Maul.",
-					"Plan your cooldowns. Melee hits killed the most in wipes.",
-					"Heal the tank first. Melee damage killed the most in wipes.",
-					"Move out of Hurricane. Plan who interrupts each druid." },
+					"Hurricane: 30 seconds of damage and a 50% slow, both deaths in the kill. Mass Insect Swarm: big Nature damage over time, 25% less hit chance, killed 9 in one wipe. Maul: a tank hit on top of melee. The council is Elder Sendariel, Lady Starsong, Baelin Ashleaf and Mave Whisperwind, all at once.",
+					"Use cooldowns early and keep them rolling. Melee is 43% of the damage and killed the most in wipes. Mass Insect Swarm makes you miss more, so threat builds slower. Move out of Hurricane.",
+					"Keep the tanks topped first. Heal Mass Insect Swarm targets, it killed 9 in one wipe. Heal anyone in Hurricane and tell them to move.",
+					"Leave Hurricane at once. Both deaths in the first kill were Hurricane. Give the tanks a moment before you open up. The best wipe got them to 10%, so never give up a pull late." },
 				{ "Nythus the Dreambound", 250078, nil,
-					"Crushing Brambles: kills the most. Rootbound Agony: most of the damage. Dreamless Waking: he is stunned 10 seconds and takes 100% more damage. Unstable Dream: players get far more mana regeneration and 15% haste, but take 15% more damage. Emerald Stasis: players use it to subdue him.",
-					nil,
-					"During Unstable Dream, spend mana freely. You also take 15% more damage while it lasts.",
-					"Save cooldowns for Dreamless Waking: he takes double damage. Choose who uses Emerald Stasis." },
+					"Crushing Brambles: kills the most. Rootbound Agony: Nature damage on everyone all fight. Emerald Lightning: jumps to up to 20 players. Breath of Decay: 60% more Nature damage taken. Dreamless Waking: stunned 10 seconds, double damage taken. Unstable Dream: mana, haste, but more damage taken.",
+					"Save a cooldown for Crushing Brambles, it killed the most. Watch for its 3 second cast. Your melee damage taken is small here. Nature resistance helps.",
+					"Keep the raid high, Rootbound Agony is half of all damage. During Unstable Dream spend mana freely, but everyone takes 15% more damage. Heal hard after Breath of Decay.",
+					"Spread out so Emerald Lightning jumps less. Save cooldowns for Dreamless Waking: he takes double damage. Choose who uses Emerald Stasis before the pull." },
 				{ "The Wild King", 250079, { 268967 },
-					"Valdrus Blackthorne, last boss. Dire Laceration: a bleed, and 50% less healing taken. Convoke the Spirits: spirits keep coming, close in and explode. Assimilation: pools that heal him. Dreadful Screech: fear. Kingly Conviction: he is immune. Royal Defiance: he does 20% more damage.",
-					"When Dire Laceration stacks, swap or use a cooldown. It halves your healing taken and killed the most.",
-					"The longest fight, 6.5 to 9 minutes. Dreamfall does most of the damage: plan raid healing around it. Give fear protection for Dreadful Screech. Save cooldowns for Royal Defiance.",
-					"Leave Assimilation pools at once. Ranged: kill the spirits before they reach the raid. Do not use cooldowns during Kingly Conviction: he is immune." },
+					"Dire Laceration: a tank bleed, 50% less healing taken. Dreamfall: most of the raid damage. Convoke the Spirits: spirits close in and Detonate. Assimilation: pools that heal him. Dreadful Screech: fears within 30 yards. Kingly Conviction: he is immune. Royal Defiance: 20% more damage, 10% haste.",
+					"Swap or use a cooldown when Dire Laceration is on you. It halves your healing and killed the most. Face him away from the raid. Drag him out of Assimilation pools. Save a cooldown for Royal Defiance.",
+					"Plan raid healing around Dreamfall, it is 69% of the damage. Use big heals on the Dire Laceration target. Stay over 30 yards away for Dreadful Screech. The fight lasts 6.5 to 9 minutes.",
+					"Leave Assimilation pools at once. Kill or avoid the spirits. Spread for Chain Lightning. Stop damage during Kingly Conviction. Late on, Crown of the Heavens keeps Convoke, Assimilation and Dreamfall on, so burn him then." },
 			}) },
 		{ id = "onyxia", n = "Onyxia's Lair", s = 40, o = 3,
 			e = { { z = "Dustwallow Marsh", x = 52.3, y = 76.1, n = "Wyrmbog" } },
 			b = { { id = "onyxia/1", r = "onyxia", o = 1, n = "Onyxia", npc = 10184,
-				tk = "She cannot be taunted. Build threat early, and again after phase 2. Hold her on the back wall, facing away: Knock Away cuts threat. Tanks get fire resistance first. Use Fear Ward or Tremor Totem in phase 3.",
-				hl = "Fireballs do most of the damage and kill the most: spread out. Top everyone up before each Bellowing Roar. Greater Fire Protection Potion lasts 2 minutes: drink one in phase 2 and one in phase 3.",
-				dp = "Let the tank build threat first. Stand at her sides, never in front or behind. Step sideways out of Deep Breath. Use area damage on the whelps. Forever's bosses are said to have no immunities, so fire should work.",
-				ab = "Before her are 4 Onyxian Warders: pull them one at a time. Phase 1: she fights on the ground. Phase 2, from 65%: she flies, with Fireballs, Deep Breath and whelps. Phase 3, from 40%: she lands. Bellowing Roar fears the raid. Lava Eruption kills. Kills take 8 to 10 minutes. World buffs end on entry.",
+				tk = "Pull the 4 Warders one at a time. She cannot be taunted, so build threat early and again when she lands at 40%. Hold her back to the wall, head away. Knock Away cuts your threat by 25%. Have fear protection for phase 3.",
+				hl = "Spread 10 yards apart in phase 2. Fireball does the most damage and kills the most. Save mana for phase 2 and her landing. Top everyone up before each Bellowing Roar. Drink fire potions when the fire is heavy.",
+				dp = "Wait for the tank at the pull and after she lands. Stand at her sides, never in front or behind. Phase 2: ranged hit Onyxia, melee kill whelps. Step sideways out of Deep Breath. Fire works, she has no immunities.",
+				ab = "Fireball: hits a player and splashes those nearby. Deep Breath: from 65% she flies over and burns a line. Blast Nova: has killed players in the logs. Eruption: from 40% lava bursts from cracks when she roars. Bellowing Roar: fears the raid. Flame Breath: burns her front. Tail Sweep: hits behind.",
 				it = { 278548, 278549, 278550, 278551, 278552, 278553, 279031, 279032, 279033, 17966, 18423, 18422, 18705, 15410 } } } },
 	}
 	Guide.SEED = SEED
@@ -476,6 +481,153 @@ do
 		return cache
 	end
 
+	-- The bosses' spells, for the icon beside each ability and its tooltip: spell id and the icon's
+	-- file, used when the game has no texture for the spell. A text names an ability at its start.
+	local SPELLS = {
+		["Rime Slam"] = { 1302623, "spell_frost_iceclaw" }, ["Stalagmite Upheaval"] = { 1302987, "spell_frost_iceshard" },
+		["Frigid Squall"] = { 1302882, "spell_shadow_soulleech_2" }, ["Furious Smash"] = { 1304936, "ability_deathknight_pillaroffrost" },
+		["Snowlder Toss"] = { 1302766, "inv_ammo_snowball" }, ["Snowdrift"] = { 1305338, "spell_frost_chillingblast" },
+		["Earth totem"] = { 1299020, "spell_nature_earthelemental_totem" }, ["Fire totem"] = { 1298920, "spell_shaman_improvedfirenova" },
+		["Water totem"] = { 1301177, "inv_elemental_primal_water" }, ["Wind totem"] = { 1299004, "ability_skyreach_four_wind" },
+		["Chain Lightning"] = { 1302131, "spell_nature_chainlightning" }, ["Totemic Resurgence"] = { 1302496, "ability_shaman_totemrelocation" },
+		["Flame Nova"] = { 1298920, "spell_shaman_improvedfirenova" }, ["Crushing Waters"] = { 1301177, "inv_elemental_primal_water" },
+		["Life Mate"] = { 1308290, "inv_minespider2_blood" }, ["Ruinous Blight"] = { 1292328, "inv_ability_poison_orb" },
+		["Dreadful Pierce"] = { 1292327, "inv_minespider2_blood" }, ["Arrax is tanked"] = { 1292327, "inv_minespider2_blood" },
+		["Khalith cannot be tanked"] = { 1292267, "inv_misc_web_01" }, ["Coiled Gallows"] = { 1292267, "inv_misc_web_01" },
+		["Paralyzing Venom"] = { 1308190, "inv_ability_poison_missile" }, ["Webs on the floor"] = { 1310530, "inv_misc_web_01" },
+		["Power Overwhelming"] = { 1293537, "inv_artifact_powerofthedarkside" }, ["Merciless Flood"] = { 1293569, "shaman_pvp_ripplingwaters" },
+		["Hydraulic Press"] = { 1293599, "shaman_pvp_ripplingwaters" }, ["The boss summons Corrupted Tears"] = { 1293401, "inv_maldraxxusslime_green" },
+		["Crystal Breaker"] = { 1322304, "inv_weapon_hand_08" }, ["Geode Pulse"] = { 1305867, "inv_datacrystal07" },
+		["Unstable Amethyst"] = { 1306262, "inv_ability_spellslingermage_splinterspurple" }, ["He changes phase"] = { 1304518, "inv_jewelcrafting_nightseye_02" },
+		["Time Stop"] = { 1297966, "spell_mage_altertime_active" }, ["Runic Tempest"] = { 1295651, "spell_mage_nethertempest" },
+		["Arcane Orb"] = { 1295764, "spell_mage_arcaneorb" }, ["Arcane Images"] = { 1297871, "spell_arcane_arcaneresilience" },
+		["Overflowing Mana"] = { 1297904, "ability_mage_netherwindpresence" },
+		["Eternal Bondage"] = { 1292353, "ability_warlock_randomizesuccubusincubus" }, ["Primal Attraction"] = { 1292375, "inv_valentinescardtornleft" },
+		["Love Crazed"] = { 1292383, "spell_brokenheart" },
+		["Enveloping Shadows"] = { 1292989, "spell_shadow_auraofdarkness" }, ["Fan of Knives"] = { 1292396, "ability_rogue_fanofknives" },
+		["Shadowstep"] = { 1293181, "ability_rogue_masterofsubtlety" }, ["Shadow Barrage"] = { 1305053, "spell_holy_circleofrenewal_shadow" },
+		["Shadow Wave"] = { 1293251, "spell_holy_circleofrenewal_shadow" },
+		["Wild Slash"] = { 1250494, "inv_sword_1h_nature_d_01" }, ["Force of Nature"] = { 1250316, "spell_nature_naturesblessing" },
+		["Entangling Roots"] = { 1250381, "spell_nature_stranglevines" }, ["Heaven's Wrath"] = { 1250387, "ability_vehicle_electrocharge" },
+		["Thorns Aura"] = { 1330887, "spell_nature_thorns" }, ["Marked for Detonation"] = { 1258041, "ability_hunter_markedfordeath" },
+		["Time-Lost Arrow"] = { 1294122, "ability_searingarrow" },
+		["Elune's Grace"] = { 1272794, "spell_holy_elunesgrace" }, ["Fought with Stormwraith"] = { 1272446, "achievement_character_nightelf_female" },
+		["Everlasting Bond"] = { 1272446, "achievement_character_nightelf_female" }, ["Stormcharged"] = { 1299303, "spell_shaman_thunderstorm" },
+		["Renewing Fog"] = { 1289927, "ability_monk_renewingmists" },
+		["Rotting Spit"] = { 1263738, "spell_yorsahj_bloodboil_purple" }, ["Unstable Possession"] = { 1287664, "ui_darkshore_warfront_horde_banshee" },
+		["Soul Tether"] = { 1270498, "inv_shadowflame_orb" }, ["Aura of Fear"] = { 1294620, "spell_shadow_possession" },
+		["Singularity"] = { 1293989, "ability_priest_cascade_shadow" }, ["Lunar and Umbral Marks"] = { 1271351, "spell_nature_moonglow" },
+		["A Lunar Mark"] = { 1271351, "spell_nature_moonglow" }, ["An Umbral Mark"] = { 1271352, "artifactability_balancedruid_newmoon" },
+		["Starfall"] = { 1286114, "ability_druid_starfall" }, ["Lunar Cascade"] = { 1288388, "spell_arcane_starfire" },
+		["Crystallize"] = { 1293889, "spell_frost_ice-shards" },
+		["Unstable Dream"] = { 1270810, "spell_fire_burnoutgreen" }, ["Dreamless Waking"] = { 1270648, "inv_legion_faction_dreamweavers" },
+		["Emerald Stasis"] = { 1319611, "ability_druid_cyclone" },
+		["Dire Laceration"] = { 1269603, "ability_ironmaidens_corruptedblood" }, ["Convoke the Spirits"] = { 1269047, "spell_nature_wispsplode" },
+		["Assimilation"] = { 1269532, "spell_fire_moltenbloodgreen" }, ["Dreadful Screech"] = { 1269585, "spell_nzinsanity_fearofdeath" },
+		["Kingly Conviction"] = { 1294510, "spell_nature_giftofthewild" }, ["Royal Defiance"] = { 1298874, "inv_helm_crown_c_01_silver" },
+		["Wild Form"] = { 1269150, "achievement_dungeon_unboundabomination" },
+		["Fireball"] = { 18392, "spell_fire_flamebolt" }, ["Deep Breath"] = { 17086, "spell_fire_fire" }, ["Flame Breath"] = { 18435, "spell_fire_fire" },
+		["Knock Away"] = { 19633, "inv_gauntlets_05" }, ["Wing Buffet"] = { 18500, "inv_misc_monsterscales_14" }, ["Lava Eruption"] = { 17731, "spell_fire_fire" },
+		["Flame Lash"] = { 18958, "spell_fire_fireball" },
+		["Bitter Cold"] = { 1302609, "ability_mage_freeze" }, ["Kindling Flame"] = { 1298921, "spell_shaman_improvedfirenova" },
+		["Call of the Earth"] = { 1299020, "spell_nature_earthelemental_totem" }, ["Furious Assault"] = { 1299004, "ability_skyreach_four_wind" },
+		["Fixate"] = { 1308207, "ability_fixated_state_red" }, ["Fel Drenched"] = { 1293383, "spell_fel_elementaldevastation" },
+		["Violent Swell"] = { 1293604, "ability_shawaterelemental_split" }, ["Corrupted Tears"] = { 1293401, "inv_maldraxxusslime_green" },
+		["Amethyst Empowerment"] = { 1304522, "spell_shadow_summonvoidwalker" }, ["Amethyst Expulsion"] = { 1305127, "inv_ore_eternium" },
+		["Amethyst Attunement"] = { 1304518, "inv_jewelcrafting_nightseye_02" }, ["Amethyst Cleave"] = { 1303669, "inv_weapon_hand_08" },
+		["Inexorable Advance"] = { 1297898, "ability_mage_massinvisibility" }, ["Open Portal"] = { 1297971, "spell_arcane_blast" },
+		["Arcane Cascade"] = { 1295641, "spell_shadow_teleport" }, ["Astral Presence"] = { 1297871, "spell_arcane_arcaneresilience" },
+		["Heartbreak"] = { 1308991, "spell_brokenheart" }, ["Love Overwhelming"] = { 1293084, "spell_nature_shamanrage" },
+		["Passion Nova"] = { 1293180, "inv_misc_greateressence" }, ["Subjects"] = { 1293030, "achievement_character_human_female" },
+		["Shadow Pool"] = { 1305327, "ability_racial_shadowmeld" }, ["Spirits of Vengeance"] = { 1292587, "achievement_character_nightelf_female" },
+		["Avatar of Vengeance"] = { 1295565, "trade_engineering" }, ["Shadow Strike"] = { 1292387, "ability_rogue_shadowstrike" },
+		["Shadow Trap"] = { 1295569, "spell_shadow_gathershadows" },
+		["Mycosis"] = { 1258971, "inv_mushroom_09" }, ["Rotting Breath"] = { 1258572, "spell_deathknight_necroticplague" },
+		["Spore-Scarred"] = { 1258753, "ability_creature_disease_03" }, ["Putrid Strike"] = { 1258277, "ability_smash" },
+		["Spore Explosion"] = { 1315458, "inv_helm_armor_fungarian_d_01_red" },
+		["Phasic Rend"] = { 1291146, "inv_jewelcrafting_90_reagent_purple" }, ["Boulder Toss"] = { 1291088, "inv_stone_14" },
+		["Chaotic Attack"] = { 1294592, "creatureportrait_infernal_ball_02" }, ["Avalanche Wave"] = { 1291138, "spell_shaman_earthquake" },
+		["Fel Fire"] = { 1313148, "spell_fire_felfire" }, ["Fel Kindling"] = { 1290729, "spell_fire_felimmolation" },
+		["Prismatic Aegis"] = { 1291152, "spell_arcane_arcanetorrent" }, ["Arcane Bloom"] = { 1291383, "spell_arcane_invocation" },
+		["Chaos Brand"] = { 1290793, "ability_demonhunter_fierybrand" }, ["Poison Spear"] = { 1294189, "ability_throw" },
+		["Storm Leap"] = { 1272962, "ability_thunderking_thunderstruck" }, ["Ricochet"] = { 1272758, "inv_ability_darkrangerhunter_blackarrow" },
+		["Charged Shot"] = { 1272771, "ability_hunter_zenarchery" }, ["Lightning Aura"] = { 1307008, "spell_nature_lightning" },
+		["Rupture"] = { 1272982, "ability_druid_ravage" },
+		["Beseech the Mists"] = { 1271853, "ability_vanish" }, ["Unnerving Mist"] = { 1271816, "ability_argus_deathfog" },
+		["Writhing Agony"] = { 1271867, "spell_warlock_soulburn" }, ["Gruesome Wail"] = { 1271848, "spell_shadow_deathscream" },
+		["Mournful Blow"] = { 1306438, "ability_kick" }, ["Revolting Strike"] = { 1271844, "spell_shadow_deathcoil" },
+		["Boiling Scream"] = { 1263086, "ability_ironmaidens_corruptedblood" }, ["Vicious Bite"] = { 1263129, "ability_racial_cannibalize" },
+		["Reeking Miasma"] = { 1298627, "ability_creature_poison_01" }, ["Piercing Wail"] = { 1287735, "spell_shadow_psychicscream" },
+		["Shrouding Bolt"] = { 1269404, "spell_shadow_shadowbolt" }, ["Malady"] = { 1270427, "ability_rogue_envelopingshadows" },
+		["Haunt"] = { 1269872, "ability_warlock_haunt" }, ["Soul Rip"] = { 1269555, "spell_shadow_haunting" },
+		["Fractured Soul"] = { 1269557, "inv_shadowflame_debuff" }, ["Soul Vigor"] = { 1270187, "inv_shadowflame_nova" },
+		["Collapsing Star"] = { 1271357, "spell_nature_moonglow" }, ["Umbral Collapse"] = { 1271567, "inv_artifact_powerofthedarkside" },
+		["Lunar Mark"] = { 1271351, "spell_nature_moonglow" }, ["Umbral Mark"] = { 1271352, "artifactability_balancedruid_newmoon" },
+		["Lunar Fire"] = { 1270650, "spell_nature_starfall" }, ["Umbral Fire"] = { 1270651, "spell_nature_starfall" },
+		["Lunar Expulsion"] = { 1270830, "spell_mage_arcaneorb_nightborne" }, ["Umbral Expulsion"] = { 1271008, "spell_shadow_seedofdestruction" },
+		["Lunar Venting"] = { 1271100, "spell_nature_wispsplode" }, ["Umbral Venting"] = { 1271047, "ability_warlock_shadowfurytga" },
+		["Astral Bulwark"] = { 1271632, "spell_arcane_arcaneresilience" }, ["Umbral Bulwark"] = { 1271632, "spell_arcane_arcaneresilience" },
+		["Debilitate"] = { 1293874, "spell_shadow_lifedrain02" }, ["Glaive"] = { 1288471, "ability_upgrademoonglaive" },
+		["Freezing Trap"] = { 1294444, "spell_frost_frostnova" }, ["Biting Chill"] = { 1294498, "spell_frost_frostshock" },
+		["Burning Blade"] = { 1294269, "spell_fire_flametounge" }, ["Chilling Blade"] = { 1294273, "spell_frost_frostbrand" },
+		["Multi-Shot"] = { 1293958, "inv_111_hunter_ability_doubleknock" },
+		["Hurricane"] = { 1289129, "spell_nature_cyclone" }, ["Mass Insect Swarm"] = { 1289133, "spell_nature_insectswarm" },
+		["Maul"] = { 1289144, "ability_druid_maul" }, ["Arcane Wrath"] = { 1280471, "spell_arcane_arcane03" },
+		["Starsurge"] = { 1280472, "spell_arcane_invocation" }, ["Sunfire"] = { 1280669, "inv_ability_holyfire_missile" },
+		["Crushing Brambles"] = { 1270998, "spell_nature_stranglevines" }, ["Rootbound Agony"] = { 1270260, "inv_misc_root_02" },
+		["Emerald Lightning"] = { 1270262, "ability_deathwing_grasping_tendrilsgreen" }, ["Breath of Decay"] = { 1315237, "spell_deathknight_necroticplague" },
+		["Anguished Outburst"] = { 1271091, "spell_nature_corrosivebreath" },
+		["Dreamfall"] = { 1269045, "spell_druid_sunfall" }, ["Detonate"] = { 1269508, "spell_nature_wispsplode" },
+		["Malignancy"] = { 1269624, "ability_creature_poison_06" }, ["Cosmic Wrath"] = { 1270178, "spell_nature_lightning" },
+		["Spider Form"] = { 1268815, "inv_minespider2_wetlands" }, ["Crown of the Heavens"] = { 1269934, "ability_druid_manatree" },
+		["Tail Sweep"] = { 15847, "inv_misc_monsterscales_05" }, ["Engulfing Flames"] = { 20019, "spell_fire_incinerate" },
+		["Bellowing Roar"] = { 22686, "spell_shadow_charm" }, ["Cleave"] = { 19983, "ability_warrior_cleave" },
+		["Fire Nova"] = { 20203, "spell_fire_sealoffire" }, ["Eruption"] = { 17731, "spell_fire_fire" },
+		["Summon Corrupted Tear"] = { 1293401, "inv_maldraxxusslime_green" },
+	}
+	-- Longest first, so "Lunar and Umbral Marks" is found before a shorter name it starts with
+	local SPELL_NAMES = {}
+	for name in pairs(SPELLS) do SPELL_NAMES[#SPELL_NAMES + 1] = name end
+	table.sort(SPELL_NAMES, function(a, b) return #a > #b end)
+	Guide.SPELLS = SPELLS
+
+	local function SpellIcon(id, file)
+		local get = (C_Spell and C_Spell.GetSpellTexture) or GetSpellTexture
+		if get then
+			local ok, tex = pcall(get, id)
+			if ok and tex then return tex end
+		end
+		return "Interface\\Icons\\" .. file
+	end
+
+	-- An abilities text as rows, one sentence each: { text, icon, spell }. The part before a colon is
+	-- the ability's name, shown gold.
+	function Guide.Abilities(text)
+		local out = {}
+		if type(text) ~= "string" then return out end
+		local rest = text:match("^%s*(.-)%s*$")
+		while rest and rest ~= "" do
+			local stop, size = rest:find("%.[ \t]+%u"), 1
+			local nl = rest:find("\n", 1, true)
+			if nl and (not stop or nl < stop) then stop, size = nl, 0 end
+			local line = stop and rest:sub(1, stop - 1 + size) or rest
+			rest = stop and rest:sub(stop + 1):match("^%s*(.*)$") or nil
+			line = line:match("^%s*(.-)%s*$")
+			local row = { text = line }
+			for _, name in ipairs(SPELL_NAMES) do
+				if line:sub(1, #name) == name then
+					local spell = SPELLS[name]
+					row.spell, row.icon = spell[1], SpellIcon(spell[1], spell[2])
+					break
+				end
+			end
+			local head, tail = line:match("^([^:]+):(.*)$")
+			if head and #head <= 40 then row.text = "|cffe6c35c" .. head .. ":|r" .. tail end
+			if line ~= "" then out[#out + 1] = row end
+		end
+		return out
+	end
+
 	-- A boss's loot: the guide's list, then drops the guild has seen from that boss
 	function Guide.Loot(raid, boss)
 		local out, seen = {}, {}
@@ -515,7 +667,14 @@ do
 	-- Fields: n, s, o, e, m, mi. A new raid gets an id of its own.
 	function Guide.SaveRaid(id, fields)
 		if not Officer() or not Share.Text(fields.n, NAME) then return nil end
-		id = id or ("r" .. ns.Now())
+		if not id then
+			local g, n = ns.G(), 1
+			id = "r" .. ns.Now()
+			while (g and g.guideRaids and g.guideRaids[id]) or Guide.Raid(id) do
+				n = n + 1
+				id = "r" .. ns.Now() .. "_" .. n
+			end
+		end
 		local entrances = {}
 		for i, e in ipairs(fields.e or {}) do
 			if i > ENTRANCES then break end
@@ -535,7 +694,14 @@ do
 	-- Fields: o, n, npc, d, tk, hl, dp. A new boss gets an id of its own in its raid.
 	function Guide.SaveBoss(raidId, id, fields)
 		if not Officer() or not Id(raidId) or not Share.Text(fields.n, NAME) then return nil end
-		id = id or (raidId .. "/b" .. ns.Now())
+		if not id then
+			local g, n, base = ns.G(), 1, raidId .. "/b" .. ns.Now()
+			id = base
+			while g and g.guideBosses and g.guideBosses[id] do
+				n = n + 1
+				id = base .. "_" .. n
+			end
+		end
 		local record = { by = ns.Me(), r = raidId, o = fields.o or 99, n = Share.Text(fields.n, NAME) or "Boss", npc = fields.npc, d = fields.d,
 			it = Guide.Items(fields.it), tk = Share.Text(fields.tk, ROLE, true), hl = Share.Text(fields.hl, ROLE, true), dp = Share.Text(fields.dp, ROLE, true),
 			ab = Share.Text(fields.ab, ABILITIES, true) }

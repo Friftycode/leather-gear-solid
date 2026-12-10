@@ -1521,7 +1521,8 @@ do
 			local spec, class = Share.SpecOf(name), Store.ClassOf(name)
 			if not spec then without = without + 1 end
 			local at = placed[name]
-			local place = at and ((at.team or "") .. ", " .. (at.role or "")) or ""
+			-- Team, raid group (five rows each) and role
+			local place = at and ("%s, Group %d, %s"):format(at.team or "", math.ceil((tonumber(at.at) or 1) / 5), at.role or "") or ""
 			if (not toggles.online or m.online) and (not toggles.cap or m.level >= ns.LEVEL_CAP)
 				and (not toggles.nospec or not spec) and (not toggles.team or at)
 				and (find == "" or name:lower():find(find, 1, true) or (m.rank or ""):lower():find(find, 1, true)
@@ -1585,7 +1586,7 @@ do
 			{ key = "player", title = "Name" },
 			{ key = "level", title = "Lvl", w = 22, align = "RIGHT", color = C.sec },
 			{ key = "rank", title = "Rank", w = 100, color = C.sec },
-			{ key = "place", title = "Raid team", w = 150, color = C.sec },
+			{ key = "place", title = "Raid team", w = 180, color = C.sec },
 			{ key = "specText", title = "Spec", w = SPEC_W },
 		}, 26, {
 			own = true, empty = "Nobody matches. The guild list may still be loading.",
@@ -2635,7 +2636,8 @@ do
 		Field(boss, "Loot item numbers", 230, -62)
 		boss.items = UI.Edit(boss, bw - 234, 22, "")
 		boss.items:SetPoint("TOPLEFT", 234, -76)
-		boss.items:SetMaxLetters(120)
+		-- Room for the 24 items a boss can list
+		boss.items:SetMaxLetters(200)
 		local y = -104
 		for _, field in ipairs(FIELDS) do
 			Field(boss, field[2], 0, y)

@@ -233,10 +233,10 @@ do
 		card.name:SetText(found and found.name or (past and "No past raid nights" or "No raid night is planned"))
 		card.when:SetText(found and ns.When(found.at, found.to) or "")
 		card.note:SetText(found and (found.note or "") or "Officers plan raid nights in Officers, Raid nights.")
-		card.by:SetText(found and ("Planned by " .. found.by) or "")
+		card.by:SetText(found and (found.unsure and "Planned by " .. found.by .. ". Answers open once an officer's addon confirms this night." or ("Planned by " .. found.by)) or "")
 		local mine = found and Share.Answer(found.id, me)
 		for _, b in ipairs(card.buttons) do
-			b:SetShown(found ~= nil and not past and not found.ns)
+			b:SetShown(found ~= nil and not past and not found.ns and not found.unsure)
 			UI.Lit(b, mine == b.status, b.color)
 		end
 
@@ -399,7 +399,9 @@ do
 		if g then
 			for name, role in pairs(Store.TeamRoles()) do names[name] = role end
 			if not teamOnly then
-				for name in pairs(ns.Share.Shown("K")) do names[name] = names[name] or "" end
+				for name in pairs(ns.Share.Shown("K")) do
+					if ns.roster[name] then names[name] = names[name] or "" end
+				end
 			end
 		end
 		local find = search:GetText():lower()

@@ -33,7 +33,7 @@ Share.Define({
 				items[i] = { math.floor(entry[1]), math.max(1, math.min(MAX_COUNT, math.floor(tonumber(entry[2]) or 1))) }
 			end
 		end
-		return { by = ns.Store.Name(r.by), n = tab, name = Share.Text(r.name, 30) or ("Tab " .. tab), icon = type(r.icon) == "number" and r.icon or nil, items = items }
+		return { by = ns.Store.Name(r.by), n = tab, name = Share.Text(r.name, 30) or ("Tab " .. tab), icon = type(r.icon) == "number" and r.icon or nil, items = items, pub = r.pub == true or nil }
 	end,
 })
 
@@ -71,7 +71,7 @@ end
 function Bank.Tabs()
 	local tabs, shown = {}, Share.Shown("B")
 	for id, r in pairs(shown) do
-		if id ~= "gold" then tabs[#tabs + 1] = r end
+		if id ~= "gold" and r.pub then tabs[#tabs + 1] = r end
 	end
 	table.sort(tabs, function(a, b) return a.n < b.n end)
 	return tabs, shown.gold
@@ -109,8 +109,9 @@ local function Save(tab, items)
 	local ok, name, icon = pcall(GetGuildBankTabInfo, tab)
 	local have = g.bank and g.bank["tab" .. tab]
 	name = ok and type(name) == "string" and name or ("Tab " .. tab)
-	if have and have.name == name and Signature(have.items) == Signature(items) and have.t > ns.Now() - 6 * 3600 then return end
-	Share.Put("B", "tab" .. tab, { by = ns.Me(), n = tab, name = name, icon = ok and type(icon) == "number" and icon or nil, items = items })
+	if not (have and have.pub) and ns.IsOfficer(ns.Me()) then return end
+	if have and have.pub and have.name == name and Signature(have.items) == Signature(items) and have.t > ns.Now() - 6 * 3600 then return end
+	Share.Put("B", "tab" .. tab, { by = ns.Me(), n = tab, name = name, icon = ok and type(icon) == "number" and icon or nil, items = items, pub = true })
 end
 
 local function SaveGold()
@@ -139,6 +140,8 @@ local function SaveLog(id, tab, entries)
 	local g = ns.G()
 	if not g then return end
 	local have = g.banklog and g.banklog[id]
+	local tabRecord = tab and g.bank and g.bank["tab" .. tab]
+	if tab and ns.IsOfficer(ns.Me()) and not (tabRecord and tabRecord.pub) then return end
 	if have and LogSignature(have.e) == LogSignature(entries) then return end
 	Share.Put("J", id, { by = ns.Me(), n = tab, e = entries })
 end

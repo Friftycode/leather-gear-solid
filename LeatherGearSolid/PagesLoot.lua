@@ -124,7 +124,7 @@ local function WishPage(officers, extra)
 		if g then
 			for id, entry in pairs(g.catalog) do
 				local name = ns.Item(id)
-				if not onList[id] and not ns.SEED_GONE[id] and (find == "" or name:lower():find(find, 1, true)) and (not raid or ns.RaidOf(entry.s) == raid) then
+				if not onList[id] and not onList[ns.TWIN[id] or 0] and not ns.SEED_GONE[id] and (find == "" or name:lower():find(find, 1, true)) and (not raid or ns.RaidOf(entry.s) == raid) then
 					items[#items + 1] = { id = id, tip = id, icon = Icon(id), item = ns.ItemText(id), itemSub = ns.SourceText(id, entry.s), name = name }
 				end
 			end
@@ -317,54 +317,76 @@ end
 ns.Pages[#ns.Pages + 1] = WishPage(false)
 ns.WishPage = WishPage
 
--- Marks the rolls on the announced drop: who of those tied on the top number wins, and a line
--- for each roll that should not have been made
+local function OpenCopies(item) return ns.OpenCopies(item) end
+
+-- Why one who was not called may not roll
+local function RollReason(item, byName, number)
+	return function(name, round)
+		if round > 1 then return "is not in the reroll" end
+		local c = byName[name]
+		if not c then return Store.Got(name, item) and "already has it" or "does not have it on a wishlist" end
+		if not c.here then return "is not in the raid" end
+		if number and c.prio ~= number then return ("is on number %d, not %d"):format(c.prio, number) end
+		if Store.Opt("tie") == "loot" then return "has had more loot than those called" end
+		return "was not called to roll"
+	end
+end
+
+local function Result(item, list)
+	local byName, number = {}, nil
+	for _, d in ipairs(list or Store.Wanters(item)) do
+		local c = d.c or d
+		byName[c.name] = c
+		if (c.tie or c.winner) and not number then number = c.prio end
+	end
+	return ns.RollResult(item, RollReason(item, byName, number), OpenCopies(item))
+end
+
+-- The rolls on a drop as this officer's addon read them: each one called gets what they rolled and
+-- whether it wins, and each roll that does not count gets a line saying why
 local function Rolls(picked, list)
-	local rolls = ns.rolls
-	if not rolls or rolls.item ~= picked then return end
-	local byName, tied, number = {}, 0, list[1] and list[1].prio
-	for _, d in ipairs(list) do
-		byName[d.name] = d
-		if d.c.tie then tied = tied + 1 end
-	end
-	for _, r in ipairs(rolls.list) do
-		local d = byName[r.name]
-		local plain = r.low == 1 and r.high == 100
-		if d and d.c.tie and plain and not d.roll then
-			d.roll = r.roll
-		else
-			local why = not plain and ("Rolled %d of %d-%d, not of 1-100"):format(r.roll, r.low, r.high)
-				or d and d.roll and ("Rolled again (%d): the first roll counts"):format(r.roll)
-				or d and tied > 0 and ("Rolled %d, but is not on number %d"):format(r.roll, number)
-				or d and ("Rolled %d: no roll is needed"):format(r.roll)
-				or ("Rolled %d, but does not have it on a wishlist"):format(r.roll)
-			local m = ns.roster[r.name]
-			list[#list + 1] = { name = r.name, prio = "", player = r.name, playerSub = m and m.class or "", why = why, wrong = true, c = { here = true } }
+	local res = Result(picked, list)
+	if not res then return nil end
+	local rows = {}
+	for _, d in ipairs(list) do rows[d.name] = d end
+	for name, r in pairs(res.rows) do
+		local d = rows[name]
+		-- Called, and since given it or not on a list this addon holds: still in the roll
+		if not d then
+			local m = ns.roster[name]
+			d = { name = name, prio = "", player = name, playerSub = m and m.class or "", c = { here = true }, given = res.given[name] == true }
+			list[#list + 1], rows[name] = d, d
 		end
+		d.why, d.won, d.rolled = r.text, r.won, true
 	end
-	local top, same, waiting = nil, 0, 0
+	-- Joined, or came onto the number, after the call
 	for _, d in ipairs(list) do
-		if d.c.tie and not d.wrong then
-			if not d.roll then
-				waiting = waiting + 1
-			elseif not top or d.roll > top then
-				top, same = d.roll, 1
-			elseif d.roll == top then
-				same = same + 1
-			end
-		end
+		if not d.rolled and d.c.tie then d.why = "Not called to roll" end
 	end
-	for _, d in ipairs(list) do
-		if d.c.tie and not d.wrong then
-			if not d.roll then
-				d.why = "Has not rolled yet"
-			elseif waiting == 0 and d.roll == top then
-				d.why, d.won = same == 1 and ("Rolled %d: wins"):format(d.roll) or ("Rolled %d: the same, roll again"):format(d.roll), same == 1
-			else
-				d.why = ("Rolled %d"):format(d.roll)
-			end
-		end
+	for _, w in ipairs(res.wrong) do
+		local m = ns.roster[w.name]
+		list[#list + 1] = { name = w.name, prio = "", player = w.name, playerSub = m and m.class or "", why = w.why, wrong = true, c = { here = true } }
 	end
+	return res
+end
+
+local function RollLine(res)
+	if not res then return "" end
+	local text
+	if res.open then
+		text = ("Rolls open: %d s left"):format(res.left)
+	elseif res.winner then
+		text = ("%s wins the roll"):format(res.winner)
+	elseif res.tie then
+		text = ("Tie on %d: announce the reroll"):format(res.top)
+	elseif res.none then
+		text = "Nobody rolled"
+	else
+		text = "Rolls closed"
+	end
+	if res.round > 1 then text = ("Reroll %d. %s"):format(res.round - 1, text) end
+	if res.unread then text = text .. ". Some rolls could not be read: chat is locked in the boss fight" end
+	return text
 end
 
 -- Raid drops board, officers only
@@ -375,6 +397,15 @@ local function Board(mode)
 
 	local WHY = raid and { winner = "Winner", tie = "Same number: /roll 100", away = "Not in the raid" }
 		or { winner = "First in line", tie = "Same number", away = "Not in your group" }
+
+	-- What Announce does next for the picked drop
+	local function Next()
+		local res = picked and Result(picked)
+		if res and res.open then return "remind", "Remind who has not rolled", res end
+		if res and res.tie then return "reroll", "Announce the reroll", res end
+		if res and res.winner then return "winner", "Announce the winner", res end
+		return "call", "Announce in raid chat", res
+	end
 
 	local function Refresh()
 		local g = ns.G()
@@ -407,14 +438,14 @@ local function Board(mode)
 		items:SetData(rows)
 
 		local officer = ns.IsOfficer(ns.Me())
-		local list = {}
+		local list, res = {}, nil
 		if picked then
 			for _, c in ipairs(Store.Wanters(picked)) do
 				local m = ns.roster[c.name]
 				list[#list + 1] = { name = c.name, prio = c.prio, player = c.name, playerSub = m and m.class or "",
 					why = WHY[c.winner and "winner" or c.tie and "tie" or (not c.here) and "away" or ""] or "", c = c }
 			end
-			if raid then Rolls(picked, list) end
+			if raid then res = Rolls(picked, list) end
 		end
 		-- Who wants a drop is for officers only
 		people.officer = officer
@@ -422,35 +453,101 @@ local function Board(mode)
 		people.empty:SetText(officer and "Nobody is waiting for this item." or "")
 		headIcon:SetTexture(picked and Icon(picked) or 134400)
 		head:SetText(picked and ns.ItemText(picked) or "No item picked")
-		headSub:SetText(officer and picked and (#list == 0 and "Nobody has this on a wishlist." or ("On %d wishlist%s"):format(#list, #list == 1 and "" or "s")) or "")
-		if announce then announce:SetOn(officer and picked ~= nil and #list > 0) end
+		local wanted = #Store.Wanters(picked or 0)
+		headSub:SetText(officer and picked and ((wanted == 0 and "Nobody has this on a wishlist." or ("On %d wishlist%s"):format(wanted, wanted == 1 and "" or "s"))
+			.. (res and ("   " .. RollLine(res)) or "")) or "")
+		if announce then
+			local _, label = Next()
+			announce.text:SetText(label)
+			announce:SetOn(officer and picked ~= nil and #list > 0 and OpenCopies(picked) > 0)
+		end
 		if edit then edit:SetShown(officer) edit.label:SetShown(officer) end
 	end
 
-	local function Announce()
-		if not picked then return end
-		local list = Store.Wanters(picked)
-		local _, link = ns.Item(picked)
-		local first = list[1]
-		if not first or not first.here then return ns.Print("Nobody in the raid has this on a wishlist.") end
-		-- Say only who gets it or who rolls: no numbers, nobody else.
-		-- A chat line holds 255 characters; names that would not fit whole are left out
-		local text
-		if first.tie then
-			local said = 0
-			text = (link or ns.Item(picked)) .. " /roll 100: "
-			for _, c in ipairs(list) do
-				local part = c.tie and ((said > 0 and ", " or "") .. c.name)
-				if part and #text + #part <= 255 then text, said = text .. part, said + 1 end
-			end
-		else
-			text = (link or ns.Item(picked)) .. " goes to " .. first.name
-		end
-		ns.StartRolls(picked)
-		UI.Refresh()
+	local function Send(lines)
 		local channel = IsInRaid() and "RAID" or IsInGroup() and "PARTY"
 		local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-		if channel and send then pcall(send, text, channel) else ns.Print(text) end
+		for _, text in ipairs(lines) do
+			if channel and send then pcall(send, text, channel) else ns.Print(text) end
+		end
+	end
+
+	-- A chat line holds 255 characters: the names go on over more lines rather than being left out
+	local function Lines(head, more, names)
+		local lines, text, said = {}, head, 0
+		for _, n in ipairs(names) do
+			local part = (said > 0 and ", " or "") .. n
+			if said > 0 and #text + #part > 255 then
+				lines[#lines + 1] = text
+				text, said, part = more, 0, n
+			end
+			text, said = text .. part, said + 1
+		end
+		lines[#lines + 1] = text
+		return lines
+	end
+
+	-- Says only who gets it or who rolls: no numbers, nobody else. Other officers' addons take the
+	-- call from these lines.
+	local function Announce()
+		if not picked then return end
+		local key, _, res = Next()
+		local name, link = ns.Item(picked)
+		link = link or ("|cffa335ee|Hitem:%d::::::::::::|h[%s]|h|r"):format(picked, name)
+		local more = link .. " also /roll 100: "
+		if key == "remind" then
+			local names = {}
+			for _, n in ipairs(res.called) do
+				if res.rows[n] and res.rows[n].waiting then names[#names + 1] = n end
+			end
+			ns.ExtendRolls(picked)
+			Send(Lines(link .. " still to /roll 100: ", more, names))
+		elseif key == "reroll" then
+			ns.CallRolls(picked, res.tie, ns.Me(), true)
+			Send(Lines(("%s tie on %d. /roll 100 again within %d seconds: "):format(link, res.top, ns.ROLL_TIME), more, res.tie))
+		elseif key == "winner" then
+			Send({ ("%s goes to %s (rolled %d)"):format(link, res.winner, res.top) })
+		else
+			local list = Store.Wanters(picked)
+			local first = list[1]
+			if not first or not first.here then return ns.Print("Nobody in the raid has this on a wishlist.") end
+			if first.tie then
+				local names = {}
+				for _, c in ipairs(list) do
+					if c.tie then names[#names + 1] = c.name end
+				end
+				ns.StartRolls(picked, names)
+				Send(Lines(("%s /roll 100 within %d seconds: "):format(link, ns.ROLL_TIME), more, names))
+			else
+				Send({ link .. " goes to " .. first.name })
+			end
+		end
+		UI.Refresh()
+	end
+
+	-- Asks first when the award goes against the roll, or the drop is given already
+	local function Give(d)
+		local res = Result(picked)
+		local warn
+		if res and not res.given[d.name] then
+			if res.winner and res.winner ~= d.name then warn = ("%s won the roll with %d."):format(res.winner, res.top)
+			elseif res.open then warn = "The roll is still open."
+			elseif res.tie then warn = ("The roll is tied: %s."):format(table.concat(res.tie, ", ")) end
+		end
+		if OpenCopies(picked) == 0 then warn = (warn and (warn .. " ") or "") .. "Every copy of this drop is given out already." end
+		local item = picked
+		local function Do()
+			local ok, why = Store.Award(item, d.name, d.prio ~= "" and d.prio or 0)
+			if not ok then ns.Print(why) return end
+			ns.SyncDrops()
+			ns.Print(("%s goes to %s."):format(ns.ItemText(item), d.name))
+			UI.Refresh()
+		end
+		if warn then
+			UI.Confirm(("Give %s to %s?"):format(ns.Item(item), d.name), warn, "Give it", Do)
+		else
+			Do()
+		end
 	end
 
 	return {
@@ -534,24 +631,22 @@ local function Board(mode)
 					row.award = UI.Button(row, "Award", 76, 22, "primary")
 					row.award:SetPoint("RIGHT", -12, 0)
 					row.award:SetScript("OnClick", function()
-						local d = row.data
-						local ok, why = Store.Award(picked, d.name, d.prio)
-						if not ok then ns.Print(why) return end
-						for _, drop in ipairs(ns.drops) do
-							if drop.item == picked and not drop.to then drop.to = d.name break end
-						end
-						ns.Print(("%s goes to %s (number %d)."):format(ns.ItemText(picked), d.name, d.prio))
+						if row.data then Give(row.data) end
 					end)
 				end,
 				fill = function(row, d)
 					row.cells.player:SetTextColor(ns.ClassColor(d.name))
 					local c = d.wrong and C.bad or (d.c.winner or d.won) and C.accent or d.c.tie and C.amber or C.muted
 					row.cells.why:SetTextColor(c[1], c[2], c[3])
-					row.award:SetShown(people.officer and not d.wrong)
+					row.award:SetShown(people.officer and not d.wrong and not d.given)
 					row:SetAlpha(d.c.here and 1 or 0.55)
 				end,
 			})
 			people:SetPoint("TOPLEFT", 0, -46)
+			if raid then
+				ns.raidBoard = { announce = Announce, give = Give, next = Next, people = people, pick = function(id) picked = id UI.Refresh() end,
+					line = function() return headSub:GetText() end, button = announce, lines = Lines }
+			end
 		end,
 	}
 end
@@ -858,7 +953,8 @@ do
 
 	do
 		local pick, bosses, detail, model, roleChips, roleText, entranceView, mapView, viewChips, spotChips, floorPick, worldButton
-		local paneChips, tactics, lootPane, lootList, lootMine, lootCount
+		local paneChips, tactics, lootPane, lootList, lootMine, lootCount, abilityBox, abilityContent
+		local abilityRows = {}
 		local raidChips, floorChips = {}, {}
 		local VIEWS = { { "bosses", "Bosses" }, { "entrance", "Entrance" }, { "map", "Map" } }
 		local state = { boss = nil, spot = 1, floor = 1 }
@@ -906,17 +1002,6 @@ do
 			text:SetText(value or "")
 			local high = (value and value ~= "") and math.ceil(text:GetStringHeight() or 14) or 1
 			text:SetHeight(math.max(1, high))
-		end
-
-		local function Part(head, text, value, after)
-			local has = value ~= nil and value ~= ""
-			head:SetShown(has)
-			text:SetShown(has)
-			if not has then return after end
-			head:ClearAllPoints()
-			head:SetPoint("TOPLEFT", after, "BOTTOMLEFT", 0, -14)
-			Fit(text, value)
-			return text
 		end
 
 		-- What a class can wear and wield at 60. Armor and weapons by the item's class and subclass
@@ -1000,8 +1085,9 @@ do
 		end
 
 		local function OnWish(id)
+			local twin = ns.TWIN[id]
 			for _, have in ipairs(Store.List(ns.Me())) do
-				if have == id then return true end
+				if have == id or have == twin then return true end
 			end
 			return false
 		end
@@ -1009,6 +1095,7 @@ do
 		local function ToggleWish(id)
 			if OnWish(id) then
 				Store.Remove(id)
+				if ns.TWIN[id] then Store.Remove(ns.TWIN[id]) end
 			else
 				local ok, why = Store.Add(id)
 				if not ok and why then ns.Print(why) end
@@ -1056,7 +1143,53 @@ do
 				roleChips:Select(role)
 				for key, chip in pairs(roleChips.buttons) do chip:SetOn(picked[key] ~= nil) end
 				Fit(roleText, picked[role] or "No tips written for this role yet.")
-				Part(detail.abilitiesHead, detail.abilities, picked.ab, roleText)
+				-- One ability a row, with its spell's icon and tooltip
+				local abilities = Guide.Abilities(picked.ab)
+				detail.abilitiesHead:SetShown(#abilities > 0)
+				abilityBox:SetShown(#abilities > 0)
+				local y, rowW = 0, abilityContent:GetWidth()
+				for i, a in ipairs(abilities) do
+					local row = abilityRows[i]
+					if not row then
+						row = CreateFrame("Button", nil, abilityContent)
+						row.icon = row:CreateTexture(nil, "ARTWORK")
+						row.icon:SetSize(20, 20)
+						row.icon:SetPoint("TOPLEFT", 0, 0)
+						row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+						row.text = UI.Text(row, "body", C.sec)
+						row.text:SetPoint("TOPLEFT", 28, -2)
+						row.text:SetWidth(rowW - 30)
+						row.text:SetJustifyH("LEFT")
+						row.text:SetJustifyV("TOP")
+						if row.text.SetSpacing then row.text:SetSpacing(2) end
+						row:SetScript("OnEnter", function(self)
+							if not self.spell then return end
+							GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+							if not pcall(GameTooltip.SetHyperlink, GameTooltip, "spell:" .. self.spell) then GameTooltip:SetText(self.name or "") end
+							GameTooltip:Show()
+						end)
+						row:SetScript("OnLeave", GameTooltip_Hide)
+						-- The wheel over a row scrolls the list it is in
+						row:EnableMouseWheel(true)
+						row:SetScript("OnMouseWheel", function(_, delta) abilityBox:Scroll(delta) end)
+						abilityRows[i] = row
+					end
+					row.icon:SetTexture(a.icon)
+					row.icon:SetShown(a.icon ~= nil)
+					Fit(row.text, a.text)
+					local high = math.max(20, (tonumber((row.text:GetHeight())) or 14) + 4)
+					row:ClearAllPoints()
+					row:SetPoint("TOPLEFT", 0, -y)
+					row:SetSize(rowW, high)
+					row.spell = a.spell
+					row:Show()
+					y = y + high + 4
+				end
+				for i = #abilities + 1, #abilityRows do abilityRows[i]:Hide() end
+				abilityContent:SetHeight(math.max(1, y))
+				if state.abilitiesFor ~= picked.id then state.abilitiesFor = picked.id abilityBox.offset = 0 end
+				abilityBox.total = y
+				abilityBox:Scroll(0)
 
 				-- Loot: items with a version per faction (Head of Onyxia) are listed once
 				local class, only = MyClass(), Ui().usable == true
@@ -1227,19 +1360,28 @@ do
 			roleText:SetJustifyH("LEFT")
 			roleText:SetJustifyV("TOP")
 			if roleText.SetSpacing then roleText:SetSpacing(3) end
-			local function Section(title, anchor)
-				local head = UI.Text(tactics, "bold", C.accent)
-				head:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -14)
-				head:SetText(title)
-				local text = UI.Text(tactics, "body", C.sec)
-				text:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -4)
-				text:SetWidth(textW)
-				text:SetJustifyH("LEFT")
-				text:SetJustifyV("TOP")
-				if text.SetSpacing then text:SetSpacing(2) end
-				return head, text
+			detail.abilitiesHead = UI.Text(tactics, "bold", C.accent)
+			detail.abilitiesHead:SetPoint("TOPLEFT", roleText, "BOTTOMLEFT", 0, -14)
+			detail.abilitiesHead:SetText("Abilities")
+			-- The rest of the pane below the role tip; a long list scrolls with the wheel
+			abilityBox = CreateFrame("Frame", nil, tactics)
+			abilityBox:SetPoint("TOPLEFT", detail.abilitiesHead, "BOTTOMLEFT", 0, -8)
+			abilityBox:SetPoint("BOTTOMRIGHT", tactics, "BOTTOMRIGHT", 0, 6)
+			if abilityBox.SetClipsChildren then abilityBox:SetClipsChildren(true) end
+			abilityContent = CreateFrame("Frame", nil, abilityBox)
+			abilityContent:SetPoint("TOPLEFT")
+			abilityContent:SetSize(textW, 1)
+			abilityBox.offset = 0
+			function abilityBox:Scroll(delta)
+				local room = tonumber((self:GetHeight())) or 0
+				self.offset = math.max(0, math.min(self.offset - delta * 30, math.max(0, (self.total or 0) - room)))
+				abilityContent:ClearAllPoints()
+				abilityContent:SetPoint("TOPLEFT", 0, self.offset)
 			end
-			detail.abilitiesHead, detail.abilities = Section("Abilities", roleText)
+			abilityBox:EnableMouseWheel(true)
+			abilityBox:SetScript("OnMouseWheel", function(self, delta) self:Scroll(delta) end)
+			detail.abilities = abilityBox
+			detail.abilityRows = abilityRows
 
 			lootPane = CreateFrame("Frame", nil, detail)
 			lootPane:SetPoint("TOPLEFT", textX, -62)

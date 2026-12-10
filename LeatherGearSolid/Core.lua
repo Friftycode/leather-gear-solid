@@ -81,7 +81,12 @@ function ns.Fire(signal, ...)
 	for _, fn in ipairs(list) do Call(fn, ...) end
 end
 
-ns.IsSecret = issecretvalue or function() return false end
+-- A value the game will not let addons read now: secret, or not accessible
+ns.IsSecret = function(value)
+	if issecretvalue and issecretvalue(value) then return true end
+	if canaccessvalue and not canaccessvalue(value) then return true end
+	return false
+end
 
 function ns.Now()
 	return GetServerTime and GetServerTime() or time()
@@ -394,8 +399,9 @@ end
 
 -- Guild wall: member list changes since this computer last looked
 local function Diff(g, complete)
-	local first = g.seen == nil
+	local first = g.seen == nil or g.seenWhole == false
 	g.seen, g.news = g.seen or {}, g.news or {}
+	if complete then g.seenWhole = nil elseif first then g.seenWhole = false end
 	local function Add(kind, name, detail)
 		if first then return end
 		table.insert(g.news, 1, { t = ns.Now(), k = kind, n = name, d = detail })

@@ -324,8 +324,9 @@ function Store.Add(id, name)
 	local g, mine = ns.G(), name == nil or name == ns.Me()
 	name = name or ns.Me()
 	local w = Editable(g, name)
+	local twin = ns.TWIN and ns.TWIN[id]
 	for _, have in ipairs(w.items) do
-		if have == id then return false, mine and "Already on your wishlist." or "Already on that wishlist." end
+		if have == id or have == twin then return false, mine and "Already on your wishlist." or "Already on that wishlist." end
 	end
 	if #w.items >= ns.MAX_WISH then return false, ("%s wishlist is full (%d items)."):format(mine and "Your" or "That", ns.MAX_WISH) end
 	w.items[#w.items + 1] = id
@@ -454,7 +455,8 @@ function Store.Got(name, item)
 	local g = ns.G()
 	if not g then return false end
 	if not gotIndex or gotIndex.g ~= g then BuildGot(g) end
-	return gotIndex.has[name .. "\031" .. item] == true
+	local twin = ns.TWIN and ns.TWIN[item]
+	return gotIndex.has[name .. "\031" .. item] == true or (twin ~= nil and gotIndex.has[name .. "\031" .. twin] == true)
 end
 
 function Store.GotCount(name)
@@ -475,8 +477,9 @@ end
 -- An item's number is its place on the list. A received item leaves its number empty and nothing moves
 -- up, so each number is won once.
 function Store.Prio(name, item)
+	local twin = ns.TWIN and ns.TWIN[item]
 	for position, id in ipairs(Store.List(name)) do
-		if id == item then return not Store.Got(name, id) and position or nil end
+		if id == item or id == twin then return not Store.Got(name, id) and position or nil end
 	end
 end
 
@@ -843,16 +846,17 @@ end
 
 local ROLES = { Tank = true, ["Off-tank"] = true, Healer = true, DPS = true }
 
--- Cut by bytes without splitting a UTF-8 character, which would show as a broken glyph everywhere
+-- Cut to a number of letters, as the edit boxes count them; never through a letter's bytes
 local function Cut(text, limit)
 	if #text <= limit then return text end
-	text = text:sub(1, limit)
-	local tail = text:match("[\192-\255][\128-\191]*$")
-	if tail then
-		local first = tail:byte(1)
-		if #tail < (first >= 240 and 4 or first >= 224 and 3 or 2) then text = text:sub(1, #text - #tail) end
+	local letters, at = 0, 1
+	while at <= #text do
+		local first = text:byte(at)
+		local size = first >= 240 and 4 or first >= 224 and 3 or first >= 192 and 2 or 1
+		if letters == limit or at + size - 1 > #text then break end
+		letters, at = letters + 1, at + size
 	end
-	return text
+	return text:sub(1, at - 1)
 end
 
 -- Strips "|" escape codes and control characters: a line break in a guildmate's text could pass for a
@@ -1576,6 +1580,16 @@ function Store.TeamSwap(fromId, i, toId, j)
 	if b ~= a then b.rows = CleanRows(b.rows) end
 	local x, y = a.rows[i], b.rows[j]
 	for _, key in ipairs(CARRIED) do x[key], y[key] = y[key], x[key] end
+	if a ~= b then
+		for team, row in pairs({ [a] = x, [b] = y }) do
+			for k, other in ipairs(team.rows) do
+				if other ~= row and row.p and other.p == row.p then
+					for _, key in ipairs(CARRIED) do other[key] = nil end
+					team.rows[k] = other
+				end
+			end
+		end
+	end
 	Commit(g)
 	return true
 end
@@ -1928,7 +1942,8 @@ function Store.Hello(fresh)
 	for name, list in pairs(Store.Wishers()) do w[name] = list.t end
 	local an, at = Digest(g.awards)
 	local cn, ct = Digest(g.catalog)
-	local message = { k = "H", v = ns.VERSION, w = w, an = an, at = at, cn = cn, ct = ct, s = g.settings.t, sr = g.settings.rt or 0, r = g.raid and g.raid.t or 0, tm = Teams(g).t, ss = Seal(g).t, o = Opts(g).t }
+	local message = { k = "H", v = ns.VERSION, w = w, an = an, at = at, cn = cn, ct = ct, s = g.settings.t, sr = g.settings.rt or 0, r = g.raid and g.raid.t or 0, tm = Teams(g).t, ss = Seal(g).t, o = Opts(g).t,
+		f = fresh == true and 1 or nil }
 	-- Members also count unconfirmed awards, to compare among themselves. Officers compare confirmed ones
 	-- only, so made-up awards cannot keep an officer from handing over.
 	if not ns.IsOfficer(ns.Me()) then message.hn, message.ht = Digest(AwardsHeld(g)) end
@@ -2285,7 +2300,8 @@ local function OnAwards(g, m, sender)
 			and type(r.to) == "string" and type(r.by) == "string" then
 			local id = r.id:sub(1, 80)
 			local have = g.awards[id]
-			local record = { id = id, t = r.t, at = tonumber(r.at) or r.t, item = r.item, to = Name(r.to), by = Name(r.by), x = r.x == true or nil }
+			local at = tonumber(r.at)
+			local record = { id = id, t = r.t, at = Sane(at) and at or r.t, item = r.item, to = Name(r.to), by = Name(r.by), x = r.x == true or nil }
 			if Store.Trusted(r.by, sender) then
 				Heard("A", id, r.t)
 				if not have or have.t < r.t then
@@ -3079,6 +3095,13 @@ local function NotesNewest(g)
 	return newest
 end
 
+local function NotesPrint(g)
+	local keys = {}
+	for name, n in pairs(Notes(g)) do keys[#keys + 1] = name .. "\031" .. n.t end
+	table.sort(keys)
+	return ns.Hash(table.concat(keys, "\030"))
+end
+
 function Store.Note(name)
 	local g = ns.G()
 	if not g or not ns.IsOfficer(ns.Me()) or type(name) ~= "string" then return nil end
@@ -3162,7 +3185,7 @@ function Store.NotesHello()
 	local g = ns.G()
 	if not g or not ns.IsOfficer(ns.Me()) or GetTime() - lastNotesHello < 30 then return end
 	lastNotesHello = GetTime()
-	ToOfficers(g, { k = "NH", t = NotesNewest(g) })
+	ToOfficers(g, { k = "NH", t = NotesNewest(g), h = NotesPrint(g) })
 end
 
 -- Notes go to an officer at most this often, however often they ask
@@ -3175,9 +3198,12 @@ local function OnNotes(m, sender)
 	if not g or not ns.IsOfficer(ns.Me()) or not ns.IsOfficer(sender) then return end
 	if m.k == "NH" and type(m.t) == "number" then
 		local mine = NotesNewest(g)
-		if mine > m.t and GetTime() - (notesFor[sender] or -100) >= NOTES_AGAIN then
+		local differ = type(m.h) == "string" and m.h ~= NotesPrint(g)
+		if (mine > m.t or differ) and GetTime() - (notesFor[sender] or -100) >= NOTES_AGAIN then
 			notesFor[sender] = GetTime()
-			ns.After(1 + math.random() * 4, function() SendNotes(g, m.t, sender) end)
+			-- Notes differ though neither is newer: one lacks an older note, so all go
+			local since = mine > m.t and not differ and m.t or 0
+			ns.After(1 + math.random() * 4, function() SendNotes(g, since, sender) end)
 		end
 		if m.t > mine then ns.After(1 + math.random() * 4, Store.NotesHello) end
 	elseif m.k == "NT" and type(m.r) == "table" then

@@ -582,13 +582,25 @@ function Share.Notices()
 	return list
 end
 
+-- An id not yet taken in that list: two made in the same second get -2, -3 ...
+function Share.NewId(field, base)
+	local g = ns.G()
+	local list = g and g[field] or {}
+	local id, n = base, 1
+	while list[id] do
+		n = n + 1
+		id = base .. "-" .. n
+	end
+	return id
+end
+
 -- alert: shown once in a box, with a sound
 function Share.PostNotice(title, text, alert)
 	local me = ns.Me()
 	title, text = Text(title, 60), Text(text, 400, true)
 	if not ns.IsOfficer(me) or not title then return false end
 	local at = ns.Now()
-	return Put("N", at .. "-" .. me, { by = me, at = at, title = title, text = text or "", al = alert == true or nil }) ~= nil
+	return Put("N", Share.NewId("notices", at .. "-" .. me), { by = me, at = at, title = title, text = text or "", al = alert == true or nil }) ~= nil
 end
 
 function Share.RemoveNotice(id)
@@ -726,9 +738,12 @@ function Share.RecordAttendance(id)
 	local r = g and g.events and g.events[id]
 	local group, grouped = ns.Group()
 	if not r or r.x or not ns.IsOfficer(me) or not grouped then return false end
-	local names = {}
+	local names, seen = {}, {}
+	for _, name in ipairs(type(r.came) == "table" and r.came or {}) do
+		if not seen[name] and #names < 80 then seen[name], names[#names + 1] = true, name end
+	end
 	for name in pairs(group) do
-		if #names < 40 then names[#names + 1] = name end
+		if not seen[name] and #names < 80 then seen[name], names[#names + 1] = true, name end
 	end
 	table.sort(names)
 	return Put("E", id, { by = me, at = r.at, to = r.to, ns = r.ns, name = r.name, note = r.note, came = names }) ~= nil
@@ -831,7 +846,7 @@ function Share.CreatePoll(question, options, days)
 	question = Text(question, 120)
 	if not ns.IsOfficer(me) or not question or #clean < 2 then return nil end
 	local at = ns.Now()
-	local id = at .. "-" .. me
+	local id = Share.NewId("polls", at .. "-" .. me)
 	days = math.max(1, math.min(30, math.floor(tonumber(days) or 3)))
 	return Put("V", id, { by = me, at = at, ends = at + days * DAY, q = question, o = clean }) and id or nil
 end

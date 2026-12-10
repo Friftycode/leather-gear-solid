@@ -39,7 +39,7 @@ do
 		for _, tab in ipairs(list) do
 			local count = 0
 			for _, entry in ipairs(tab.items) do count = count + entry[2] end
-			rows[#rows + 1] = { n = tab.n, name = tab.name, nameSub = ("%d items, seen %s by %s"):format(count, UI.Ago(tab.t), tab.by) }
+			rows[#rows + 1] = { n = tab.n, name = tab.name, nameSub = ("%d item%s, seen %s by %s"):format(count, count == 1 and "" or "s", UI.Ago(tab.t), tab.by) }
 			if tab.n == picked then found = tab end
 		end
 		-- The gold has no items, only a log: its own row once someone has read it
@@ -251,11 +251,12 @@ do
 		start = UI.Button(form, "Start a group", 120, 24, "primary")
 		start:SetPoint("BOTTOMRIGHT", -14, 10)
 		start:SetScript("OnClick", function()
-			if Groups.Post(what:GetText(), need) then
+			local ok, why = Groups.Post(what:GetText(), need)
+			if ok then
 				what:SetText("")
 				what:ClearFocus()
 			else
-				ns.Print("Say what you are forming first.")
+				ns.Print(why)
 			end
 		end)
 
@@ -310,6 +311,7 @@ do
 			chip.role = role
 			chip:SetScript("OnClick", function()
 				ns.db.ui.role = role
+				Groups.RoleChanged()
 				UI.Refresh()
 			end)
 			roleChips[i] = chip
@@ -369,7 +371,8 @@ do
 		local counts, total, unsure = { 0, 0, 0, 0, 0 }, 0, 0
 		if found then counts, total, unsure = Share.Tally(found.id) end
 		local mine = found and Share.MyVote(found.id)
-		local open = found ~= nil and found.ends > ns.Now()
+		-- A poll held unconfirmed takes no vote until its officer's addon or another confirms it
+		local open = found ~= nil and found.ends > ns.Now() and not found.unsure
 		for i, row in ipairs(card.rows) do
 			local option = found and found.o[i]
 			row:SetShown(option ~= nil)
@@ -383,7 +386,7 @@ do
 		end
 		-- A vote relayed by a guildmate counts only once its member or an officer confirms it
 		local apart = unsure > 0 and ((unsure == 1 and " 1 vote is" or (" %d votes are"):format(unsure)) .. " unconfirmed and not counted.") or ""
-		card.hint:SetText(not found and "" or (open and (mine and "Your vote is counted. You can change it until the poll ends." or "Click an answer to vote.") or "This poll is closed.") .. apart)
+		card.hint:SetText(not found and "" or (found.unsure and found.ends > ns.Now()) and "Votes open once an officer's addon confirms this poll." or (open and (mine and "Your vote is counted. You can change it until the poll ends." or "Click an answer to vote.") or "This poll is closed.") .. apart)
 		ns.pollCard = card
 	end
 

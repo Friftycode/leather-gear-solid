@@ -511,7 +511,7 @@ local function FillCard(card, name)
 	if profile and profile.main then guild[#guild + 1] = { "Main", profile.main } end
 	local alts = {}
 	for other, p in pairs(g and g.profiles or {}) do
-		if p.main == name then alts[#alts + 1] = other end
+		if p.main == name and ns.roster[other] then alts[#alts + 1] = other end
 	end
 	if #alts > 0 then
 		table.sort(alts)
@@ -973,6 +973,13 @@ do
 	end
 	ns.RecipeCooldown = Cooldown
 
+	-- A merged line holds each crafter's own recipe: the cooldown is of the one they know
+	local function SpellOf(spell, name)
+		if type(spell) ~= "table" then return spell end
+		local own = spell[name]
+		return own and Share.COOLDOWNS[own] and own or nil
+	end
+
 	local function Who(names, spell)
 		table.sort(names, function(a, b)
 			local ao, bo = Online(a), Online(b)
@@ -987,9 +994,9 @@ do
 			end
 			if Online(name) then
 				local r, g, b = ns.ClassColor(name)
-				parts[#parts + 1] = ("|cff%02x%02x%02x%s|r"):format(r * 255, g * 255, b * 255, name) .. Cooldown(name, spell)
+				parts[#parts + 1] = ("|cff%02x%02x%02x%s|r"):format(r * 255, g * 255, b * 255, name) .. Cooldown(name, SpellOf(spell, name))
 			else
-				parts[#parts + 1] = MUTED .. name .. "|r" .. Cooldown(name, spell)
+				parts[#parts + 1] = MUTED .. name .. "|r" .. Cooldown(name, SpellOf(spell, name))
 			end
 		end
 		return table.concat(parts, ", ")
@@ -1013,7 +1020,7 @@ do
 		local lines = { ("|cffffd100Can make (%d)|r"):format(#names) }
 		for _, name in ipairs(names) do
 			local r, g, b = ns.ClassColor(name)
-			lines[#lines + 1] = ("|cff%02x%02x%02x%s|r%s%s"):format(r * 255, g * 255, b * 255, name, Cooldown(name, spell), Online(name) and "" or (MUTED .. "  offline|r"))
+			lines[#lines + 1] = ("|cff%02x%02x%02x%s|r%s%s"):format(r * 255, g * 255, b * 255, name, Cooldown(name, SpellOf(spell, name)), Online(name) and "" or (MUTED .. "  offline|r"))
 		end
 		return lines
 	end
@@ -1032,11 +1039,17 @@ do
 			local key = recipe[2] > 0 and ("i" .. recipe[2]) or ("s" .. recipe[1])
 			local line = byKey[key]
 			if not line then
-				line = { recipe = recipe, set = {} }
+				line = { recipe = recipe, set = {}, spells = {} }
 				byKey[key] = line
 				lines[#lines + 1] = line
 			end
-			for _, name in ipairs(who[recipe[1]] or {}) do line.set[name] = true end
+			local makers = who[recipe[1]] or {}
+			-- Named after a recipe someone knows
+			if #makers > 0 and not line.named then line.recipe, line.named = recipe, true end
+			for _, name in ipairs(makers) do
+				line.set[name] = true
+				line.spells[name] = line.spells[name] or recipe[1]
+			end
 		end
 		for _, line in ipairs(lines) do
 			local names = {}
@@ -1061,7 +1074,7 @@ do
 					end
 				end
 				if hit then
-					local spell = Share.COOLDOWNS[recipe[1]] and recipe[1] or nil
+					local spell = line.spells
 					local text = names and Who(names, spell) or ""
 					rows[#rows + 1] = {
 						recipe = recipe[4], quality = recipe[3], icon = Icon(recipe), tip = recipe[2] > 0 and recipe[2] or nil, spellTip = recipe[1],
@@ -1281,8 +1294,9 @@ do
 
 	function ns.ShowRecipes(name, prof)
 		if not box then BuildBox() end
-		if box:IsShown() and box.who == name and (not prof or box.prof == prof) then return box:Hide() end
-		box.who, box.prof = name, prof
+		-- The row clicked, not the profession shown: one without recipes shows the first that has some
+		if box:IsShown() and box.who == name and (not prof or box.asked == prof) then return box:Hide() end
+		box.who, box.prof, box.asked = name, prof, prof
 		box.search:SetText("")
 		box:ClearAllPoints()
 		local main = _G.LeatherGearSolidFrame

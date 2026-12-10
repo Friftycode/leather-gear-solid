@@ -414,6 +414,9 @@ ns.SEED = {
 	{ 279039, "Corrupted Leggings of the Harbinger", "Tier 1 token" },
 }
 
+-- One item with a version for each faction: a wish for one is a wish for the other
+ns.TWIN = { [18422] = 18423, [18423] = 18422 }
+
 -- Seeded by older versions and not real loot: item numbers that do not exist, a quest item and an
 -- unfinished one. Kept in the catalog, as guildmates on older versions still have them, but not offered.
 ns.SEED_GONE = { [280207] = true, [278488] = true, [268967] = true, [254679] = true }

@@ -1,7 +1,9 @@
 local _, ns = ...
 
 local Store = ns.Store
-local MIN_QUALITY, SAME_DROP = 4, 120
+-- The loot window, the roll and the "receives loot" line after the award are one drop: an award can
+-- come many minutes after the boss died
+local MIN_QUALITY, SAME_DROP = 4, 900
 
 ns.drops = {}
 
@@ -48,7 +50,8 @@ end
 
 for _, event in ipairs({ "ENCOUNTER_END", "BOSS_KILL" }) do
 	ns.On(event, function(_, name, _, _, success)
-		if event == "ENCOUNTER_END" and success ~= 1 then return end
+		-- Forever's engine may say true where older clients say 1
+		if event == "ENCOUNTER_END" and success ~= 1 and success ~= true then return end
 		if type(name) == "string" and name ~= "" and not ns.IsSecret(name) then lastKill = { n = GuideName(nil, name), t = ns.Now() } end
 	end)
 end
@@ -61,10 +64,21 @@ local function SourceNpc(slot)
 	return (kind == "Creature" or kind == "Vehicle") and tonumber(npc) or nil
 end
 
-function ns.AddDrop(id, byHand, npc)
+function ns.AddDrop(id, byHand, npc, copies)
 	local now = ns.Now()
-	for _, d in ipairs(ns.drops) do
-		if d.item == id and now - d.t < SAME_DROP then return end
+	-- The same drop is seen in the loot window, its roll and the loot line: counted once, unless the
+	-- window holds more than one of it. One added by hand is always another.
+	if not byHand then
+		local recent = 0
+		for _, d in ipairs(ns.drops) do
+			if d.item == id and now - d.t < SAME_DROP then recent = recent + 1 end
+		end
+		if recent >= (copies or 1) then return end
+	end
+	-- A new copy of an item whose earlier copies are all given is rolled for anew
+	if ns.OpenCopies(id) == 0 and ns.rolls.sessions[id] then
+		ns.rolls.sessions[id] = nil
+		if ns.rolls.active == id then ns.rolls.active = nil end
 	end
 	local place = GetInstanceInfo and GetInstanceInfo() or ""
 	table.insert(ns.drops, 1, { item = id, t = now })
@@ -76,19 +90,24 @@ function ns.AddDrop(id, byHand, npc)
 	else
 		Store.Learn(id, place, type(boss) == "string" and boss or nil)
 	end
+	if ns.SaveLoot then ns.SaveLoot() end
 	ns.Fire("DROP", id)
 end
 
-local function Seen(link, npc)
+local function Seen(link, npc, copies)
 	if not link or ns.IsSecret(link) or not InRaidInstance() then return end
 	local id = ns.ItemID(link)
-	if id and (Quality(id, link) or 0) >= MIN_QUALITY then ns.AddDrop(id, nil, npc) end
+	if id and (Quality(id, link) or 0) >= MIN_QUALITY then
+		if copies then copies[id] = (copies[id] or 0) + 1 end
+		ns.AddDrop(id, nil, npc, copies and copies[id])
+	end
 end
 
 ns.On("LOOT_READY", function()
+	local copies = {}
 	for slot = 1, GetNumLootItems() do
 		local ok, link = pcall(GetLootSlotLink, slot)
-		if ok then Seen(link, SourceNpc(slot)) end
+		if ok then Seen(link, SourceNpc(slot), copies) end
 	end
 end)
 ns.On("START_LOOT_ROLL", function(rollID)
@@ -102,45 +121,418 @@ ns.On("CHAT_MSG_LOOT", function(text)
 end)
 
 -- Rolls
--- Only an officer's addon keeps them, after a drop is announced; none of it is sent anywhere.
-ns.rolls = { list = {} }
+-- Each officer's addon reads them from the game's own roll lines; none of it is sent. One roll is open
+-- at a time: a call names who may roll and ends after ROLL_TIME, so a late roll, a reroll after a tie and
+-- a roll for the next item can be told apart. Every officer's addon takes the call from the raid chat
+-- line of the officer who made it, and so sees the same rolls.
+local ROLL_TIME, LEEWAY, PER_ROUND, MAX_ROLLS, KEEP_ITEMS, KEEP_HOURS = 30, 2, 3, 300, 40, 3
+ns.ROLL_TIME = ROLL_TIME
+ns.rolls = { sessions = {}, active = nil }
 
-local rollPattern
-local function RollPattern()
-	if not rollPattern then
-		local text = type(RANDOM_ROLL_RESULT) == "string" and RANDOM_ROLL_RESULT or "%s rolls %d (%d-%d)"
-		text = text:gsub("[%(%)%.%+%-%*%?%[%]%^%$]", "%%%0")
-		rollPattern = "^" .. text:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)") .. "$"
+-- Copies of an item dropped and not yet given
+function ns.OpenCopies(item)
+	local n = 0
+	for _, d in ipairs(ns.drops) do
+		if d.item == item and not d.to then n = n + 1 end
 	end
-	return rollPattern
+	return n
 end
 
--- The roll message may give the first name alone; map it to the full name
-local function Roller(name)
-	if ns.roster[name] then return name end
-	local group, found = ns.Group(), nil
-	if group[name] then return name end
-	for full in pairs(group) do
-		if full:match("^(%S+)") == name then
-			if found then return name end
-			found = full
+-- Drops follow the guild's awards, whoever gave them: an award marks the oldest open copy of its item
+-- that dropped before it as given, and one undone opens it again. So every officer's Raid drops agree.
+function ns.SyncDrops()
+	local g = ns.G()
+	if not g then return end
+	local used, changed = {}, false
+	for _, d in ipairs(ns.drops) do
+		local a = d.award and g.awards[d.award]
+		if d.award and (not a or a.x) then
+			local s = ns.rolls.sessions[d.item]
+			if s and d.to then s.given[d.to] = nil end
+			d.to, d.award, changed = nil, nil, true
+		elseif d.award then
+			used[d.award] = true
 		end
 	end
-	return found or name
+	local list = {}
+	for id, a in pairs(g.awards) do
+		if not a.x and not used[id] then list[#list + 1] = a end
+	end
+	table.sort(list, function(a, b) return (a.at or a.t) < (b.at or b.t) end)
+	for _, a in ipairs(list) do
+		for i = #ns.drops, 1, -1 do
+			local d = ns.drops[i]
+			if d.item == a.item and not d.to and (a.at or a.t) >= d.t - 60 then
+				d.to, d.award, changed = a.to, a.id, true
+				local s = ns.rolls.sessions[d.item]
+				if s then s.given[a.to] = true end
+				break
+			end
+		end
+	end
+	if changed and ns.SaveLoot then ns.SaveLoot() end
+end
+ns.Listen("AWARDS", function() ns.SyncDrops() end)
+
+local function Escape(text)
+	return (text:gsub("[%(%)%.%%%+%-%*%?%[%]%^%$]", "%%%0"))
 end
 
-function ns.StartRolls(item)
-	ns.rolls = { item = item, list = {} }
+-- The game's roll line as a pattern, in any language: positions (%2$d) and Korean grammar choices
+-- (|1이;가;) are allowed for
+local rollPattern, rollOrder, rollMarks
+local function Build(text)
+	-- The game shows one of the two; the name then ends with it
+	local marks = {}
+	text = text:gsub("|1([^;]*);([^;]*);", function(a, b)
+		marks[#marks + 1], marks[#marks + 2] = a, b
+		return "\001"
+	end)
+	local parts, order, at = {}, {}, 1
+	while true do
+		local s, e, pos, kind = text:find("%%(%d*)%$?([sd])", at)
+		if not s then break end
+		parts[#parts + 1] = Escape(text:sub(at, s - 1))
+		order[#order + 1] = tonumber(pos) or (#order + 1)
+		parts[#parts + 1] = kind == "s" and "(.+)" or "(%d+)"
+		at = e + 1
+	end
+	parts[#parts + 1] = Escape(text:sub(at))
+	local seen = {}
+	for _, n in ipairs(order) do seen[n] = true end
+	if #order ~= 4 or not (seen[1] and seen[2] and seen[3] and seen[4]) then return false, nil end
+	return (("^" .. table.concat(parts) .. "$"):gsub("\001", ".-")), order, marks
+end
+
+local function RollPattern()
+	if rollPattern == nil then
+		rollPattern, rollOrder, rollMarks = Build(type(RANDOM_ROLL_RESULT) == "string" and RANDOM_ROLL_RESULT or "%s rolls %d (%d-%d)")
+	end
+	return rollPattern, rollOrder, rollMarks
+end
+
+-- name, roll, low, high, or nil. format: another language's roll line, for the tests
+function ns.ReadRoll(text, format)
+	local pattern, order, marks
+	if format then pattern, order, marks = Build(format) else pattern, order, marks = RollPattern() end
+	if not pattern then return nil end
+	local found = { pcall(string.match, text, pattern) }
+	if not found[1] or found[2] == nil then return nil end
+	local v = {}
+	for i, n in ipairs(order) do v[n] = found[i + 1] end
+	local roll, low, high = tonumber(v[2]), tonumber(v[3]), tonumber(v[4])
+	if not roll or not low or not high or v[1] == "" then return nil end
+	for _, mark in ipairs(marks or {}) do
+		if mark ~= "" and #v[1] > #mark and v[1]:sub(-#mark) == mark then
+			v[1] = v[1]:sub(1, -#mark - 1)
+			break
+		end
+	end
+	return v[1], roll, low, high
+end
+
+-- The roll line may give a first name alone, or carry a realm. Returns the full name, or the name as
+-- given and the list of those it could be when it fits more than one and the call does not settle it.
+local function Roller(name, called)
+	name = ns.Short(name)
+	local group = ns.Group()
+	if ns.roster[name] or group[name] or (called and called[name]) then return name end
+	local function Matches(names)
+		local list = {}
+		for full in pairs(names) do
+			if full:match("^(%S+)") == name then list[#list + 1] = full end
+		end
+		return list
+	end
+	local list = Matches(group)
+	if #list == 0 then list = Matches(ns.roster) end
+	if #list == 1 then return list[1] end
+	if #list > 1 then
+		local only
+		for _, full in ipairs(list) do
+			if called and called[full] then
+				if only then only = false break end
+				only = full
+			end
+		end
+		if only then return only end
+		table.sort(list)
+		return name, list
+	end
+	return name
+end
+ns.Roller = Roller
+
+local function Changed()
+	if ns.SaveLoot then ns.SaveLoot() end
+	if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
+end
+
+-- Those tied on the best wishlist number in the raid, the ones a call names
+local function Tied(item)
+	local names = {}
+	for _, c in ipairs(Store.Wanters(item)) do
+		if c.tie then names[#names + 1] = c.name end
+	end
+	return names
+end
+
+local function Prune()
+	local items = {}
+	for item, s in pairs(ns.rolls.sessions) do items[#items + 1] = { item = item, at = s.rounds[1] and s.rounds[1].at or 0 } end
+	if #items <= KEEP_ITEMS then return end
+	table.sort(items, function(a, b) return a.at < b.at end)
+	for i = 1, #items - KEEP_ITEMS do
+		if items[i].item ~= ns.rolls.active then ns.rolls.sessions[items[i].item] = nil end
+	end
+end
+
+-- A new round on an item: those called, in the order said. The first round starts the item's rolls
+-- over; a later one, after a tie, is for the tied alone.
+function ns.CallRolls(item, called, by, again)
+	local s = ns.rolls.sessions[item]
+	if not again or not s then
+		s = { item = item, by = by or ns.Me(), rounds = {}, rolls = {}, passed = {}, given = {}, extra = {} }
+		ns.rolls.sessions[item] = s
+	end
+	local set, names = {}, {}
+	for _, n in ipairs(called or Tied(item)) do
+		if type(n) == "string" and n ~= "" and not set[n] then set[n], names[#names + 1] = true, n end
+	end
+	local now = ns.Now()
+	s.rounds[#s.rounds + 1] = { called = set, names = names, at = now, ends = now + ROLL_TIME }
+	ns.rolls.active = item
+	Prune()
+	Changed()
+	return s
+end
+
+function ns.StartRolls(item, called, by)
+	return ns.CallRolls(item, called, by, false)
+end
+
+-- More names for the round, from an officer's next chat line, or more time: a reminder
+function ns.AddToRolls(item, names)
+	local s = ns.rolls.sessions[item]
+	local round = s and s.rounds[#s.rounds]
+	if not round then return end
+	for _, n in ipairs(names or {}) do
+		if not round.called[n] then round.called[n], round.names[#round.names + 1] = true, n end
+	end
+	Changed()
+end
+
+function ns.ExtendRolls(item)
+	local s = ns.rolls.sessions[item]
+	local round = s and s.rounds[#s.rounds]
+	if not round then return end
+	round.ends = ns.Now() + ROLL_TIME
+	ns.rolls.active = item
+	Changed()
+end
+
+-- An award settles the roll for that player; another copy goes to the next best roll
+function ns.RollsGiven(item, name)
+	local s = ns.rolls.sessions[item]
+	if not s then return end
+	s.given[name] = true
+	Changed()
 end
 
 ns.On("CHAT_MSG_SYSTEM", function(text)
-	if type(text) ~= "string" or ns.IsSecret(text) or not ns.rolls.item or not ns.G() or not ns.IsOfficer(ns.Me()) then return end
-	local name, roll, low, high = text:match(RollPattern())
-	roll, low, high = tonumber(roll), tonumber(low), tonumber(high)
-	if not name or not roll or not low or not high or #ns.rolls.list >= 200 then return end
-	table.insert(ns.rolls.list, { name = Roller(name), roll = roll, low = low, high = high })
-	if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
+	local item = ns.rolls.active
+	local s = item and ns.rolls.sessions[item]
+	if not s or not ns.G() or not ns.IsOfficer(ns.Me()) then return end
+	-- Chat is unreadable during some boss fights: say so rather than show nobody rolling
+	if ns.IsSecret(text) then
+		s.unread = true
+		return Changed()
+	end
+	if type(text) ~= "string" then return end
+	local name, roll, low, high = ns.ReadRoll(text)
+	if not name then return end
+	local n, round = #s.rounds, s.rounds[#s.rounds]
+	local now = ns.Now()
+	-- Long after the end nothing is open: a roll then is for something else
+	if not round or now > round.ends + 300 then return end
+	local who, maybe = Roller(name, round.called)
+	local mine = 0
+	for _, r in ipairs(s.rolls) do
+		if r.name == who and r.round == n then mine = mine + 1 end
+	end
+	-- One spamming /roll cannot fill the list: past a few, rolls are only counted
+	if mine >= PER_ROUND or #s.rolls >= MAX_ROLLS then
+		s.extra[who] = (s.extra[who] or 0) + 1
+		return Changed()
+	end
+	s.rolls[#s.rolls + 1] = { name = who, roll = roll, low = low, high = high, t = now, round = n, late = now > round.ends + LEEWAY or nil, maybe = maybe }
+	Changed()
 end)
+
+-- "pass" in raid chat or a whisper from one called to roll: they are out of the round
+local PASS = { pass = true, p = true, ["-1"] = true }
+-- Another officer's call: "<item> /roll 100 within 30 seconds: A, B", "<item> also /roll 100: C",
+-- "<item> tie on 70. /roll 100 again within 30 seconds: A, B", "<item> still to /roll 100: A"
+local function HeardCall(text, sender)
+	if not ns.IsOfficer(sender) or sender == ns.Me() or not ns.IsOfficer(ns.Me()) then return end
+	local id = tonumber(text:match("|Hitem:(%d+)"))
+	local rest = text:match("|h|r(.*)$") or text:match("|h(.*)$")
+	if not id or not rest or not rest:find("/roll 100", 1, true) then return end
+	local names = {}
+	for part in (rest:match(":%s*(.-)%s*$") or ""):gmatch("[^,]+") do
+		part = part:match("^%s*(.-)%s*$")
+		if part ~= "" then names[#names + 1] = part end
+	end
+	local s = ns.rolls.sessions[id]
+	if rest:find(" again", 1, true) and s then
+		ns.CallRolls(id, names, sender, true)
+	elseif rest:find("^%s*also ") and s then
+		ns.AddToRolls(id, names)
+	elseif rest:find("^%s*still ") and s then
+		ns.ExtendRolls(id)
+	else
+		ns.CallRolls(id, names, sender, false)
+	end
+end
+
+local function Said(text, sender, raid)
+	if type(text) ~= "string" or type(sender) ~= "string" or ns.IsSecret(text) or ns.IsSecret(sender) or not ns.G() then return end
+	sender = ns.Short(sender)
+	if raid then HeardCall(text, sender) end
+	local item = ns.rolls.active
+	local s = item and ns.rolls.sessions[item]
+	local round = s and s.rounds[#s.rounds]
+	if not round or not PASS[text:lower():match("^%s*(.-)%s*$")] or ns.Now() > round.ends + LEEWAY then return end
+	local who = Roller(sender, round.called)
+	if round.called[who] and not s.passed[who] then
+		s.passed[who] = #s.rounds
+		Changed()
+	end
+end
+for _, event in ipairs({ "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING" }) do
+	ns.On(event, function(text, sender) Said(text, sender, true) end)
+end
+for _, event in ipairs({ "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_WHISPER" }) do
+	ns.On(event, function(text, sender) Said(text, sender, false) end)
+end
+
+-- What an item's rolls come to. reason(name, round) says why one who was not called may not roll.
+-- copies: how many of it are still to give; at 0 nobody more wins. Returns nil before any call, else
+-- { wrong = { { name, why } }, rows = { [name] = { text, won, tie, waiting } }, winner, tie = { names },
+-- top, open, left (seconds), none, round, called = { names }, unread, extra }
+function ns.RollResult(item, reason, copies)
+	local s = ns.rolls.sessions[item]
+	if not s or #s.rounds == 0 then return nil end
+	local now, last = ns.Now(), #s.rounds
+	local out = { wrong = {}, rows = {}, round = last, unread = s.unread, extra = s.extra, given = s.given, by = s.by }
+	local history = {}
+	for k, round in ipairs(s.rounds) do
+		local first = {}
+		for _, r in ipairs(s.rolls) do
+			if r.round == k then
+				local why
+				if r.maybe then
+					why = ("Rolled %d, but %d raid members are called %s: check who it was"):format(r.roll, #r.maybe, r.name)
+				elseif not round.called[r.name] then
+					why = ("Rolled %d, but %s"):format(r.roll, reason and reason(r.name, k) or "was not called to roll")
+				elseif not (r.low == 1 and r.high == 100) then
+					why = ("Rolled %d of %d-%d, not of 1-100"):format(r.roll, r.low, r.high)
+				elseif s.passed[r.name] and s.passed[r.name] <= k then
+					why = ("Rolled %d after passing"):format(r.roll)
+				elseif first[r.name] then
+					why = ("Rolled again (%d): the first roll counts"):format(r.roll)
+				elseif r.late then
+					why = ("Rolled %d after the time was up"):format(r.roll)
+				else
+					first[r.name] = r.roll
+					history[r.name] = history[r.name] and (history[r.name] .. ", then " .. r.roll) or tostring(r.roll)
+				end
+				if why then out.wrong[#out.wrong + 1] = { name = r.name, why = why } end
+			end
+		end
+		if k == last then
+			local top, tops, waiting = nil, {}, 0
+			for _, n in ipairs(round.names) do
+				local v = first[n]
+				if s.given[n] or (s.passed[n] and s.passed[n] <= k) then
+					-- out of it
+				elseif v then
+					if not top or v > top then top, tops = v, { n } elseif v == top then tops[#tops + 1] = n end
+				else
+					waiting = waiting + 1
+				end
+			end
+			local closed = now > round.ends + LEEWAY or waiting == 0
+			out.called, out.open, out.left, out.top = round.names, not closed, math.max(0, round.ends - now), top
+			if closed and copies ~= 0 then
+				if #tops == 1 then out.winner = tops[1] elseif #tops > 1 then out.tie = tops end
+				out.none = top == nil
+			end
+			for _, n in ipairs(round.names) do
+				local row = { history = history[n] }
+				local v = first[n]
+				if s.given[n] then
+					row.text = history[n] and ("Given it (rolled %s)"):format(history[n]) or "Given it"
+				elseif s.passed[n] and s.passed[n] <= k then
+					row.text = "Passed"
+				elseif not v then
+					row.text, row.waiting = closed and "Did not roll" or "Has not rolled yet", not closed
+				elseif out.winner == n then
+					row.text, row.won = ("Rolled %s: wins"):format(history[n]), true
+				elseif out.tie and v == top then
+					row.text, row.tie = ("Rolled %s: tied, reroll"):format(history[n]), true
+				else
+					row.text = ("Rolled %s"):format(history[n])
+				end
+				out.rows[n] = row
+			end
+		else
+			for n in pairs(round.called) do
+				if not s.rounds[last].called[n] then
+					out.rows[n] = { text = s.given[n] and "Given it" or history[n] and ("Rolled %s"):format(history[n]) or (s.passed[n] and "Passed" or "Did not roll"), history = history[n] }
+				end
+			end
+		end
+	end
+	for name, n in pairs(s.extra) do
+		out.wrong[#out.wrong + 1] = { name = name, why = ("Rolled %d more times; those are not counted"):format(n) }
+	end
+	return out
+end
+
+-- Kept through a reload or a disconnect, for a few hours
+local function Owner()
+	local guild = IsInGuild and IsInGuild() and GetGuildInfo and GetGuildInfo("player")
+	return ns.Me() .. "\031" .. (type(guild) == "string" and not ns.IsSecret(guild) and guild or "")
+end
+
+function ns.SaveLoot()
+	if not ns.db then return end
+	ns.db.loot = { at = ns.Now(), who = Owner(), drops = ns.drops, sessions = ns.rolls.sessions, active = ns.rolls.active }
+end
+
+function ns.LoadLoot()
+	local saved = ns.db and ns.db.loot
+	-- Another character's raid, or another guild's, is not this one's
+	if type(saved) == "table" and type(saved.at) == "number" and ns.Now() - saved.at < KEEP_HOURS * 3600 and saved.who == Owner() then
+		if type(saved.drops) == "table" then ns.drops = saved.drops end
+		if type(saved.sessions) == "table" then ns.rolls.sessions, ns.rolls.active = saved.sessions, saved.active end
+	end
+end
+ns.Listen("READY", ns.LoadLoot)
+
+-- While a roll is open the page counts down and shows the end the moment it comes
+if C_Timer and C_Timer.NewTicker then
+	local wasOpen = false
+	C_Timer.NewTicker(1, function()
+		local item = ns.rolls.active
+		local s = item and ns.rolls.sessions[item]
+		local round = s and s.rounds[#s.rounds]
+		local open = round ~= nil and ns.Now() <= round.ends + LEEWAY
+		if (open or wasOpen) and ns.UI and ns.UI.Refresh and ns.IsOfficer(ns.Me()) then ns.UI.Refresh() end
+		wasOpen = open
+	end)
+end
 
 -- Wishlist drop notice
 

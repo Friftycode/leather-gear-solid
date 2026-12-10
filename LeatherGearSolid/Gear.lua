@@ -173,11 +173,12 @@ local function Sheet()
 	for _, slot in ipairs(SLOTS) do
 		local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
 		-- Right after login the game may know a slot holds an item before it has the link: still loading
+		if link and ns.IsSecret(link) then return nil end
 		if not link and GetInventoryItemID then
 			local ok, worn = pcall(GetInventoryItemID, "player", slot)
-			if ok and worn and not ns.IsSecret(worn) then return nil end
+			if ok and worn then return nil end
 		end
-		if link and not ns.IsSecret(link) then
+		if link then
 			local id, enchant = link:match("item:(%d+):(%d*)")
 			if not id then return nil end
 			local level = ItemLevel(link)
@@ -225,6 +226,7 @@ function Gear.UpdateMe()
 	end
 	tries = 0
 	local have = g.gear and g.gear[me]
+	if not sheet.st and have and have.st then sheet.st = have.st end
 	if have and Signature(have) == Signature(sheet) then return end
 	Share.Put("K", me, sheet)
 end

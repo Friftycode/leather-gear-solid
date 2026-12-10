@@ -40,7 +40,8 @@ end
 -- need: the roles still missing, as a set { Tank = true, ... }
 function Groups.Post(what, need)
 	what = ns.Share.Text(what, 40)
-	if not what or not ns.G() then return false end
+	if not ns.G() then return false, "You are not in a guild." end
+	if not what then return false, "Say what you are forming first." end
 	local letters = ""
 	for _, role in ipairs(Groups.ROLES) do
 		if need and need[role] then letters = letters .. ROLES[role] end
@@ -62,6 +63,14 @@ end
 
 function Groups.Mine()
 	return mine
+end
+
+function Groups.RoleChanged()
+	if not mine then return end
+	local own = list[ns.Me()]
+	if own then own.role = Groups.MyRole() end
+	Announce()
+	ns.Fire("GROUPS")
 end
 
 function Groups.Join(leader)
@@ -103,7 +112,8 @@ ns.Store.handlers.F = function(_, m, sender)
 	if not what then return end
 	local need = type(m.n) == "string" and m.n:gsub("[^THD]", ""):sub(1, 3) or ""
 	local old = list[sender]
-	list[sender] = { what = what, need = need, role = LETTER[m.r] or "DPS", t = GetTime(), at = old and old.what == what and old.at or GetTime(), asked = old and old.asked }
+	local same = old and old.what == what
+	list[sender] = { what = what, need = need, role = LETTER[m.r] or "DPS", t = GetTime(), at = same and old.at or GetTime(), asked = same and old.asked or nil }
 	-- Notice once per group, not at every repeat
 	if noticed[sender] ~= what and ns.db and ns.db.ui.groupNotice ~= false and GetTime() - (noticedAt[sender] or -NOTICE_EVERY) >= NOTICE_EVERY then
 		noticed[sender], noticedAt[sender] = what, GetTime()
@@ -125,6 +135,14 @@ ns.Listen("HELLO", function()
 	if mine then ns.Debounce("groupHello", 3 + math.random() * 3, Announce) end
 end)
 
+-- A leader who logged in again or reloaded no longer has the group: it was kept in memory only
+ns.Listen("MESSAGE", function(m, sender)
+	if type(m) == "table" and m.k == "H" and m.f and sender ~= ns.Me() and list[sender] then
+		list[sender] = nil
+		ns.Fire("GROUPS")
+	end
+end)
+
 C_Timer.NewTicker(30, function()
 	local now, changed = GetTime(), false
 	if mine then
@@ -135,6 +153,13 @@ C_Timer.NewTicker(30, function()
 			local own = list[ns.Me()]
 			if own then own.t = now end
 			Announce()
+		end
+	end
+	for name in pairs(answers) do
+		local m = ns.roster[name]
+		if ns.rosterReady and m and not m.online then
+			answers[name] = nil
+			changed = true
 		end
 	end
 	for leader, group in pairs(list) do
