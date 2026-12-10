@@ -1329,12 +1329,7 @@ local function Refresh()
 		end
 	end
 
-	local online, waiting = 0, ns.Comm.Waiting()
-	if g then
-		for name, peer in pairs(g.peers) do
-			if ns.Now() - peer.t < 1800 and (not ns.roster[name] or ns.roster[name].online) then online = online + 1 end
-		end
-	end
+	local online, waiting = g and ns.AddonOnline() or 0, ns.Comm.Waiting()
 	local receiving = g ~= nil and UI.Receiving() or nil
 	frame.sync:SetText((not g and "Not in a guild" or receiving or waiting > 0 and ("Sending " .. waiting .. " ...")
 		or (online .. " online with the addon")) .. "   Version " .. ns.VERSION)

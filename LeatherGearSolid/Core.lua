@@ -135,6 +135,24 @@ function ns.NewestVersion()
 	return best
 end
 
+-- Whether a member has the addon: ourselves, a hello heard from them, or a profile their addon sent
+function ns.HasAddon(name)
+	if name == ns.Me() then return true end
+	local g = ns.G and ns.G()
+	if g and g.peers[name] then return true end
+	return ns.Share ~= nil and ns.Share.Profile(name) ~= nil
+end
+
+-- Online members with the addon, ourselves included: the members list's own count. A hello every
+-- fifteen minutes is not waited for, as one who was online before us is heard only at their next.
+function ns.AddonOnline()
+	local n = 0
+	for name, m in pairs(ns.roster) do
+		if m.online and ns.HasAddon(name) then n = n + 1 end
+	end
+	return n
+end
+
 -- Guildmates three or more days ahead mean this copy is outdated: say so once, out of combat. An officer's
 -- word is enough; otherwise two must say it, so one changed addon cannot put the box on every screen.
 local ahead = {}

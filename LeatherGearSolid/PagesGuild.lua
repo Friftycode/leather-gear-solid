@@ -439,10 +439,9 @@ local function Addon(g, name, newest)
 	local peer = g and g.peers[name]
 	local version = name == ns.Me() and ns.VERSION or peer and peer.v
 	local behind = version and ns.VersionDay(version) and ns.VersionDay(newest) and ns.VersionDay(newest) - ns.VersionDay(version) or 0
-	return version, version ~= nil or Share.Profile(name) ~= nil, behind, peer and peer.t
+	-- Old is any build before the newest: several builds can share one date
+	return version, version ~= nil or ns.HasAddon(name), behind, peer and peer.t, version ~= nil and ns.VersionOlder(version, newest)
 end
--- Days behind the newest version that count as old
-local OLD = 3
 
 -- Prefers the place in the main team
 local function TeamSlot(g, name)
@@ -540,8 +539,7 @@ local function FillCard(card, name)
 		Group("Raid and loot", raid)
 	end
 	local newest = ns.NewestVersion()
-	local version, known, behind, heard = Addon(g, name, newest)
-	local old = behind >= OLD
+	local version, known, behind, heard, old = Addon(g, name, newest)
 	card.addon.text:SetText(version and ("Addon " .. version .. (old and "  (old)" or "")) or known and "Addon" or "No addon")
 	local color = old and C.bad or C.muted
 	card.addon.text:SetTextColor(color[1], color[2], color[3])
@@ -639,10 +637,9 @@ local function MemberCard(parent, width, height)
 		if tip.version then
 			GameTooltip:AddDoubleLine("Version", tip.version, 0.8, 0.76, 0.69, 1, 1, 1)
 			GameTooltip:AddDoubleLine("Newest in the guild", tip.newest, 0.8, 0.76, 0.69, 1, 1, 1)
-			if tip.behind > 0 then
-				local r, g, b = 0.8, 0.76, 0.69
-				if tip.old then r, g, b = C.bad[1], C.bad[2], C.bad[3] end
-				GameTooltip:AddDoubleLine("Behind", tip.behind == 1 and "1 day" or tip.behind .. " days", 0.8, 0.76, 0.69, r, g, b)
+			if tip.old then
+				local behind = tip.behind <= 0 and "An older build" or tip.behind == 1 and "1 day" or tip.behind .. " days"
+				GameTooltip:AddDoubleLine("Behind", behind, 0.8, 0.76, 0.69, C.bad[1], C.bad[2], C.bad[3])
 			end
 			if tip.heard then GameTooltip:AddDoubleLine("Last heard", UI.Ago(tip.heard), 0.8, 0.76, 0.69, 1, 1, 1) end
 		elseif tip.known then
@@ -694,10 +691,10 @@ do
 			if (not toggles.online or m.online) and (not toggles.cap or m.level >= ns.LEVEL_CAP)
 				and (find == "" or name:lower():find(find, 1, true) or m.zone:lower():find(find, 1, true)
 					or m.rank:lower():find(find, 1, true) or skills:lower():find(find, 1, true)) then
-				local _, known, behind = Addon(g, name, newest)
+				local _, known, _, _, old = Addon(g, name, newest)
 				rows[#rows + 1] = {
 					name = name, player = name, level = m.level, zone = m.online and m.zone or (m.away and (UI.Away(m.away) .. " ago") or ""), rank = m.rank,
-					addon = known and (behind >= OLD and "Old" or "Yes") or "No", online = m.online, rankIndex = m.rankIndex,
+					addon = known and (old and "Old" or "Yes") or "No", online = m.online, rankIndex = m.rankIndex,
 				}
 			end
 		end

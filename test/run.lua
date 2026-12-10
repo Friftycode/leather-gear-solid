@@ -2097,9 +2097,13 @@ do
 			card:Fill(seen)
 			check("member card: an addon four days behind is old, and the card says so", card.addon.text:GetText() == "Addon " .. V(4, 2) .. "  (old)" and card.addon.tip.old == true and card.addon.tip.behind == 4 and card.addon.tip.newest == V(0, 5), card.addon.text:GetText())
 			card.addon.handlers.OnEnter(card.addon)
-			g.peers[seen].v = V(1, 2)
+			g.peers[seen].v = V(0, 3)
 			card:Fill(seen)
-			check("member card: one day behind is not old", card.addon.text:GetText() == "Addon " .. V(1, 2) and card.addon.tip.behind == 1 and not card.addon.tip.old)
+			check("member card: an older build of the same day is old too", card.addon.text:GetText() == "Addon " .. V(0, 3) .. "  (old)" and card.addon.tip.old == true and card.addon.tip.behind == 0)
+			card.addon.handlers.OnEnter(card.addon)
+			g.peers[seen].v = V(0, 5)
+			card:Fill(seen)
+			check("member card: the newest build is not old", card.addon.text:GetText() == "Addon " .. V(0, 5) and not card.addon.tip.old)
 			O.ns.VERSION, g.peers[seen].v = mine, was
 		end
 	end
@@ -3209,9 +3213,26 @@ do
 		local mine, theirs = As.ns.VERSION, heard.v
 		As.ns.VERSION, heard.v = V(0, 5), V(4, 2)
 		check("members: an addon four days behind is old", Addon(As, "Cy Moen") == "Old", tostring(Addon(As, "Cy Moen")))
-		heard.v = V(1, 2)
-		check("members: one day behind is not", Addon(As, "Cy Moen") == "Yes")
+		heard.v = V(0, 3)
+		check("members: an older build of the same day is old", Addon(As, "Cy Moen") == "Old")
+		heard.v = V(0, 5)
+		check("members: the newest build is not", Addon(As, "Cy Moen") == "Yes")
 		As.ns.VERSION, heard.v = mine, theirs
+	end
+	do
+		-- The strip under the window counts what the list shows: online, with the addon, the one looking too
+		As.ns.UI.Refresh() Run(1)
+		local shown = 0
+		for name, m in pairs(As.ns.roster) do
+			if m.online and Addon(As, name) ~= "No" then shown = shown + 1 end
+		end
+		local said = tonumber(tostring(rawget(As.env.LeatherGearSolidFrame.sync, "text")):match("(%d+) online with the addon"))
+		-- Heard long ago, in an earlier session, and still online: counted
+		for _, peer in pairs(As.ns.G().peers) do peer.t = peer.t - 7200 end
+		As.ns.UI.Refresh() Run(1)
+		local later = tonumber(tostring(rawget(As.env.LeatherGearSolidFrame.sync, "text")):match("(%d+) online with the addon"))
+		check("members: the count under the window is the list's own, the one looking included, however long ago the others were heard",
+			said == shown and later == shown and shown >= 2, tostring(said) .. " " .. tostring(later) .. " of " .. shown)
 	end
 	check("enchant: no lua errors", not ERRORS)
 
