@@ -31,7 +31,7 @@ local function WipeAt(f)
 end
 
 local VIEWS = {
-	{ key = "summary", text = "Summary" }, { key = "damage", text = "Damage" }, { key = "healing", text = "Healing" },
+	{ key = "summary", text = "Summary" }, { key = "why", text = "Why we wiped" }, { key = "damage", text = "Damage" }, { key = "healing", text = "Healing" },
 	{ key = "taken", text = "Taken" }, { key = "deaths", text = "Deaths" }, { key = "dispels", text = "Dispels" },
 	{ key = "interrupts", text = "Interrupts" },
 }
@@ -109,13 +109,26 @@ local function KeyName(key)
 end
 
 -- Four groups in one raid on one night: told apart by start time, and by whether you were there
+-- Teams in a raid at once are told apart by start time and leader; the size says 10, 20 or 40-man
 local function RaidTitle(r)
-	return ("%s, %s, %d players%s"):format(r.z, date("%d %b %H:%M", r.a), r.size, r.names[ns.Me()] and ", with you" or "")
+	local when = date("%d %b", r.a) == date("%d %b", ns.Now()) and date("%H:%M", r.a) or date("%d %b %H:%M", r.a)
+	local size = r.man and (r.man .. "-man") or (r.size .. " players")
+	local who = (r.names[ns.Me()] or r.by[ns.Me()]) and "with you" or r.lead
+	return ("%s %s, %s%s"):format(r.z, when, size, who and (", " .. who) or "")
 end
 
 -- How many deaths make a wipe: about a fifth of the raid, so the chaos after it is left out
 local function WipePoint(size)
 	return math.max(2, math.floor((tonumber(size) or 10) / 5 + 0.5))
+end
+
+-- The death the wipe began at, in deaths by time, and the deaths that fell with it: those within two
+-- seconds of it count too, so a burst is not split. Also the wipe point itself.
+local function WipeCut(f, deaths, players)
+	local base = WipePoint(f and f.s and f.s > 0 and f.s or players)
+	local cut, from = base, deaths[base] and deaths[base].at
+	while from and deaths[cut + 1] and deaths[cut + 1].at - from <= 2 do cut = cut + 1 end
+	return cut, base
 end
 
 -- pick: the pull last shown, so the page stays on it when other logs arrive. player: a name.
@@ -242,6 +255,9 @@ local function Rows(sum, view, seconds)
 end
 
 -- The page's chat report: the view's top five, or the wipe's first deaths
+-- Why we wiped, further down, is reported too
+local Reasons, KillNotes, Plain, OneShot
+
 local function Report()
 	if not current or not current.item then return end
 	local channel = IsInRaid and IsInRaid() and "RAID" or (IsInGroup and IsInGroup() and "PARTY") or nil
@@ -268,6 +284,12 @@ local function Report()
 			parts[#parts + 1] = ("%s %s"):format(Spell(t.id), Big(t.amount))
 		end
 		head = "Damage taken by ability, " .. head
+	elseif view == "why" then
+		local f = item.fight
+		if not f then return ns.Print("Pick a boss pull to report why it ended.") end
+		local list = f.k == 1 and KillNotes(current.raid, f, sum) or Reasons(current.raid, f, sum)
+		for i = 1, math.min(3, #list) do parts[#parts + 1] = Plain(list[i].title) end
+		head = (f.k == 1 and "How the kill went, " or "Why we wiped, ") .. head
 	elseif view == "deaths" or view == "summary" then
 		for i, d in ipairs(sum.deaths) do
 			if i > 5 then break end
@@ -291,7 +313,7 @@ local function Report()
 			lines[#lines + 1] = line
 			line = p
 		else
-			line = line .. (line:sub(-1) == ":" and " " or ", ") .. p
+			line = line .. ((line:sub(-1) == ":" or view == "why") and " " or ", ") .. p
 		end
 	end
 	lines[#lines + 1] = line
@@ -339,7 +361,8 @@ end
 local function Wall(raid, f)
 	local phase, n = nil, 0
 	for _, other in ipairs(raid.fights) do
-		if other.e == f.e and other.k == 0 then
+		if other.e == f.e and other.k == 1 then return nil end
+		if other.e == f.e and other.k == 0 and other.a <= f.a then
 			local p = Logs.Phase(other.e, Logs.BossLeft(other))
 			if not p or (phase and p ~= phase) then return nil end
 			phase, n = p, n + 1
@@ -369,7 +392,7 @@ local function Tank(name)
 end
 
 local function WipeText(raid, f, sum)
-	local cut = WipePoint(f.s and f.s > 0 and f.s or #sum.names)
+	local cut = WipeCut(f, sum.deaths, #sum.names)
 	local deaths = sum.deaths
 	local lines = {}
 	if not deaths[1] then
@@ -777,6 +800,15 @@ local function RecapTip(row)
 		end
 		local kill = death.hits[1]
 		local from = kill.src ~= "" and (" from " .. kill.src) or ""
+		local full
+		for _, h in ipairs(death.hits) do
+			if h.hp and h.hp >= 80 then full = full or h end
+		end
+		if kill.hp and kill.hp >= 80 then
+			if OneShot(kill) then GameTooltip:AddLine(("One-shot from %d%% health."):format(kill.hp), C.amber[1], C.amber[2], C.amber[3]) end
+		elseif full and full.dt <= 10 then
+			GameTooltip:AddLine(("From %d%% health to dead in %.1f seconds."):format(full.hp, full.dt), C.sec[1], C.sec[2], C.sec[3])
+		end
 		GameTooltip:AddLine(("Killing blow: %s%s%s."):format(Cause(kill), kill.world and "" or from, kill.over > 0 and (", " .. Commas(kill.over) .. " overkill") or ""), C.sec[1], C.sec[2], C.sec[3], true)
 		if kill.avoid then GameTooltip:AddLine("The game marks it avoidable.", C.amber[1], C.amber[2], C.amber[3]) end
 	end
@@ -802,6 +834,828 @@ local function BuildDeaths(parent)
 	})
 	t:SetPoint("TOPLEFT", 0, -LIST_TOP)
 	return t
+end
+
+-- Why we wiped: the pull's deaths along its length, what stands out, and every pull on the boss
+local MARKS, MARK_ROWS, AXIS = 60, 4, 62
+local ROLE_ART = "Interface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES"
+local ICONS = {
+	tank = { ROLE_ART, 0, 19 / 64, 22 / 64, 41 / 64 }, healer = { ROLE_ART, 20 / 64, 39 / 64, 1 / 64, 20 / 64 },
+	fast = { "Interface\\Icons\\Ability_Warrior_DefensiveStance" }, slow = { "Interface\\Icons\\Spell_Holy_FlashHeal" },
+	clock = { "Interface\\Icons\\INV_Misc_PocketWatch_01" }, close = { "Interface\\Icons\\Ability_Rogue_Eviscerate" },
+	again = { SKULL, 0, 1, 0, 1 }, avoid = { "Interface\\Icons\\Spell_Fire_SelfDestruct" },
+	kill = { READY, 0, 1, 0, 1 }, none = { "Interface\\Icons\\INV_Misc_QuestionMark" },
+}
+local why
+-- Attacks that hit only where a tank should stand: Flame Breath and Cleave in front, Tail Sweep behind
+local WRONG_SIDE = { [1084] = { spells = { [18435] = true, [19983] = true, [15847] = true }, where = "at her front or tail", word = "sides" } }
+
+local function Role(name)
+	local at = name and Store.Placed and Store.Placed()[name]
+	local role = at and at.role
+	if role == "Off-tank" then return "Tank" end
+	return role
+end
+
+function Plain(text)
+	return (tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+
+-- The raid guide's word on a cause: the ability's own line, else a role tip that names it
+local GUIDE_FIELDS = { { "ab" }, { "tk", "tanks" }, { "hl", "healers" }, { "dp", "DPS" } }
+local function Escape(text)
+	return (text:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%1"))
+end
+local function GuideLine(boss, word)
+	if not ns.Guide or not boss or type(word) ~= "string" or #word < 4 then return nil end
+	local low = word:lower()
+	local forms = {}
+	for _, form in ipairs({ low, low .. "s", low .. "es" }) do forms[#forms + 1] = "%f[%w]" .. Escape(form) .. "%f[%W]" end
+	local function Names(sentence)
+		local text = sentence:lower()
+		for _, form in ipairs(forms) do
+			if text:find(form) then return true end
+		end
+		return false
+	end
+	for _, raid in ipairs(ns.Guide.Raids()) do
+		for _, b in ipairs(raid.b or {}) do
+			if b.n == boss then
+				for _, field in ipairs(GUIDE_FIELDS) do
+					local text = b[field[1]]
+					if type(text) == "string" then
+						for sentence in (text .. " "):gmatch("(.-[%.!?])%s+") do
+							sentence = sentence:match("^%s*(.-)$")
+							if Names(sentence) then
+								local head, tail = sentence:match("^([^:]+):%s*(.+)$")
+								if not field[2] and head and #head <= 40 then return ("Raid guide on %s: %s"):format(head, tail) end
+								return field[2] and ("Raid guide for %s: %s"):format(field[2], sentence) or ("Raid guide: " .. sentence)
+							end
+						end
+					end
+				end
+				return nil
+			end
+		end
+	end
+end
+
+-- A hit in words, with a swing's attacker; and the word the guide knows it by. A swing goes by its
+-- attacker ("whelp"), and the boss's own swings by nothing: "melee" would find the wrong tip.
+local function HitText(hit)
+	if MELEE[hit.spell] and hit.src and hit.src ~= "" then return "melee from " .. hit.src end
+	return (Cause(hit))
+end
+local function GuideWord(hit, boss)
+	if not hit or hit.world then return nil end
+	if MELEE[hit.spell] then
+		if not hit.src or hit.src == "" or hit.src == boss then return nil end
+		return hit.src:match("(%a+)$")
+	end
+	return (Cause(hit))
+end
+
+-- A killing blow from over 80% health, when the health it took is a whole character's. A reading
+-- that would make someone a few hundred health strong is the game's mistake, not a one-shot.
+function OneShot(hit)
+	if not hit or not hit.hp or hit.hp < 80 then return false end
+	return (hit.amount - (hit.over or 0)) / (hit.hp / 100) >= 1500
+end
+
+-- How a death came about, from its last hits (the killing blow first): "fast" from over 80% health
+-- to dead in 4 seconds, "slow" under half health for 4 seconds or more first. A recap can hold hits
+-- from minutes before, out of an earlier fight: those are left out.
+local function Speed(hits)
+	local kill = hits[1]
+	if kill and kill.hp and kill.hp >= 80 and not OneShot(kill) then return nil end
+	for _, h in ipairs(hits) do
+		if h.hp and h.hp >= 80 and h.dt <= 4 then return "fast" end
+	end
+	local span
+	for _, h in ipairs(hits) do
+		if not h.hp or h.hp >= 50 or h.dt > 15 then break end
+		span = h.dt
+	end
+	return span and span >= 4 and "slow" or nil
+end
+
+-- A pull's deaths by time, and how many of them come before the wipe began
+local function Ordered(f, o)
+	local list = {}
+	for _, d in ipairs(o.deaths) do list[#list + 1] = d end
+	table.sort(list, function(a, b) return a.at < b.at end)
+	return list, WipeCut(f, list, #o.names)
+end
+
+-- A tank: placed as one, or the boss's own swings are in their last hits
+local function Tanking(f, sum, death)
+	if Role(sum.names[death.player]) == "Tank" then return true end
+	for _, h in ipairs(death.hits) do
+		if MELEE[h.spell] and h.src == f.n and h.dt <= 15 then return true end
+	end
+	return false
+end
+
+-- What stands out in a wipe, the most telling first: { score, icon, title, detail, spell }
+function Reasons(raid, f, sum)
+	local out = {}
+	local function Add(score, icon, title, detail, spell)
+		local r = { score = score, icon = icon, title = title, detail = detail or "", spell = spell }
+		out[#out + 1] = r
+		return r
+	end
+	local deaths, cut, base = Ordered(f, sum)
+	local early = math.min(cut, #deaths)
+	local began = deaths[base] and deaths[base].at
+	local left = Logs.BossLeft(f)
+	if left and left <= 10 then
+		Add(90, ICONS.close, ("Close: the boss had %s left."):format(Pct(left)), "A little more damage, or one death fewer, and it dies.")
+	end
+	if not deaths[1] then
+		Add(20, ICONS.none, "Nobody died.", "The pull was stopped, or the boss reset.")
+	end
+	-- A tank down before the wipe began
+	for i = 1, early do
+		local p = deaths[i].player
+		if Role(sum.names[p]) == "Tank" then
+			local before = began and deaths[i].at < began - 1
+			local when = not began and "" or before and ", before the wipe began" or ", as the wipe began"
+			Add(before and 95 or 70, ICONS.tank, ("The tank %s died at %s%s."):format(ClassText(sum.names[p], sum.classes[p]), Clock(deaths[i].at), when),
+				"With a tank down the boss turns on the next in line. Point at their mark above for the hits.")
+			break
+		end
+	end
+	-- What killed the first ones
+	local order, by = SpellCounts(deaths, cut)
+	local top = order[1]
+	if top and by[top] >= 2 then
+		local name, icon = KeyName(top)
+		local word = type(top) == "number" and name or nil
+		local melee = type(top) == "number" and MELEE[top]
+		local base = ("%s killed %d of the first %d"):format(name, by[top], early)
+		if melee then
+			-- Swings: by attacker, the boss's own apart from its adds'
+			local count, from, most = {}, nil, 0
+			for i = 1, early do
+				local hit = deaths[i].hits[1]
+				if hit and KeyOf(hit) == top and hit.src and hit.src ~= "" then
+					count[hit.src] = (count[hit.src] or 0) + 1
+					if count[hit.src] > most then from, most = hit.src, count[hit.src] end
+				end
+			end
+			word = from and from ~= f.n and from:match("(%a+)$") or nil
+			if from and most == by[top] then
+				base = ("Melee from %s killed %d of the first %d"):format(from, by[top], early)
+			elseif from then
+				base = ("Melee killed %d of the first %d, %d of them from %s"):format(by[top], early, most, from)
+			end
+		end
+		local detail = GuideLine(f.n, word)
+		if not detail and type(top) == "number" and not melee then
+			for _, t in ipairs(sum.taken) do
+				if t.id == top then detail = ("It did %s damage to the raid in this pull."):format(Big(t.amount)) end
+			end
+		end
+		local second = order[2]
+		local also = second and by[second] >= 2 and not base:find(" of them ", 1, true) and (", " .. KeyName(second) .. " " .. by[second]) or ""
+		local r = Add(60 + 35 * by[top] / math.max(early, 1), icon, base .. also .. ".", detail, type(top) == "number" and top or nil)
+		r.kind, r.key, r.count = "killer", top, by[top]
+		if not base:find(" of them ", 1, true) then r.base = base end
+	end
+	-- Many at once: one moment that took a big part of the raid
+	local burst, at, from = 0, nil, nil
+	for i = 1, #deaths do
+		if i > cut then break end
+		local n, last = 0, i
+		for j = i, math.min(cut, #deaths) do
+			if deaths[j].at - deaths[i].at > 3 then break end
+			n, last = n + 1, j
+		end
+		if n > burst then burst, at, from = n, deaths[i].at, { i, last } end
+	end
+	if burst >= math.max(3, math.ceil((f.s and f.s > 0 and f.s or #sum.names) * 0.15)) then
+		local counted, most, key = {}, 0, nil
+		for i = from[1], from[2] do
+			local hit = deaths[i].hits[1]
+			if hit then
+				local k = KeyOf(hit)
+				counted[k] = (counted[k] or 0) + 1
+				if counted[k] > most then most, key = counted[k], k end
+			end
+		end
+		local name, icon = KeyName(key or 0)
+		local word = type(key) == "number" and name or nil
+		if type(key) == "number" and MELEE[key] then
+			local who
+			for i = from[1], from[2] do
+				local hit = deaths[i].hits[1]
+				if hit and KeyOf(hit) == key then
+					if who == nil then who = hit.src or "" elseif who ~= hit.src then who = false end
+				end
+			end
+			word = who and who ~= "" and who ~= f.n and who:match("(%a+)$") or nil
+			if who and who ~= "" then name = "Melee from " .. who end
+		end
+		local span = deaths[from[2]].at - deaths[from[1]].at
+		local within = span <= 1 and "1 second" or (math.ceil(span) .. " seconds")
+		local title
+		if key and most == burst then
+			title = ("%s killed %d within %s at %s."):format(name, burst, within, Clock(at))
+		else
+			local keys = {}
+			for k in pairs(counted) do keys[#keys + 1] = k end
+			table.sort(keys, function(a, b)
+				if counted[a] ~= counted[b] then return counted[a] > counted[b] end
+				return tostring(a) < tostring(b)
+			end)
+			local parts = {}
+			for i = 1, math.min(3, #keys) do parts[#parts + 1] = KeyName(keys[i]) .. " " .. counted[keys[i]] end
+			title = ("%d died within %s at %s%s."):format(burst, within, Clock(at), parts[1] and (": " .. table.concat(parts, ", ")) or "")
+		end
+		local r = Add(85, key and icon or ICONS.again, title, GuideLine(f.n, word) or "One moment took a big part of the raid. Point at the marks above.", type(key) == "number" and key or nil)
+		r.kind, r.key, r.count, r.when = "burst", key, key and counted[key] or 0, ("within %s at %s"):format(within, Clock(at))
+	end
+	-- Big hits, or slow deaths with time to save them
+	local fast, slow, known, single = 0, 0, 0, 0
+	for i = 1, early do
+		local hits = deaths[i].hits
+		if hits[1] and hits[1].hp then
+			known = known + 1
+			local kind = Speed(hits)
+			if kind == "fast" then
+				fast = fast + 1
+				if OneShot(hits[1]) then single = single + 1 end
+			elseif kind == "slow" then
+				slow = slow + 1
+			end
+		end
+	end
+	if known >= 2 and fast * 2 > known then
+		Add(55 + 20 * fast / math.max(early, 1), ICONS.fast, single * 2 > known and ("%d of the first %d died in one hit from over 80%% health."):format(single, early)
+			or ("%d of the first %d went from over 80%% health to dead in 4 seconds or less."):format(fast, early),
+			"Big hits, not slow healing: avoid them, or use a defensive before they land.")
+	elseif known >= 2 and slow * 2 > known then
+		Add(55 + 20 * slow / math.max(early, 1), ICONS.slow, ("%d of the first %d were under half health for 4 seconds or more before they died."):format(slow, early),
+			"There was time to save them: a heal, a potion or a defensive.")
+	end
+	-- Standing where only a tank should
+	local side = WRONG_SIDE[f.e]
+	if side then
+		local n, names, seen, counts = 0, {}, {}, {}
+		for i = 1, early do
+			local hit = deaths[i].hits[1]
+			if hit and side.spells[hit.spell] and not Tanking(f, sum, deaths[i]) then
+				n = n + 1
+				counts[hit.spell] = (counts[hit.spell] or 0) + 1
+				local spell = Spell(hit.spell)
+				if not seen[spell] then seen[spell], names[#names + 1] = true, spell end
+			end
+		end
+		if n > 0 then
+			local spells = table.concat(names, " or ")
+			local title = n == early and ("The first %d died to %s, %s."):format(early, spells, side.where)
+				or ("%d of the first %d died to %s, %s."):format(n, early, spells, side.where)
+			local r = Add(80 + 10 * n / math.max(early, 1), ICONS.again, title,
+				GuideLine(f.n, side.word) or "")
+			r.kind, r.spells, r.counts = "side", side.spells, counts
+		end
+	end
+	local first = deaths[1]
+	if first and first.hits[1] and not Tanking(f, sum, first) then
+		local hit, p = first.hits[1], first.player
+		Add(50, ICONS.again, ("First death: %s %s %s at %s."):format(ClassText(sum.names[p] or "?", sum.classes[p]), OneShot(hit) and "one-shot by" or "died to", HitText(hit), Clock(first.at)),
+			GuideLine(f.n, GuideWord(hit, f.n)) or (hit.hp and ("From %d%% health%s."):format(hit.hp, hit.over > 0 and (", " .. Commas(hit.over) .. " overkill") or "") or ""), type(hit.spell) == "number" and hit.spell > 0 and hit.spell or nil)
+	end
+	-- Healers lost early
+	local healers = {}
+	for i = 1, early do
+		local p = deaths[i].player
+		if Role(sum.names[p]) == "Healer" and (not began or deaths[i].at < began - 1) then healers[#healers + 1] = ClassText(sum.names[p], sum.classes[p]) end
+	end
+	if #healers >= 2 then
+		Add(70, ICONS.healer, began and ("%d healers died before the wipe began."):format(#healers) or ("%d healers died."):format(#healers), table.concat(healers, ", ") .. ".")
+	end
+	-- Avoidable damage: as killing blows, else as the raid's total
+	local avoid = 0
+	for i = 1, early do
+		local hit = deaths[i].hits[1]
+		if hit and (hit.avoid or hit.deadly) then avoid = avoid + 1 end
+	end
+	if avoid > 0 then
+		Add(55 + 35 * avoid / early, ICONS.avoid, ("%d of the first %d died to damage the game marks avoidable."):format(avoid, early), "Taken, by ability, shows which.")
+	else
+		local list, total = {}, 0
+		for i, name in ipairs(sum.names) do
+			local v = sum.v.v[i] or 0
+			if v > 0 then
+				total = total + v
+				list[#list + 1] = { name = name, class = sum.classes[i], amount = v }
+			end
+		end
+		table.sort(list, function(a, b) return a.amount > b.amount end)
+		if list[1] then
+			local most = {}
+			for i = 1, math.min(3, #list) do most[#most + 1] = ClassText(list[i].name, list[i].class) .. " " .. Big(list[i].amount) end
+			Add(40, ICONS.avoid, ("The raid took %s avoidable damage."):format(Big(total)), "Most: " .. table.concat(most, ", ") .. ".")
+		end
+	end
+	-- The same players early in pull after pull
+	local pulls, unread, seen = 0, 0, {}
+	for _, other in ipairs(raid.fights) do
+		if other.e == f.e and other.k == 0 then
+			local o = Logs.Open(other)
+			if not o.names[1] then unread = unread + 1 end
+			if o.names[1] then
+				pulls = pulls + 1
+				local list, n = Ordered(other, o)
+				local named = {}
+				for i = 1, math.min(n, #list) do named[o.names[list[i].player] or "?"] = true end
+				for name in pairs(named) do seen[name] = (seen[name] or 0) + 1 end
+			end
+		end
+	end
+	if pulls >= 2 then
+		local who, most, class = nil, 0, nil
+		for i = 1, early do
+			local p = deaths[i].player
+			local name = sum.names[p]
+			if name and (seen[name] or 0) > most then who, most, class = name, seen[name], sum.classes[p] end
+		end
+		if who and most >= 2 and most * 2 >= pulls then
+			Add(48 + 30 * most / pulls, ICONS.again, ("%s was among the first deaths in %d of %d wipes%s."):format(ClassText(who, class), most, pulls, unread > 0 and " with numbers" or ""),
+				"Point at their mark above for what hit them this time.")
+		end
+	end
+	-- Every pull stopped in the same phase
+	local wall = Wall(raid, f)
+	if wall then
+		Add(62, ICONS.clock, ("Every pull on %s so far ended in phase %d."):format(f.n, wall), GuideLine(f.n, "phase " .. wall) or "That phase is the one to work on.")
+	end
+	-- Against the pull before
+	local prev = Previous(raid, f)
+	if prev and prev.k == 0 and deaths[cut] then
+		local list, n = Ordered(prev, Logs.Open(prev))
+		local before = list[n] and list[n].at
+		local now = deaths[cut].at
+		if before and math.abs(now - before) >= 20 then
+			Add(35, ICONS.clock, ("The wipe began %s %s than on the pull before."):format(Clock(math.abs(now - before)), now > before and "later" or "earlier"),
+				("At %s, against %s."):format(Clock(now), Clock(before)))
+		end
+	end
+	-- One story, one line: the burst joins the killer it shares, and deaths to the wrong side say it all
+	local killer, moment, wrong
+	for _, r in ipairs(out) do
+		if r.kind == "killer" then killer = r elseif r.kind == "burst" then moment = r elseif r.kind == "side" then wrong = r end
+	end
+	if killer and killer.base and moment and moment.key == killer.key and moment.count >= 2 and moment.count <= killer.count then
+		killer.title = ("%s, %d of them %s."):format(killer.base, moment.count, moment.when)
+		killer.score = math.max(killer.score, moment.score)
+		moment.drop = true
+	end
+	if wrong then
+		if killer and wrong.spells[killer.key] and (wrong.counts[killer.key] or 0) >= killer.count then killer.drop = true end
+		if moment and wrong.spells[moment.key] and (wrong.counts[moment.key] or 0) >= moment.count then moment.drop = true end
+	end
+	local kept = {}
+	for _, r in ipairs(out) do
+		if not r.drop then kept[#kept + 1] = r end
+	end
+	table.sort(kept, function(a, b) return a.score > b.score end)
+	return kept
+end
+
+-- A kill: how long, and what the deaths in it were
+function KillNotes(raid, f, sum)
+	local out = {}
+	local deaths = Ordered(f, sum)
+	local wipes = 0
+	for _, other in ipairs(raid.fights) do
+		if other.e == f.e and other.k == 0 and other.a < f.a then wipes = wipes + 1 end
+	end
+	out[1] = { icon = ICONS.kill, title = ("Killed in %s%s."):format(Clock(f.l), wipes > 0 and (", after " .. wipes .. (wipes == 1 and " wipe" or " wipes")) or ", first pull"),
+		detail = not deaths[1] and "Nobody died." or (#deaths == 1 and "1 death." or (#deaths .. " deaths.")) }
+	local order, by = SpellCounts(deaths)
+	for i = 1, math.min(2, #order) do
+		local name, icon = KeyName(order[i])
+		local melee = type(order[i]) == "number" and MELEE[order[i]]
+		out[#out + 1] = { icon = icon, title = ("%s killed %d."):format(name, by[order[i]]), detail = not melee and GuideLine(f.n, name) or "", spell = type(order[i]) == "number" and order[i] or nil }
+	end
+	return out
+end
+
+local function SetIcon(tex, icon)
+	if type(icon) == "table" then
+		tex:SetTexture(icon[1])
+		if icon[2] then tex:SetTexCoord(icon[2], icon[3], icon[4], icon[5]) else tex:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+	else
+		tex:SetTexture(icon)
+		tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	end
+end
+
+local function BuildTimeline(parent, w)
+	local t = CreateFrame("Frame", nil, parent)
+	t:SetSize(w, AXIS + 16)
+	t.head = UI.Text(t, "bold", C.accent)
+	t.head:SetPoint("TOPLEFT", 0, 0)
+	t.head:SetText("Deaths over time")
+	t.note = UI.Text(t, "small", C.muted)
+	t.note:SetPoint("TOPRIGHT", 0, -2)
+	t.note:SetJustifyH("RIGHT")
+	t.after = t:CreateTexture(nil, "BACKGROUND")
+	t.after:SetColorTexture(C.bad[1], C.bad[2], C.bad[3], 0.07)
+	t.axis = t:CreateTexture(nil, "BORDER")
+	t.axis:SetColorTexture(C.line[1], C.line[2], C.line[3], 1)
+	t.axis:SetHeight(1)
+	t.axis:SetPoint("TOPLEFT", 0, -AXIS)
+	t.axis:SetPoint("TOPRIGHT", 0, -AXIS)
+	t.line = t:CreateTexture(nil, "ARTWORK")
+	t.line:SetColorTexture(C.amber[1], C.amber[2], C.amber[3], 0.9)
+	t.line:SetWidth(1)
+	t.from = UI.Text(t, "small", C.muted)
+	t.from:SetPoint("TOPLEFT", 0, -(AXIS + 4))
+	t.wipe = UI.Text(t, "small", C.amber)
+	t.to = UI.Text(t, "small", C.muted)
+	t.to:SetPoint("TOPRIGHT", 0, -(AXIS + 4))
+	t.to:SetJustifyH("RIGHT")
+	t.marks = {}
+	for i = 1, MARKS do
+		local m = CreateFrame("Button", nil, t)
+		m:SetSize(6, 11)
+		m.tex = m:CreateTexture(nil, "ARTWORK")
+		m.tex:SetSize(4, 9)
+		m.tex:SetPoint("CENTER")
+		m:SetScript("OnEnter", RecapTip)
+		m:SetScript("OnLeave", GameTooltip_Hide)
+		m:Hide()
+		t.marks[i] = m
+	end
+	function t:Set(f, sum)
+		local len = math.max(f.l or 1, 1)
+		local deaths, cut = Ordered(f, sum)
+		local wipe = f.k == 0 and deaths[cut] ~= nil
+		local rows = {}
+		local function Free(px)
+			for r = 1, MARK_ROWS do
+				local taken = false
+				for _, other in ipairs(rows[r] or {}) do
+					if math.abs(other - px) < 5 then taken = true break end
+				end
+				if not taken then return r end
+			end
+		end
+		for i, m in ipairs(self.marks) do
+			local d = deaths[i]
+			if d then
+				-- Deaths close together stack upward, then spread out to either side, nearest first
+				local base = math.max(1, math.min(w - 5, math.floor(d.at / len * w + 0.5) - 2))
+				local x, row = base, nil
+				for step = 0, 60 do
+					local px = base + (step % 2 == 1 and 1 or -1) * math.ceil(step / 2) * 5
+					if px >= 1 and px <= w - 5 then
+						row = Free(px)
+						if row then x = px break end
+					end
+				end
+				if not row then x, row = base, MARK_ROWS end
+				rows[row] = rows[row] or {}
+				table.insert(rows[row], x)
+				m:ClearAllPoints()
+				m:SetPoint("BOTTOMLEFT", self, "TOPLEFT", x - 1, -(AXIS - 1) + (row - 1) * 11)
+				local r, g, b = UI.ClassRGB(sum.classes[d.player])
+				m.tex:SetColorTexture(r, g, b, 1)
+				m:SetAlpha(wipe and i > cut and 0.4 or 1)
+				m.data = { death = d, at = Clock(d.at) }
+				m:Show()
+			else
+				m.data = nil
+				m:Hide()
+			end
+		end
+		self.from:SetText("0:00")
+		self.from:Show()
+		local left = Logs.BossLeft(f)
+		self.to:SetText(f.k == 1 and (Clock(len) .. "  " .. GOOD .. "Kill|r") or (Clock(len) .. (left and ("  |cffff9933" .. Pct(left) .. " left|r") or "")))
+		self.line:SetShown(wipe)
+		self.after:SetShown(wipe)
+		self.wipe:SetShown(wipe)
+		if wipe then
+			local x = math.max(0, math.min(w - 1, math.floor(deaths[cut].at / len * w + 0.5)))
+			self.line:ClearAllPoints()
+			self.line:SetPoint("TOPLEFT", x, -16)
+			self.line:SetHeight(AXIS - 14)
+			self.after:ClearAllPoints()
+			self.after:SetPoint("TOPLEFT", x, -16)
+			self.after:SetSize(math.max(1, w - x), AXIS - 16)
+			self.wipe:SetText("Wipe began " .. Clock(deaths[cut].at))
+			self.wipe:ClearAllPoints()
+			-- Its label sits right of the line, or left of it when the end label is in the way
+			local room = w - (tonumber((self.to:GetStringWidth())) or 90) - 8
+			local width = tonumber((self.wipe:GetStringWidth())) or 90
+			local left
+			if x + 4 + width <= room then
+				left = x + 4
+				self.wipe:SetPoint("TOPLEFT", left, -(AXIS + 4))
+			else
+				left = math.min(x - 4, room) - width
+				self.wipe:SetPoint("TOPRIGHT", self, "TOPLEFT", math.min(x - 4, room), -(AXIS + 4))
+			end
+			self.from:SetShown(left > 34)
+		end
+		local n = #deaths
+		self.note:SetText(n == 0 and "Nobody died." or wipe and ("%d deaths. The wipe began at death %d."):format(n, cut) or (n == 1 and "1 death." or (n .. " deaths.")))
+	end
+	return t
+end
+
+local function BuildReasons(parent, w, n)
+	local r = CreateFrame("Frame", nil, parent)
+	r:SetSize(w, 18 + n * 40)
+	r.head = UI.Text(r, "bold", C.accent)
+	r.head:SetPoint("TOPLEFT", 0, 0)
+	r.note = UI.Text(r, "small", C.muted)
+	r.note:SetPoint("TOPRIGHT", 0, -2)
+	r.note:SetJustifyH("RIGHT")
+	r.rows = {}
+	for i = 1, n do
+		local row = CreateFrame("Button", nil, r)
+		row:SetSize(w, 38)
+		row:SetPoint("TOPLEFT", 0, -18 - (i - 1) * 40)
+		row.line = row:CreateTexture(nil, "BACKGROUND")
+		row.line:SetColorTexture(C.line[1], C.line[2], C.line[3], 0.45)
+		row.line:SetHeight(1)
+		row.line:SetPoint("BOTTOMLEFT", 0, -1)
+		row.line:SetPoint("BOTTOMRIGHT", 0, -1)
+		row.icon = row:CreateTexture(nil, "ARTWORK")
+		row.icon:SetSize(22, 22)
+		row.icon:SetPoint("LEFT", 0, 0)
+		row.title = UI.Text(row, "body", C.text)
+		row.title:SetPoint("TOPLEFT", 32, -4)
+		row.title:SetWidth(w - 32)
+		row.title:SetJustifyH("LEFT")
+		row.title:SetWordWrap(false)
+		row.detail = UI.Text(row, "small", C.muted)
+		row.detail:SetPoint("TOPLEFT", 32, -21)
+		row.detail:SetWidth(w - 32)
+		row.detail:SetJustifyH("LEFT")
+		row.detail:SetWordWrap(false)
+		-- The whole text, when a line is cut short
+		row:SetScript("OnEnter", function(self)
+			local d = self.data
+			if not d then return end
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+			GameTooltip:SetText(d.title, 1, 1, 1, 1, true)
+			if d.detail ~= "" then GameTooltip:AddLine(d.detail, C.sec[1], C.sec[2], C.sec[3], true) end
+			GameTooltip:Show()
+		end)
+		row:SetScript("OnLeave", GameTooltip_Hide)
+		row:Hide()
+		r.rows[i] = row
+	end
+	function r:Set(list)
+		for i, row in ipairs(self.rows) do
+			local d = list[i]
+			row.data = d
+			if d then
+				SetIcon(row.icon, d.icon)
+				row.title:SetText(d.title)
+				row.detail:SetText(d.detail)
+				row:Show()
+			else
+				row:Hide()
+			end
+		end
+	end
+	return r
+end
+
+local PULL_BARS, BAR_H, BAR_TOP = 24, 46, 32
+local function BuildPulls(parent, w)
+	local p = CreateFrame("Frame", nil, parent)
+	p:SetSize(w, BAR_TOP + BAR_H + 16)
+	p.head = UI.Text(p, "bold", C.accent)
+	p.head:SetPoint("TOPLEFT", 0, 0)
+	p.note = UI.Text(p, "small", C.muted)
+	p.note:SetPoint("TOPRIGHT", 0, -2)
+	p.note:SetJustifyH("RIGHT")
+	p.base = p:CreateTexture(nil, "BORDER")
+	p.base:SetColorTexture(C.line[1], C.line[2], C.line[3], 1)
+	p.base:SetHeight(1)
+	p.base:SetPoint("TOPLEFT", 0, -(BAR_TOP + BAR_H))
+	p.base:SetPoint("TOPRIGHT", 0, -(BAR_TOP + BAR_H))
+	p.phases = {}
+	for i = 1, 3 do
+		local line = p:CreateTexture(nil, "BACKGROUND")
+		line:SetColorTexture(C.line[1], C.line[2], C.line[3], 0.5)
+		line:SetHeight(1)
+		local text = UI.Text(p, "small", C.muted)
+		text:SetJustifyH("RIGHT")
+		p.phases[i] = { line = line, text = text }
+	end
+	p.bars = {}
+	for i = 1, PULL_BARS do
+		local b = CreateFrame("Button", nil, p)
+		b.fill = b:CreateTexture(nil, "ARTWORK")
+		b.fill:SetPoint("BOTTOMLEFT", 0, 14)
+		b.fill:SetPoint("BOTTOMRIGHT", 0, 14)
+		b.value = UI.Text(b, "small", C.sec)
+		b.value:SetPoint("BOTTOM", b.fill, "TOP", 0, 2)
+		b.label = UI.Text(b, "small", C.muted)
+		b.label:SetPoint("BOTTOM", 0, 0)
+		b:SetScript("OnClick", function(self)
+			if not self.fight then return end
+			state.fight, state.player, state.pick = self.fight.id, nil, self.fight
+			UI.Refresh()
+		end)
+		b:SetScript("OnEnter", function(self)
+			if not self.tip then return end
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:SetText(self.tip, 1, 1, 1)
+			GameTooltip:AddLine("Click to see this pull.", C.muted[1], C.muted[2], C.muted[3])
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", GameTooltip_Hide)
+		b:Hide()
+		p.bars[i] = b
+	end
+	function p:Set(raid, f)
+		local list = {}
+		for _, other in ipairs(raid.fights) do
+			if other.e == f.e then list[#list + 1] = other end
+		end
+		local shown = #list
+		for i, other in ipairs(list) do
+			if other.id == f.id then shown = i end
+		end
+		local first = math.max(1, math.min(shown - math.floor(PULL_BARS / 2), #list - PULL_BARS + 1))
+		local n = #list - first + 1
+		local gap = n > 12 and 4 or 10
+		local barW = math.max(8, math.min(36, math.floor((w - 110 - (n - 1) * gap) / math.max(n, 1))))
+		local best, bestN, killN
+		for i, other in ipairs(list) do
+			local left = Logs.BossLeft(other)
+			if other.k == 1 and not killN then killN = i end
+			if other.k == 0 and left and (not best or left < best) then best, bestN = left, i end
+		end
+		self.head:SetText(date("%d %b", raid.a) == date("%d %b", ns.Now()) and (f.n .. " tonight") or (f.n .. " in this raid"))
+		self.note:SetText(killN and ("Killed on pull %d."):format(killN) or best and ("Best: pull %d, %s left."):format(bestN, Pct(best)) or "")
+		for i, b in ipairs(self.bars) do
+			local other = list[first + i - 1]
+			if other then
+				local on = other.id == f.id or Logs.SamePull(other, f)
+				local left = Logs.BossLeft(other)
+				local h = other.k == 1 and BAR_H or left and math.max(2, math.floor((100 - left) / 100 * BAR_H + 0.5)) or 2
+				local c = other.k == 1 and C.good or left and C.amber or C.muted
+				b:ClearAllPoints()
+				b:SetPoint("TOPLEFT", (i - 1) * (barW + gap), -BAR_TOP + 12)
+				b:SetSize(barW, BAR_H + 26)
+				b.fill:SetHeight(h)
+				b.fill:SetColorTexture(c[1], c[2], c[3], on and 0.95 or 0.4)
+				b.label:SetText(tostring(first + i - 1))
+				local lc = on and C.text or C.muted
+				b.label:SetTextColor(lc[1], lc[2], lc[3])
+				b.value:SetText((n <= 12 or on) and (other.k == 1 and "Kill" or Pct(left) or "?") or "")
+				local vc = on and C.text or C.sec
+				b.value:SetTextColor(vc[1], vc[2], vc[3])
+				b.fight = other
+				b.tip = ("Pull %d: %s, %s"):format(first + i - 1, other.k == 1 and "kill" or ("wipe" .. WipeAt(other)), Clock(other.l))
+				b:Show()
+			else
+				b.fight, b.tip = nil, nil
+				b:Hide()
+			end
+		end
+		local marks = Logs.Phases(f.e) or {}
+		for i, ph in ipairs(self.phases) do
+			local mark = marks[i]
+			ph.line:SetShown(mark ~= nil)
+			ph.text:SetShown(mark ~= nil)
+			if mark then
+				local y = BAR_TOP + BAR_H - math.floor((100 - mark) / 100 * BAR_H + 0.5)
+				ph.line:ClearAllPoints()
+				ph.line:SetPoint("TOPLEFT", 0, -y)
+				ph.line:SetPoint("TOPRIGHT", 0, -y)
+				ph.text:ClearAllPoints()
+				ph.text:SetPoint("BOTTOMRIGHT", ph.line, "TOPRIGHT", 0, 1)
+				ph.text:SetText(("phase %d at %d%%"):format(i + 1, mark))
+			end
+		end
+	end
+	return p
+end
+
+local function BuildWhy(parent)
+	local s = CreateFrame("Frame", nil, parent)
+	s:SetPoint("TOPLEFT", 0, -BODY_TOP)
+	s:SetSize(RIGHT_W, BODY_H)
+	s.timeline = BuildTimeline(s, RIGHT_W)
+	s.timeline:SetPoint("TOPLEFT", 0, 0)
+	s.reasons = BuildReasons(s, RIGHT_W, 4)
+	s.pulls = BuildPulls(s, RIGHT_W)
+	-- Trash and the whole raid: each boss, its pulls and what killed the most
+	s.bosses = Box(s, 0, 0, RIGHT_W, 20 + 12 * 28, "Each boss in this raid", 12)
+	for _, row in ipairs(s.bosses.rows) do
+		row:SetScript("OnClick", function(self)
+			if not self.fight then return end
+			state.fight, state.player, state.pick = self.fight.id, nil, self.fight
+			UI.Refresh()
+		end)
+	end
+	s.text = UI.Text(s, "small", C.muted)
+	s.text:SetPoint("TOPRIGHT", 0, -2)
+	s.text:SetJustifyH("RIGHT")
+	return s
+end
+
+local function FillBosses(raid)
+	local b = why.bosses
+	b:Clear()
+	local order, by = {}, {}
+	for _, f in ipairs(raid.fights) do
+		if not by[f.e] then
+			by[f.e] = { name = f.n, pulls = 0, kills = 0, best = nil, last = f, killers = {} }
+			order[#order + 1] = f.e
+		end
+		local e = by[f.e]
+		e.pulls = e.pulls + 1
+		e.last = f
+		if f.k == 1 then
+			e.kills = e.kills + 1
+		else
+			local left = Logs.BossLeft(f)
+			if left and (not e.best or left < e.best) then e.best = left end
+			local o = Logs.Open(f)
+			local list, cut = Ordered(f, o)
+			for i = 1, math.min(cut, #list) do
+				local hit = list[i].hits[1]
+				if hit then
+					local key = KeyOf(hit)
+					e.killers[key] = (e.killers[key] or 0) + 1
+				end
+			end
+		end
+	end
+	for i, key in ipairs(order) do
+		if i > #b.rows then break end
+		local e = by[key]
+		local wipes = e.pulls - e.kills
+		local note = e.kills > 0 and (wipes > 0 and ("killed after %d %s"):format(wipes, wipes == 1 and "wipe" or "wipes") or "killed") or
+			(("%d %s%s"):format(wipes, wipes == 1 and "wipe" or "wipes", e.best and (", best " .. Pct(e.best)) or ""))
+		local top, most = nil, 0
+		for k, n in pairs(e.killers) do
+			if n > most or (n == most and tostring(k) < tostring(top)) then top, most = k, n end
+		end
+		local killer = top and (", most early deaths to " .. KeyName(top)) or ""
+		b:Set(i, e.kills > 0 and READY or NOT_READY, e.name .. "   |cff948a78" .. note .. killer .. "|r", "", type(top) == "number" and top or nil)
+		b.rows[i].fight = e.last
+	end
+	local more = #order - #b.rows
+	why.text:SetText(not order[1] and "No boss pulls in this raid yet." or more > 0 and ("Click a boss for its last pull. %d more not shown."):format(more)
+		or "Click a boss for its last pull.")
+end
+
+local function FillWhy(raid, item, sum)
+	local w = why
+	local f = item.fight
+	if not f then
+		w.timeline:Hide()
+		w.reasons:Hide()
+		w.pulls:Hide()
+		w.bosses:Show()
+		w.text:Show()
+		FillBosses(raid)
+		return
+	end
+	w.bosses:Hide()
+	w.text:Hide()
+	w.reasons:Show()
+	w.pulls:Show()
+	local hidden = not sum.names[1]
+	w.timeline:SetShown(not hidden)
+	w.reasons:ClearAllPoints()
+	w.reasons:SetPoint("TOPLEFT", 0, hidden and 0 or -(AXIS + 24))
+	local list
+	if hidden then
+		list = { { icon = ICONS.none, title = "The game kept this pull's numbers hidden.", detail = "Only its result and length are known." } }
+	elseif f.k == 1 then
+		w.timeline:Set(f, sum)
+		list = KillNotes(raid, f, sum)
+	else
+		w.timeline:Set(f, sum)
+		list = Reasons(raid, f, sum)
+	end
+	w.reasons.head:SetText(f.k == 1 and "How the kill went" or "Why we wiped")
+	local note = ""
+	if not hidden and f.k == 0 then
+		local deaths, cut = Ordered(f, sum)
+		if deaths[cut] then note = ("From the first %d deaths, up to %s."):format(cut, Clock(deaths[cut].at)) end
+	end
+	w.reasons.note:SetText(note)
+	w.reasons:Set(list)
+	local shown = math.min(#list, #w.reasons.rows)
+	w.pulls:ClearAllPoints()
+	w.pulls:SetPoint("TOPLEFT", 0, -((hidden and 0 or AXIS + 24) + 18 + shown * 40 + 12))
+	w.pulls:Set(raid, f)
 end
 
 local function FillDetail(raid, item)
@@ -833,10 +1687,11 @@ local function FillDetail(raid, item)
 	end
 	viewChips:Select(view)
 	summary:SetShown(view == "summary")
+	why:SetShown(view == "why")
 	meter:SetShown(false)
 	spells:SetShown(false)
 	deathList:SetShown(view == "deaths")
-	strip:SetShown(view ~= "summary")
+	strip:SetShown(view ~= "summary" and view ~= "why")
 	strip.back:SetShown(pi ~= nil)
 	strip.text:ClearAllPoints()
 	strip.text:SetPoint("LEFT", pi and 70 or 2, 0)
@@ -846,8 +1701,10 @@ local function FillDetail(raid, item)
 	strip.text:SetText("")
 	if view == "summary" then
 		FillSummary(raid, item, sum)
+	elseif view == "why" then
+		FillWhy(raid, item, sum)
 	elseif view == "deaths" then
-		local cut = f and f.k == 0 and WipePoint(f.s and f.s > 0 and f.s or #sum.names) or nil
+		local cut = f and f.k == 0 and WipeCut(f, sum.deaths, #sum.names) or nil
 		local list = {}
 		for i, d in ipairs(sum.deaths) do
 			local hit = d.hits[1]
@@ -919,7 +1776,8 @@ local function Refresh()
 	if not page then return end
 	local raids, raid = Current()
 	local fileOn, logging = Logs.FileOn(), ns.db.logState ~= nil
-	status:SetText(logging and "|cff4dd959Combat log on|r" or (fileOn and "|cff948a78Combat log on in raids|r" or "|cff948a78Combat log off|r"))
+	status:SetText(Logs.Skipped() and "|cff948a78Not a guild raid, not logged|r" or logging and "|cff4dd959Combat log on|r"
+		or (fileOn and "|cff948a78Combat log on in raids|r" or "|cff948a78Combat log off|r"))
 	files.check:SetChecked(fileOn)
 	local fileRows = {}
 	for _, file in ipairs(Logs.Files()) do
@@ -1072,13 +1930,22 @@ local function Build(holder)
 	titleNote = UI.Text(detail, "body", C.muted)
 	titleNote:SetPoint("TOPRIGHT", 0, -6)
 	titleNote:SetJustifyH("RIGHT")
-	viewChips = UI.Segments(detail, VIEWS, math.floor(RIGHT_W / #VIEWS), 24, function(key)
+	-- Each tab as wide as its name, the row filled
+	local chars, used = 0, 0
+	for _, v in ipairs(VIEWS) do chars = chars + #v.text end
+	local per = (RIGHT_W - 14 * #VIEWS) / chars
+	for i, v in ipairs(VIEWS) do
+		v.w = i < #VIEWS and math.floor(14 + #v.text * per) or (RIGHT_W - used)
+		used = used + v.w
+	end
+	viewChips = UI.Segments(detail, VIEWS, 0, 24, function(key)
 		Ui().view, state.player = key, nil
 		UI.Refresh()
 	end)
 	viewChips:SetPoint("TOPLEFT", 0, -28)
 
 	summary = BuildSummary(detail)
+	why = BuildWhy(detail)
 	meter = BuildMeter(detail)
 	deathList = BuildDeaths(detail)
 	spells = BuildSpells(detail)
@@ -1119,4 +1986,5 @@ ns.Pages[#ns.Pages + 1] = {
 }
 
 -- Tests reach these
-ns.logsPage = { State = function() return state end, Report = Report, Current = function() return current end }
+ns.logsPage = { State = function() return state end, Report = Report, Current = function() return current end, Why = function() return why end,
+	Reasons = function(...) return Reasons(...) end, KillNotes = function(...) return KillNotes(...) end }

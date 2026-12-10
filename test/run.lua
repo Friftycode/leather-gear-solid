@@ -4440,6 +4440,52 @@ do
 	check("logs: four 10-man groups in one raid at once are separate logs, a 20-man is one", #raids == 3)
 	check("logs: a pull shared by two players in the group shows once", byFirst.Alpha1 and #byFirst.Alpha1.fights == 2 and byFirst.Alpha1.kills == 1 and byFirst.Alpha1.wipes == 1)
 	check("logs: the newest raid comes first", raids[1] and raids[1].z == "Hyjal Summit" and raids[1].size == 20)
+	-- Four teams in Barrow Deeps at once, and one team's pull whose numbers were hidden
+	local teams = {}
+	for t = 1, 4 do
+		teams[t] = {}
+		for p = 1, 10 do teams[t][p] = "Team" .. t .. " P" .. p end
+	end
+	g.logs = {}
+	for t = 1, 4 do
+		local r = R("q" .. t, teams[t][1], "Barrow Deeps", 3001, now - 3000 + t, teams[t], 1)
+		r.s = 10
+		g.logs[r.id] = r
+	end
+	g.logs.q5 = R("q5", teams[3][2], "Barrow Deeps", 3002, now - 2500, {}, 0)
+	local four = LA.Raids()
+	local third, leads = nil, {}
+	for _, r in ipairs(four) do
+		if r.names[teams[3][1]] then third = r end
+		leads[r.lead or "?"] = true
+	end
+	local distinct = 0
+	for _ in pairs(leads) do distinct = distinct + 1 end
+	local tens = true
+	for _, r in ipairs(four) do tens = tens and r.man == 10 end
+	check("logs: four teams in one raid at once are four logs, each a 10-man with its own leader", #four == 4 and tens and distinct == 4)
+	check("logs: a pull whose numbers were hidden goes to its recorder's team", third ~= nil and #third.fights == 2)
+	-- A hidden copy can come first: the night still makes one raid
+	g.logs = {}
+	local early = R("h1", teams[2][2], "Onyxia's Lair", 1084, now - 3000, {}, 0)
+	local full = R("h2", teams[2][1], "Onyxia's Lair", 1084, now - 2999, teams[2], 0)
+	local hidden2 = R("h3", teams[2][2], "Onyxia's Lair", 1084, now - 2500, {}, 0)
+	g.logs = { h1 = early, h2 = full, h3 = hidden2 }
+	local one = LA.Raids()
+	check("logs: a hidden copy that comes first does not split the raid", #one == 1 and #one[1].fights == 2)
+	-- A recorder in two raids of one zone: a tie goes to the newer raid
+	local olds, news = {}, {}
+	for p = 1, 10 do olds[p], news[p] = p <= 4 and ("Core" .. p) or ("Old" .. p), p <= 4 and ("Core" .. p) or ("New" .. p) end
+	g.logs = {
+		r1 = R("r1", "Core1", "Barrow Deeps", 3001, now - 9000, olds, 1),
+		r2 = R("r2", "Core1", "Barrow Deeps", 3002, now - 6000, news, 0),
+		r3 = R("r3", "Core1", "Barrow Deeps", 3003, now - 5000, {}, 1),
+	}
+	local newest
+	for _, r in ipairs(LA.Raids()) do
+		for _, f in ipairs(r.fights) do if f.id == "r3" then newest = r end end
+	end
+	check("logs: a recorder's later pull goes to their newer raid", newest ~= nil and newest.names.New5 == true)
 	g.logs = saved
 
 	-- Anything odd from a changed addon is dropped
@@ -4546,7 +4592,7 @@ do
 	check("logs: the page opens on the newest raid's last boss pull", state.raid ~= nil and state.fight ~= nil)
 	-- The kill with three players, so every view has rows to draw
 	state.fight, state.pick = rec and rec.id, rec
-	for _, view in ipairs({ "summary", "damage", "healing", "taken", "deaths", "dispels", "interrupts" }) do
+	for _, view in ipairs({ "summary", "why", "damage", "healing", "taken", "deaths", "dispels", "interrupts" }) do
 		A.ns.db.ui.logs.view = view
 		A.ns.UI.Refresh() Run(1)
 	end
@@ -4558,6 +4604,9 @@ do
 	state.fight = "all"
 	A.ns.db.ui.logs.view = "summary"
 	A.ns.UI.Refresh() Run(1)
+	A.ns.db.ui.logs.view = "why"
+	A.ns.UI.Refresh() Run(1)
+	A.ns.db.ui.logs.view = "summary"
 	check("logs: every view draws without errors", not ERRORS)
 	A.env.IsInRaid = function() return true end
 	state.fight, state.player = rec and rec.id, nil
@@ -4572,6 +4621,265 @@ do
 	check("logs: a healer's report lists what the screen shows, absorbs included", A.said and A.said[1]:find("Brom Ashdown, healing", 1, true) and A.said[1]:find("Absorbs 30.0k", 1, true))
 	state.player = nil
 	A.env.IsInRaid = function() return false end
+
+	-- Why we wiped: Onyxia twice, then a kill. A tank dies, then her breath kills five in two seconds.
+	do
+		local gA = A.ns.G()
+		local savedLogs, savedPlaced, savedSpell = gA.logs, A.ns.Store.Placed, A.env.C_Spell
+		local SPELLS = { [18435] = "Flame Breath", [18392] = "Fireball", [6603] = "Melee", [19983] = "Cleave" }
+		A.env.C_Spell = { GetSpellInfo = function(id) return SPELLS[id] and { name = SPELLS[id], iconID = 1 } or nil end }
+		A.ns.Store.Placed = function() return { ["Tank One"] = { role = "Tank" }, ["Heal One"] = { role = "Healer" } } end
+		local players = { "Tank One", "Heal One" }
+		for i = 3, 20 do players[i] = "Raider" .. i end
+		local function Hit(dt, spell, amount, hp, src) return { dt = dt, spell = spell, amount = amount, over = 0, hp = hp, flags = 0, src = src or "Onyxia" } end
+		local function Pull(at, k, deaths)
+			local job = { e = 1084, a = at, l = 300, z = "Onyxia's Lair", n = "Onyxia", k = k, s = 20, who = {}, order = {}, taken = {}, deaths = deaths,
+				enemies = { Onyxia = { amount = k == 1 and 6044247 or 2500000 } } }
+			for i, name in ipairs(players) do
+				job.who[name] = { class = "W", v = { d = 1000 }, sp = {} }
+				job.order[i] = name
+			end
+			local r = LA.Pack(job)
+			r.t = now
+			return r
+		end
+		local w1 = Pull(now - 3000, 0, {
+			{ name = "Tank One", at = 50, hits = { Hit(0, 6603, 2500, 40), Hit(2, 6603, 2400, 70) } },
+			{ name = "Raider3", at = 100, hits = { Hit(0, 18435, 7000, 100) } },
+			{ name = "Raider4", at = 100.5, hits = { Hit(0, 18435, 7000, 100) } },
+			{ name = "Raider5", at = 101, hits = { Hit(0, 18435, 7000, 100) } },
+			{ name = "Raider6", at = 101.5, hits = { Hit(0, 18435, 7000, 100) } },
+			{ name = "Raider7", at = 102, hits = { Hit(0, 18435, 7000, 100) } },
+			{ name = "Raider8", at = 150, hits = { Hit(0, 18392, 3000, 60) } },
+			{ name = "Raider9", at = 160, hits = { Hit(0, 18392, 3000, 60) } },
+		})
+		local w2 = Pull(now - 2000, 0, {
+			{ name = "Raider5", at = 30, hits = { Hit(0, 18392, 3000, 60), Hit(3, 18392, 3500, 100) } },
+			{ name = "Raider3", at = 60, hits = { Hit(0, 18392, 3000, 50) } },
+			{ name = "Raider10", at = 70, hits = { Hit(0, 18392, 3000, 50) } },
+			{ name = "Raider11", at = 80, hits = { Hit(0, 18392, 3000, 50) } },
+			{ name = "Raider12", at = 200, hits = { Hit(0, 6603, 900, 20, "Onyxian Whelp") } },
+		})
+		local kill = Pull(now - 1000, 1, { { name = "Raider9", at = 120, hits = { Hit(0, 18392, 3000, 60) } } })
+		gA.logs = { [w1.id] = w1, [w2.id] = w2, [kill.id] = kill }
+		local function Plain(text) return (tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+		local function Show(f)
+			local st = A.ns.logsPage.State()
+			st.raid, st.fight, st.pick, st.player = nil, f.id, f, nil
+			A.ns.db.ui.logs.view = "why"
+			A.ns.UI.Refresh() Run(1)
+			local cur = A.ns.logsPage.Current()
+			local list = f.k == 1 and A.ns.logsPage.KillNotes(cur.raid, cur.item.fight, cur.sum) or A.ns.logsPage.Reasons(cur.raid, cur.item.fight, cur.sum)
+			local out = {}
+			for i, r in ipairs(list) do out[i] = { title = Plain(r.title), detail = Plain(r.detail) } end
+			return out, cur
+		end
+		local function Has(list, text, detail)
+			for _, r in ipairs(list) do
+				if r.title:find(text, 1, true) and (not detail or r.detail:find(detail, 1, true)) then return true end
+			end
+			return false
+		end
+		local one, cur = Show(w1)
+		check("why: the pull shown is the first wipe", cur.item.fight == w1)
+		check("why: a tank down before the wipe comes first", one[1] and one[1].title == "The tank Tank One died at 0:50, before the wipe began.")
+		check("why: deaths to her front are named, with the raid guide's tip, and the wipe point waits for the burst to end",
+			Has(one, "5 of the first 6 died to Flame Breath, at her front or tail.", "Stand at her sides"))
+		local twice = false
+		for _, r in ipairs(one) do
+			if r.title:find("Flame Breath killed", 1, true) or r.title:find("died within", 1, true) then twice = true end
+		end
+		check("why: one story is told once", not twice)
+		check("why: one-shots from high health are counted", Has(one, "5 of the first 6 died in one hit from over 80% health."))
+		check("why: the same player early in pull after pull", Has(one, "Raider3 was among the first deaths in 2 of 2 wipes."))
+		local why = A.ns.logsPage.Why()
+		local shown, spots, overlap = 0, {}, false
+		for _, m in ipairs(why.timeline.marks) do
+			if m:IsShown() then
+				shown = shown + 1
+				local p = m.points[1]
+				local key = p[4] .. ":" .. p[5]
+				if spots[key] then overlap = true end
+				spots[key] = true
+			end
+		end
+		check("why: every death has its mark, none on top of another", shown == 8 and not overlap)
+		check("why: the timeline marks where the wipe began", why.timeline.wipe:IsShown() and why.timeline.wipe:GetText() == "Wipe began 1:42")
+		check("why: the reasons say what they are drawn from", why.reasons.note:GetText() == "From the first 6 deaths, up to 1:42.")
+		check("why: one bar per pull on the boss", why.pulls.bars[3]:IsShown() and not why.pulls.bars[4]:IsShown() and why.pulls.bars[1].fight == w1)
+		local two = Show(w2)
+		check("why: what killed the first ones, with the guide's line on it",
+			Has(two, "Fireball killed 4 of the first 4.", "Raid guide on Fireball: hits a player and splashes those nearby."))
+		check("why: the first death is named", Has(two, "First death: Raider5 died to Fireball at 0:30."))
+		check("why: against the pull before", Has(two, "The wipe began 0:22 earlier than on the pull before."))
+		why.pulls.bars[1]:GetScript("OnClick")(why.pulls.bars[1]) Run(1)
+		check("why: a pull's bar opens that pull", A.ns.logsPage.State().fight == w1.id)
+		A.env.IsInRaid = function() return true end
+		Show(w1)
+		A.ns.logsPage.Report()
+		check("why: Report posts the reasons", A.said and A.said[1]:find("Why we wiped, Onyxia", 1, true) and A.said[1]:find("The tank Tank One died at 0:50", 1, true) and not A.said[1]:find("|c", 1, true))
+		A.env.IsInRaid = function() return false end
+		local won = Show(kill)
+		check("why: a kill says how it went", won[1] and won[1].title == "Killed in 5:00, after 2 wipes." and won[1].detail == "1 death.")
+		local st = A.ns.logsPage.State()
+		st.fight = "all"
+		A.ns.UI.Refresh() Run(1)
+		check("why: the whole raid lists each boss", why.bosses:IsShown() and Plain(why.bosses.rows[1].left:GetText()):find("Onyxia   killed after 2 wipes", 1, true) ~= nil
+			and why.bosses.rows[1].fight == kill)
+		-- A pull added the way the page notices: in a new list
+		local function Plus(r)
+			local t = {}
+			for k, v in pairs(gA.logs) do t[k] = v end
+			t[r.id] = r
+			return t
+		end
+		local base = gA.logs
+		-- Pointing at a one-shot death's mark gives its recap
+		local tip, lines = A.env.GameTooltip, {}
+		local savedAdd = rawget(tip, "AddLine")
+		tip.AddLine = function(_, text) lines[#lines + 1] = tostring(text) end
+		Show(w1)
+		local oneShot
+		for _, m in ipairs(why.timeline.marks) do
+			if m:IsShown() and m.data and m.data.death.hits[1].spell == 18435 then oneShot = m end
+		end
+		if oneShot then oneShot:GetScript("OnEnter")(oneShot) end
+		local said = false
+		for _, l in ipairs(lines) do said = said or l == "One-shot from 100% health." end
+		tip.AddLine = savedAdd
+		check("why: a one-shot death's recap says so, without an error", oneShot ~= nil and said and not ERRORS)
+		-- Deaths at the end of a big wipe each keep a mark of their own
+		local crowd = {}
+		for i = 1, 30 do crowd[i] = { name = players[(i % 20) + 1], at = i <= 4 and (30 * i) or (296 + (i % 5)), hits = { Hit(0, 18392, 3000, 50) } } end
+		local job = { e = 3001, a = now - 4000, l = 300, z = "The Barrow Deeps", n = "Boss", k = 0, s = 20, who = {}, order = {}, taken = {}, deaths = crowd, enemies = {} }
+		for i, name in ipairs(players) do
+			job.who[name] = { class = "W", v = { d = 1000 }, sp = {} }
+			job.order[i] = name
+		end
+		local packed = LA.Pack(job)
+		packed.t = now
+		gA.logs = Plus(packed)
+		Show(packed)
+		local byRow, apart, count = {}, true, 0
+		for _, m in ipairs(why.timeline.marks) do
+			if m:IsShown() then
+				count = count + 1
+				local p = m.points[1]
+				local list = byRow[p[5]] or {}
+				byRow[p[5]] = list
+				for _, x in ipairs(list) do
+					if math.abs(x - p[4]) < 5 then apart = false end
+				end
+				list[#list + 1] = p[4]
+			end
+		end
+		check("why: every death at the end of a wipe has a mark of its own", count == 30 and apart)
+		local label, endText = why.timeline.wipe, why.timeline.to
+		check("why: the wipe label stays clear of the end label", label.points[1] and (label.points[1][1] == "TOPLEFT" or label.points[1][4] <= 552 - 80 - 8))
+		gA.logs = base
+		-- A single death is told once
+		local lone = Pull(now - 3500, 0, { { name = "Raider5", at = 50, hits = { Hit(0, 18392, 3000, 50) } } })
+		gA.logs = Plus(lone)
+		local alone = Show(lone)
+		check("why: a single death is told once", not Has(alone, "killed 1 of the first") and Has(alone, "First death: Raider5 died to Fireball at 0:50."))
+		gA.logs = base
+		-- The boss's own swings in a death's last hits mark a tank, planned or not
+		local held = Pull(now - 3400, 0, {
+			{ name = "Raider13", at = 40, hits = { Hit(0, 18435, 7000, 100), Hit(1, 6603, 900, 100, "Onyxia") } },
+			{ name = "Raider14", at = 41, hits = { Hit(0, 18392, 3000, 50) } },
+			{ name = "Raider15", at = 42, hits = { Hit(0, 18392, 3000, 50) } },
+			{ name = "Raider16", at = 43, hits = { Hit(0, 18392, 3000, 50) } },
+		})
+		gA.logs = Plus(held)
+		local tanked = Show(held)
+		check("why: a tank taking her breath is not blamed for standing in front", not Has(tanked, "at her front or tail"))
+		gA.logs = base
+		-- Every boss of a big night is listed, and the pull shown keeps its bar
+		local many = {}
+		for b = 1, 13 do
+			local r = Pull(now - 9000 + b * 10, 1, {})
+			r.e, r.n = 4000 + b, "Boss " .. b
+			r.id = LA.IdOf(r)
+			many[r.id] = r
+		end
+		local savedNight = gA.logs
+		gA.logs = many
+		local st2 = A.ns.logsPage.State()
+		st2.raid, st2.fight, st2.pick = nil, "all", nil
+		A.ns.db.ui.logs.view = "why"
+		A.ns.UI.Refresh() Run(1)
+		check("why: a night of 13 bosses lists them without an error", not ERRORS and why.bosses.rows[12]:IsShown() and why.text:GetText():find("1 more not shown", 1, true) ~= nil)
+		local thirty = {}
+		for p = 1, 30 do
+			local r = Pull(now - 9000 + p * 200, 0, {})
+			thirty[r.id] = r
+		end
+		gA.logs = thirty
+		local firstPull
+		for _, r in pairs(thirty) do
+			if not firstPull or r.a < firstPull.a then firstPull = r end
+		end
+		Show(firstPull)
+		check("why: the pull shown keeps its bar on a boss with 30 pulls", why.pulls.bars[1].fight == firstPull)
+		gA.logs = savedNight
+		-- A slow collapse, a death every second or so, does not carry the wipe point to the end
+		local trickle = {}
+		for i = 1, 3 do trickle[#trickle + 1] = { name = players[i + 2], at = 20 * i, hits = { Hit(0, 18392, 3000, 50) } } end
+		for i = 4, 20 do trickle[#trickle + 1] = { name = players[(i % 20) + 1], at = 180 + (i - 4) * 1.2, hits = { Hit(0, 18392, 3000, 50) } } end
+		gA.logs = Plus(Pull(now - 3300, 0, trickle))
+		local slowList, slowCur = Show(Pull(now - 3300, 0, trickle))
+		check("why: a slow collapse keeps the wipe point near its start", why.reasons.note:GetText():find("From the first 5 deaths", 1, true) ~= nil)
+		gA.logs = base
+		-- A tank in the burst that began the wipe died as it began, not before
+		local together = Pull(now - 3210, 0, {
+			{ name = "Raider3", at = 100, hits = { Hit(0, 18435, 7000, 100) } },
+			{ name = "Raider4", at = 100.5, hits = { Hit(0, 18435, 7000, 100) } },
+			{ name = "Tank One", at = 101, hits = { Hit(0, 18435, 7000, 100) } },
+			{ name = "Raider6", at = 101.5, hits = { Hit(0, 18435, 7000, 100) } },
+		})
+		gA.logs = Plus(together)
+		check("why: a tank who falls in the burst died as the wipe began", Has(Show(together), "The tank Tank One died at 1:41, as the wipe began."))
+		gA.logs = base
+		-- Swings are counted by who swung; a fire on the ground is not her Fireball
+		local swings = Pull(now - 3100, 0, {
+			{ name = "Raider3", at = 60, hits = { Hit(0, 6603, 900, 20, "Onyxian Whelp") } },
+			{ name = "Raider4", at = 70, hits = { Hit(0, 6603, 900, 20, "Onyxia") } },
+			{ name = "Raider5", at = 80, hits = { Hit(0, 6603, 900, 20, "Onyxian Whelp") } },
+			{ name = "Raider6", at = 90, hits = { Hit(0, 18392, 3000, 50) } },
+		})
+		gA.logs = Plus(swings)
+		local swung = Show(swings)
+		check("why: swings from two attackers are counted apart", Has(swung, "Melee killed 3 of the first 4, 2 of them from Onyxian Whelp."))
+		gA.logs = base
+		local burnt = Pull(now - 3050, 0, {
+			{ name = "Raider7", at = 30, hits = { { dt = 0, spell = 0, amount = 900, over = 0, hp = 20, flags = 4, src = "FIRE" } } },
+		})
+		gA.logs = Plus(burnt)
+		local fire = Show(burnt)
+		local fireball = false
+		for _, r in ipairs(fire) do fireball = fireball or r.detail:find("Fireball", 1, true) ~= nil end
+		check("why: a death to fire on the ground gets no Fireball tip", fire[1] ~= nil and not fireball)
+		gA.logs = base
+		-- After a kill, earlier wipes are not a wall
+		local walls = {}
+		for p = 1, 3 do
+			local r = Pull(now - 8000 + p * 400, 0, { { name = "Raider5", at = 50, hits = { Hit(0, 18392, 3000, 50) } } })
+			walls[r.id] = r
+		end
+		local downed = Pull(now - 6010, 1, {})
+		walls[downed.id] = downed
+		gA.logs = walls
+		local firstWall
+		for _, r in pairs(walls) do
+			if r.k == 0 and (not firstWall or r.a > firstWall.a) then firstWall = r end
+		end
+		local wallText = Show(firstWall)
+		check("why: no phase wall once the boss is dead", not Has(wallText, "ended in phase"))
+		gA.logs = savedNight
+		check("why: no lua errors", not ERRORS)
+		gA.logs, A.ns.Store.Placed, A.env.C_Spell = savedLogs, savedPlaced, savedSpell
+		A.ns.db.ui.logs.view = "summary"
+	end
 
 	-- The combat log file: on in a raid, kept through a run back, off once the raid is left
 	A.env.LoggingCombat = function(on)
@@ -4636,6 +4944,75 @@ do
 	end
 	Run(3)
 	check("logs: quick clicks on the setting make no more than a stop and a start", calls <= 2 and LA.FileOn() and A.logging == true)
+	-- Guildmates in another guild's raid are not logged; a guild raid with pugs in it is
+	do
+		local savedName, savedCount, savedLead, savedRaid = A.env.UnitName, A.env.GetNumGroupMembers, A.env.UnitIsGroupLeader, A.env.IsInRaid
+		local guildies = {}
+		for name in pairs(A.ns.roster) do
+			if name ~= A.ns.Me() and name:find(" ") then guildies[#guildies + 1] = name end
+		end
+		table.sort(guildies)
+		local group, leader, hidden = {}, 0, false
+		local function Group(ours, size)
+			group = { A.ns.Me() }
+			for n = 1, ours - 1 do group[#group + 1] = guildies[n] end
+			for n = #group + 1, size do group[n] = "Stranger No" .. n end
+		end
+		A.env.IsInRaid = function() return true end
+		A.env.GetNumGroupMembers = function() return #group end
+		A.env.UnitName = function(u)
+			local n = u == "player" and 1 or tonumber((u or ""):match("^raid(%d+)$"))
+			local name = n and group[n]
+			if name and not (hidden and n > 1) then return name:match("^(%S+)%s*(.*)$") end
+		end
+		A.env.UnitIsGroupLeader = function(u) return tonumber((u or ""):match("^raid(%d+)$")) == leader end
+		Group(3, 10)
+		leader = 10
+		check("guild raid: three guildmates in another guild's 10-man are not a guild raid", #guildies >= 3 and LA.GuildRaid() == false and LA.Skipped() == true)
+		leader = 2
+		check("guild raid: the same group led by a guildmate is one", LA.GuildRaid() == true)
+		leader = 10
+		Group(4, 10)
+		check("guild raid: a guild raid with some pugs in it is one", LA.GuildRaid() == true)
+		Group(3, 10)
+		LA.GuildRaid()
+		hidden = true
+		check("guild raid: with the names hidden, as in a fight, the last answer stands", LA.GuildRaid() == false)
+		hidden = false
+		-- Nothing is recorded in another guild's raid, and the combat log is left off
+		local before = LA.Pending()
+		Event(A, "ENCOUNTER_START", 3001, "Chillhowl", 14, 10)
+		Event(A, "ENCOUNTER_END", 3001, "Chillhowl", 14, 10, 0, {}) Run(2)
+		check("guild raid: a boss pull in another guild's raid is not recorded", LA.Pending() == before)
+		LA.SetFileOn(false) Run(3)
+		LA.SetFileOn(true)
+		local files = #(A.ns.db.logFiles or {})
+		Event(A, "PLAYER_ENTERING_WORLD") Run(20)
+		check("guild raid: the combat log stays off in another guild's raid", A.logging ~= true and #A.ns.db.logFiles == files)
+		Group(4, 10)
+		Event(A, "ZONE_CHANGED_NEW_AREA") Run(20)
+		check("guild raid: and comes on in a guild raid", A.logging == true and #A.ns.db.logFiles == files + 1)
+		-- Logs from an addon too old to tell: kept when a third of the players are guildmates
+		local gA = A.ns.G()
+		local function Old(at, names)
+			local r = { t = now, by = guildies[1], f = 1, a = at, l = 100, z = "Onyxia's Lair", e = 1084, n = "Onyxia", k = 0, p = table.concat(names, ";"), c = ("W"):rep(#names), v = {} }
+			r.id = LA.IdOf(r)
+			return r
+		end
+		local pug = Old(now - 700, { guildies[1], "Stranger A", "Stranger B", "Stranger C", "Stranger D", "Stranger E" })
+		LA.Receive(pug, guildies[1])
+		check("guild raid: an old addon's log of another guild's raid is turned away", gA.logs[pug.id] == nil)
+		local mixed = Old(now - 600, { guildies[1], guildies[2], "Stranger A", "Stranger B", "Stranger C" })
+		LA.Receive(mixed, guildies[1])
+		check("guild raid: an old addon's log of a guild raid with pugs is kept", gA.logs[mixed.id] ~= nil)
+		local judged = Old(now - 500, { guildies[1], "Stranger A", "Stranger B", "Stranger C", "Stranger D", "Stranger E" })
+		judged.gr = 1
+		LA.Receive(judged, guildies[1])
+		check("guild raid: a log this version judged a guild raid is kept, led by a guildmate or not", gA.logs[judged.id] ~= nil and gA.logs[judged.id].gr == 1)
+		gA.logs[mixed.id], gA.logs[judged.id] = nil, nil
+		A.env.UnitName, A.env.GetNumGroupMembers, A.env.UnitIsGroupLeader, A.env.IsInRaid = savedName, savedCount, savedLead, savedRaid
+		LA.GuildRaid()
+	end
 	A.inRaid = false
 	A.env.IsInGroup = function() return false end
 	Event(A, "ZONE_CHANGED_NEW_AREA") Run(960)

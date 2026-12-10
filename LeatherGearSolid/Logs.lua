@@ -173,6 +173,36 @@ local function Recorders()
 	return out
 end
 
+-- A guild raid, as against guildmates who join another guild's raid: a guild member leads it, or at
+-- least a third of the group is from the guild. A guild raid with pugs in it is still one.
+local GUILD_SHARE = 1 / 3
+local guildRaid = true
+local function GuildGroup()
+	if not (IsInGroup and IsInGroup()) or not ns.rosterReady then return true end
+	local seen, total, ours, lead = {}, 0, 0, false
+	for _, unit in ipairs(Units()) do
+		local name = UnitFull(unit)
+		if name and not seen[name] then
+			seen[name] = true
+			total = total + 1
+			if name == ns.Me() or ns.roster[name] then
+				ours = ours + 1
+				local leads = type(UnitIsGroupLeader) == "function" and UnitIsGroupLeader(unit)
+				if not ns.IsSecret(leads) and leads == true then lead = true end
+			end
+		end
+	end
+	-- Most names hidden, as in a fight: the last answer stands
+	local size = type(GetNumGroupMembers) == "function" and GetNumGroupMembers() or total
+	if total * 2 < size then return nil end
+	return lead or ours >= total * GUILD_SHARE
+end
+function Logs.GuildRaid()
+	local now = GuildGroup()
+	if now ~= nil then guildRaid = now end
+	return guildRaid
+end
+
 -- How many in the group run the addon at all, for the page
 local function WithAddon()
 	local names, n = {}, 0
@@ -432,7 +462,7 @@ local function Pack(job)
 	local en = {}
 	for _, e in ipairs(Top(amounts, TOP_ENEMIES)) do en[#en + 1] = e[1] .. ":" .. B36(e[2]) end
 	local record = {
-		by = ns.Me(), f = 1,
+		by = ns.Me(), f = 1, gr = 1,
 		a = job.a, l = math.floor((job.l or 0) + 0.5), z = job.z or "?", m = job.m, e = job.e, n = job.n, dd = job.d, s = job.s,
 		k = job.k, hp = job.hp, np = job.np, w = job.w,
 		p = table.concat(names, ";"), c = table.concat(classes), v = v,
@@ -482,6 +512,7 @@ local function Clean(raw)
 		id = raw.id, t = raw.t, by = raw.by, f = 1, a = raw.a, l = raw.l, z = raw.z, m = Count(raw.m), e = raw.e, n = raw.n,
 		dd = Count(raw.dd), s = Count(raw.s), k = raw.k, hp = raw.hp, np = Count(raw.np), w = Count(raw.w),
 		p = raw.p, c = raw.c, v = v, sd = raw.sd, sh = raw.sh, sv = raw.sv, ta = raw.ta, x = raw.x, en = raw.en,
+		gr = raw.gr == 1 and 1 or nil,
 	}
 end
 Logs.Clean = Clean
@@ -585,6 +616,10 @@ function Logs.BossLeft(f)
 	local max, damage = Logs.BossHealth(f.e), BossDamage(f)
 	if not max or max <= 0 or not damage then return nil end
 	return math.max(0, math.min(100, (1 - damage / max) * 100))
+end
+
+function Logs.Phases(e)
+	return PHASES[e]
 end
 
 function Logs.Phase(e, left)
@@ -891,7 +926,7 @@ end
 Logs.HealthLeft = HealthLeft
 
 ns.On("ENCOUNTER_START", function(id, name, difficulty, size)
-	if not InRaidZone() or ns.IsSecret(id) or ns.IsSecret(name) then return end
+	if not InRaidZone() or ns.IsSecret(id) or ns.IsSecret(name) or not Logs.GuildRaid() then return end
 	local zone, _, _, map = Zone()
 	local sharer = Logs.Sharer()
 	local guids = Members()
@@ -934,7 +969,7 @@ end)
 -- Trash: pulls outside a boss fight, added into one record per visit
 local pullAt
 ns.On("PLAYER_REGEN_DISABLED", function()
-	if fight or not InRaidZone() then return end
+	if fight or not InRaidZone() or not Logs.GuildRaid() then return end
 	if not trash then
 		local zone, _, _, map = Zone()
 		trash = Empty({ e = 0, n = "Trash", a = ns.Now(), z = zone or "?", m = map, l = 0, np = 0 })
@@ -1089,7 +1124,7 @@ UpdateFile = function()
 	local key, state = RaidKey(), ns.db.logState
 	if type(state) ~= "table" then state = nil end
 	if state and state.pending then state.pending = nil end
-	if key and Logs.FileOn() then
+	if key and Logs.FileOn() and Logs.GuildRaid() then
 		if state and state.key == key and (state.who or ns.Me()) == ns.Me() then
 			state.at = ns.Now()
 			-- Started a while ago but the game says it is off: dropped, or a new session after logging out
@@ -1137,6 +1172,13 @@ ns.On("PLAYER_ENTERING_WORLD", function()
 	Loaded()
 end)
 ns.On("LOADING_SCREEN_DISABLED", Loaded)
+-- Who is in the group is read while names show, for the fights where they do not
+ns.On("GROUP_ROSTER_UPDATE", function()
+	if not Locked() then Logs.GuildRaid() end
+end)
+function Logs.Skipped()
+	return InRaidZone() and IsInGroup ~= nil and IsInGroup() and not Logs.GuildRaid()
+end
 ns.On("ZONE_CHANGED_NEW_AREA", function()
 	ns.After(1, function()
 		Visit()
@@ -1244,9 +1286,21 @@ end
 -- many a day, so a changed addon cannot push the guild's real logs out.
 local accepted = {}
 local NEW_A_DAY, ONE_RECORDER = 150, 60
+-- A pull from an addon too old to tell a guild raid from guildmates in another guild's: kept when a third
+-- of its players are from the guild
+local function GuildShare(f)
+	local n, ours = 0, 0
+	for name in pairs(NameSet(f)) do
+		n = n + 1
+		if name == ns.Me() or ns.roster[name] then ours = ours + 1 end
+	end
+	return n == 0 or ours >= n * GUILD_SHARE
+end
+
 local function Receive(g, raw, sender)
 	local f = Clean(raw)
 	if not f or (ns.rosterReady and not ns.roster[f.by]) then return end
+	if f.gr ~= 1 and ns.rosterReady and not GuildShare(f) then return end
 	heardAt[f.id] = GetTime()
 	local have = g.logs[f.id]
 	if have then
@@ -1396,19 +1450,44 @@ function Logs.Raids()
 	local raids = {}
 	for _, f in ipairs(list) do
 		local names = NameSet(f)
-		local home
-		for i = #raids, 1, -1 do
-			local r = raids[i]
-			if r.z == f.z and f.a - r.last < 4 * 3600 and Overlap(r.names, names) then
-				home = r
-				break
+		local n = 0
+		for _ in pairs(names) do n = n + 1 end
+		-- Teams in the same raid at once are told apart by who was in them: the record goes to the team
+		-- most of its players were in. One with no players, its numbers hidden, goes by who recorded it,
+		-- and so does a team whose only records so far are hidden ones. A tie goes to the newest raid.
+		local home, best = nil, 0
+		for _, r in ipairs(raids) do
+			if r.z == f.z and f.a - r.last < 4 * 3600 then
+				local score
+				if n > 0 and r.count > 0 then
+					local both = 0
+					for name in pairs(names) do
+						if r.names[name] then both = both + 1 end
+					end
+					local small = math.min(n, r.count)
+					if both * 2 >= small then score = both / small end
+				elseif r.names[f.by] or r.by[f.by] then
+					score = 0.5
+				elseif n > 0 then
+					for who in pairs(r.by) do
+						if names[who] then score = 0.5 break end
+					end
+				end
+				if score and (score > best or (score == best and home and r.last > home.last)) then home, best = r, score end
 			end
 		end
 		if not home then
-			home = { z = f.z, a = f.a, last = f.a, first = f.id, names = {}, fights = {}, trash = {} }
+			home = { z = f.z, a = f.a, last = f.a, first = f.id, names = {}, count = 0, fights = {}, trash = {}, by = {} }
 			raids[#raids + 1] = home
 		end
-		for name in pairs(names) do home.names[name] = true end
+		for name in pairs(names) do
+			if not home.names[name] then
+				home.names[name] = true
+				home.count = home.count + 1
+			end
+		end
+		home.by[f.by] = (home.by[f.by] or 0) + 1
+		if f.s and f.s > 0 and f.e ~= 0 then home.man = math.max(home.man or 0, f.s) end
 		home.last = math.max(home.last, f.a + (f.l or 0))
 		if f.e == 0 then home.trash[#home.trash + 1] = f else home.fights[#home.fights + 1] = f end
 	end
@@ -1458,6 +1537,12 @@ function Logs.Raids()
 			if f.k == 1 then kills = kills + 1 else wipes = wipes + 1 end
 		end
 		r.size, r.kills, r.wipes = n, kills, wipes
+		-- Who shared most of it: the team's leader, as a rule
+		local lead, most = nil, 0
+		for who, count in pairs(r.by) do
+			if count > most or (count == most and lead and who < lead) then lead, most = who, count end
+		end
+		r.lead = lead
 		-- Two groups that started in the same second still get ids of their own
 		r.id = r.z .. "@" .. r.a .. "@" .. r.first
 	end

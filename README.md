@@ -19,6 +19,7 @@ Open it with `/lgs`, the minimap button or a key you set under Settings.
 - Raid nights with sign-ups and attendance.
 - Gear check: item level, empty slots, missing enchants and the Onyxia key.
 - Raid logs: each pull read from the game's own damage meter and shared with the guild, one log per raid group. Damage, healing, damage taken, deaths with their last hits, dispels, interrupts, and a short account of each wipe.
+- Why we wiped: each pull's deaths on a timeline, where the wipe began, what killed the first ones with the raid guide's tip for it, and every pull on the boss side by side.
 - The game's combat log turns itself on in raids, a file per raid, for Warcraft Logs.
 
 **Loot**

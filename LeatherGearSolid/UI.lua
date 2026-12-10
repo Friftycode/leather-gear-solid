@@ -163,15 +163,20 @@ end
 
 -- One flat bar split into choices, the picked one gold and underlined. items: { key, text, atlas }.
 -- An atlas the client lacks is left out rather than drawn as a green box.
+-- An item's w, when given, is its own width; the rest are segW wide
 function UI.Segments(parent, items, segW, height, onPick)
 	local bar = CreateFrame("Frame", nil, parent)
-	bar:SetSize(segW * #items, height)
+	local total = 0
+	for _, item in ipairs(items) do total = total + (item.w or segW) end
+	bar:SetSize(total, height)
 	UI.Box(bar, { 0, 0, 0, 0.45 }, C.line)
 	bar.buttons = {}
+	local x = 0
 	for i, item in ipairs(items) do
 		local b = CreateFrame("Button", nil, bar)
-		b:SetSize(segW, height)
-		b:SetPoint("LEFT", (i - 1) * segW, 0)
+		b:SetSize(item.w or segW, height)
+		b:SetPoint("LEFT", x, 0)
+		x = x + (item.w or segW)
 		b.fill = b:CreateTexture(nil, "BACKGROUND")
 		b.fill:SetPoint("TOPLEFT", 1, -1)
 		b.fill:SetPoint("BOTTOMRIGHT", -1, 1)
