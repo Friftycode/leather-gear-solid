@@ -154,12 +154,10 @@ local function Items(raid)
 	for _, f in ipairs(raid.fights) do
 		pulls[f.e] = (pulls[f.e] or 0) + 1
 		local left = Logs.BossLeft(f)
-		local result = f.k == 1 and (GOOD .. "Kill|r") or (BAD .. "Wipe|r" .. (left and (" at " .. Pct(left)) or ""))
 		items[#items + 1] = {
-			key = f.id, label = f.n, labelSub = result .. ", " .. Clock(f.l) .. (count[f.e] > 1 and (", pull " .. pulls[f.e]) or ""),
+			key = f.id, label = f.n, labelSub = (count[f.e] > 1 and ("Pull " .. pulls[f.e] .. ", ") or "") .. Clock(f.l),
+			result = f.k == 1 and "Kill" or (Pct(left) or "Wipe"), won = f.k == 1,
 			icon = f.k == 1 and READY or NOT_READY, records = { f }, fight = f, pull = pulls[f.e],
-			-- How far the boss went down, drawn under the row
-			progress = left and (1 - left / 100) or nil,
 		}
 	end
 	if raid.trash[1] then
@@ -375,22 +373,14 @@ local function WipeText(raid, f, sum)
 	local deaths = sum.deaths
 	local lines = {}
 	if not deaths[1] then
-		local left = Logs.BossLeft(f)
-		lines[1] = left and ("Nobody died. The boss had %s left when the pull ended."):format(Pct(left)) or "Nobody died before the pull ended."
+		lines[1] = "Nobody died."
 	else
 		local order, by, unknown = SpellCounts(deaths)
 		local named = {}
 		for i = 1, math.min(2, #order) do named[#named + 1] = ("%s (%d)"):format(KeyName(order[i]), by[order[i]]) end
-		if named[1] then lines[#lines + 1] = "Most deaths came from " .. table.concat(named, " and ") .. "." end
-		if unknown > 0 then lines[#lines + 1] = unknown == 1 and "One death has no recap." or (unknown .. " deaths have no recap.") end
-		local first = deaths[1]
-		local hit = first.hits[1]
-		lines[#lines + 1] = ("The first death was %s at %s%s."):format(ClassText(sum.names[first.player] or "?", sum.classes[first.player]), Clock(first.at),
-			hit and (", to " .. Cause(hit)) or "")
-		if deaths[cut] then lines[#lines + 1] = ("Death %d of %d came at %s: that is where the wipe started."):format(cut, #sum.names, Clock(deaths[cut].at)) end
-		local left = Logs.BossLeft(f)
-		local phase = Logs.Phase(f.e, left)
-		if left then lines[#lines + 1] = ("The boss had %s left%s."):format(Pct(left), phase and (", in phase " .. phase) or "") end
+		if named[1] then lines[#lines + 1] = "Most deaths: " .. table.concat(named, " and ") .. "." end
+		if deaths[cut] then lines[#lines + 1] = ("The wipe began at %s."):format(Clock(deaths[cut].at)) end
+		if unknown > 0 then lines[#lines + 1] = unknown == 1 and "One death has no recap." or (unknown .. " have no recap.") end
 	end
 	-- One hint, from plain rules
 	local hint
@@ -414,8 +404,6 @@ local function WipeText(raid, f, sum)
 			hint = ("Mechanics: %d of the first %d deaths were to damage the game marks avoidable."):format(avoid, early)
 		elseif order[1] and by[order[1]] * 2 >= early and early > 1 then
 			hint = ("Mechanics: %d of the first %d deaths were to %s."):format(by[order[1]], early, KeyName(order[1]))
-		else
-			hint = "The deaths are spread out: check healing and avoidable damage."
 		end
 	end
 	return table.concat(lines, " "), hint
@@ -425,11 +413,10 @@ local function Tile(parent, x, y, w)
 	local t = CreateFrame("Frame", nil, parent)
 	t:SetSize(w, 46)
 	t:SetPoint("TOPLEFT", x, -y)
-	UI.Box(t, { C.raised[1], C.raised[2], C.raised[3], 0.45 }, C.line)
 	t.label = UI.Text(t, "small", C.muted)
-	t.label:SetPoint("TOPLEFT", 10, -6)
+	t.label:SetPoint("TOPLEFT", 0, -4)
 	t.value = UI.Text(t, "title", C.text)
-	t.value:SetPoint("TOPLEFT", 10, -21)
+	t.value:SetPoint("TOPLEFT", 0, -20)
 	t.note = UI.Text(t, "small", C.muted)
 	t.note:SetPoint("LEFT", t.value, "RIGHT", 10, -1)
 	t.note:SetWidth(w - 70)
@@ -441,22 +428,26 @@ local function Box(parent, x, y, w, h, heading, rows)
 	local b = CreateFrame("Frame", nil, parent)
 	b:SetSize(w, h)
 	b:SetPoint("TOPLEFT", x, -y)
-	UI.Box(b, { C.raised[1], C.raised[2], C.raised[3], 0.35 }, C.line)
 	b.head = UI.Text(b, "bold", C.accent)
-	b.head:SetPoint("TOPLEFT", 10, -6)
+	b.head:SetPoint("TOPLEFT", 0, 0)
 	b.head:SetText(heading)
 	b.rows = {}
 	for i = 1, rows do
 		local r = CreateFrame("Button", nil, b)
-		r:SetSize(w - 16, 22)
-		r:SetPoint("TOPLEFT", 8, -24 - (i - 1) * 24)
-		r.bar = r:CreateTexture(nil, "BACKGROUND")
-		r.bar:SetPoint("TOPLEFT")
-		r.bar:SetPoint("BOTTOMLEFT")
+		r:SetSize(w, 26)
+		r:SetPoint("TOPLEFT", 0, -20 - (i - 1) * 28)
+		r.line = r:CreateTexture(nil, "BACKGROUND")
+		r.line:SetColorTexture(C.line[1], C.line[2], C.line[3], 0.45)
+		r.line:SetHeight(1)
+		r.line:SetPoint("BOTTOMLEFT", 0, -1)
+		r.line:SetPoint("BOTTOMRIGHT", 0, -1)
+		r.bar = r:CreateTexture(nil, "ARTWORK")
+		r.bar:SetHeight(3)
+		r.bar:SetPoint("BOTTOMLEFT", 0, 1)
 		r.bar:SetWidth(1)
 		r.icon = r:CreateTexture(nil, "ARTWORK")
 		r.icon:SetSize(16, 16)
-		r.icon:SetPoint("LEFT", 2, 0)
+		r.icon:SetPoint("LEFT", 0, 0)
 		r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		r.left = UI.Text(r, "body", C.text)
 		r.left:SetPoint("LEFT", 24, 0)
@@ -464,7 +455,7 @@ local function Box(parent, x, y, w, h, heading, rows)
 		r.left:SetWordWrap(false)
 		r.left:SetJustifyH("LEFT")
 		r.right = UI.Text(r, "body", C.sec)
-		r.right:SetPoint("RIGHT", -4, 0)
+		r.right:SetPoint("RIGHT", 0, 0)
 		r.right:SetWidth(92)
 		r.right:SetWordWrap(false)
 		r.right:SetJustifyH("RIGHT")
@@ -483,15 +474,16 @@ local function Box(parent, x, y, w, h, heading, rows)
 		r.icon:SetTexture(icon)
 		r.icon:SetShown(icon ~= nil)
 		r.left:ClearAllPoints()
-		r.left:SetPoint("LEFT", icon and 24 or 4, 0)
-		r.left:SetWidth(w - 16 - 104 - (icon and 24 or 4))
+		r.left:SetPoint("LEFT", icon and 24 or 0, 0)
+		-- No number on the right: the name may use the whole row
+		r.left:SetWidth(w - (icon and 24 or 0) - ((right and right ~= "") and 100 or 4))
 		r.left:SetText(left or "")
 		r.right:SetText(right or "")
 		r.spell = spell
 		if ratio and ratio > 0 then
 			local c = rgb or C.bad
-			r.bar:SetColorTexture(c[1], c[2], c[3], 0.22)
-			r.bar:SetWidth(math.max(1, (w - 16) * math.min(ratio, 1)))
+			r.bar:SetColorTexture(c[1], c[2], c[3], 0.6)
+			r.bar:SetWidth(math.max(1, w * math.min(ratio, 1)))
 			r.bar:Show()
 		else
 			r.bar:Hide()
@@ -514,12 +506,12 @@ local function BuildSummary(parent)
 	s.text:SetJustifyH("LEFT")
 	s.text:SetJustifyV("TOP")
 	if s.text.SetSpacing then s.text:SetSpacing(3) end
-	local tileW = math.floor((RIGHT_W - 16) / 3)
-	s.tiles = { Tile(s, 0, 56, tileW), Tile(s, tileW + 8, 56, tileW), Tile(s, (tileW + 8) * 2, 56, tileW) }
-	local half = math.floor((RIGHT_W - 8) / 2)
-	s.left = Box(s, 0, 110, half, 124, "", 4)
-	s.right = Box(s, half + 8, 110, half, 124, "", 4)
-	s.bottom = Box(s, 0, 242, RIGHT_W, 100, "", 3)
+	local tileW = math.floor((RIGHT_W - 24) / 3)
+	s.tiles = { Tile(s, 0, 28, tileW), Tile(s, tileW + 12, 28, tileW), Tile(s, (tileW + 12) * 2, 28, tileW) }
+	local half = math.floor((RIGHT_W - 28) / 2)
+	s.left = Box(s, 0, 90, half, 132, "", 4)
+	s.right = Box(s, half + 28, 90, half, 132, "", 4)
+	s.bottom = Box(s, 0, 236, RIGHT_W, 104, "", 3)
 	s.hint = UI.Text(s, "body", C.amber)
 	s.hint:SetPoint("TOPLEFT", 0, -350)
 	s.hint:SetWidth(RIGHT_W)
@@ -608,8 +600,7 @@ local function FillSummary(raid, item, sum)
 		s.right.head:SetText("First deaths")
 		for i = 1, math.min(4, #sum.deaths) do
 			local d = sum.deaths[i]
-			local hit = d.hits[1]
-			s.right:Set(i, nil, Clock(d.at) .. "  " .. ClassText(sum.names[d.player] or "?", sum.classes[d.player]), hit and Cause(hit) or "")
+			s.right:Set(i, nil, "|cff948a78" .. Clock(d.at) .. "|r   " .. ClassText(sum.names[d.player] or "?", sum.classes[d.player]), "")
 		end
 		s.bottom.head:SetText("Avoidable damage taken")
 		local list = {}
@@ -835,7 +826,7 @@ local function FillDetail(raid, item)
 		if hidden then
 			titleNote:SetText(("%s%s, numbers hidden, %s"):format(result, Clock(f.l), date("%H:%M", f.a)))
 		else
-			titleNote:SetText(("%s%s, %d players, %s, %s"):format(result, Clock(f.l), #sum.names, deaths == 1 and "1 death" or (deaths .. " deaths"), date("%H:%M", f.a)))
+			titleNote:SetText(("%s%s, %s"):format(result, Clock(f.l), date("%H:%M", f.a)))
 		end
 	else
 		titleNote:SetText(("%s, %d players, %s"):format(Clock(Length(item.records)), #sum.names, deaths == 1 and "1 death" or (deaths .. " deaths")))
@@ -1055,21 +1046,12 @@ local function Build(holder)
 	fights = UI.Table(page, LIST_W, H - TOP, {
 		{ key = "icon", w = 14, icon = true },
 		{ key = "label", title = "Fights", sub = true },
+		{ key = "result", w = 40, align = "RIGHT" },
 	}, 32, {
 		empty = "No fights yet.",
-		build = function(row)
-			row.progress = row:CreateTexture(nil, "ARTWORK")
-			row.progress:SetHeight(2)
-			row.progress:SetPoint("BOTTOMLEFT", 30, 2)
-		end,
 		fill = function(row, d)
-			local p = d.progress
-			row.progress:SetShown(p ~= nil)
-			if p then
-				local c = d.fight and d.fight.k == 1 and C.good or C.amber
-				row.progress:SetColorTexture(c[1], c[2], c[3], 0.8)
-				row.progress:SetWidth(math.max(1, (LIST_W - 50) * math.max(0, math.min(1, p))))
-			end
+			local c = d.won and C.good or C.amber
+			row.cells.result:SetTextColor(c[1], c[2], c[3])
 		end,
 		selected = function(d) return d.key == state.fight end,
 		onClick = function(d)
