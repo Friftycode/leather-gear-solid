@@ -11,7 +11,7 @@ Open it with /lgs, the minimap button or a key you choose under Settings. Only y
 - Gear check with item level, missing enchants, an Armory link and where each raider's Onyxia key is.
 - Raid logs: every pull is recorded from the game's own damage meter and shared with the guild, one log per raid group, so four 10-man groups are four logs. See damage, healing, damage taken, deaths with their last hits, dispels and interrupts, and what went wrong on a wipe.
 - Why we wiped: a timeline of every death in the pull, the moment the wipe began, what killed the first players (with the raid guide's tip for it), who keeps dying early, and how each pull on the boss went.
-- The combat log turns on by itself when you enter a raid, a file for each raid, ready to upload to Warcraft Logs.
+- The combat log turns on by itself when you enter a guild raid, a file for each raid, ready to upload to Warcraft Logs. Raids where guildmates join another guild are not logged; a guild raid with some pugs is.
 
 ## Loot
 

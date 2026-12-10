@@ -14,7 +14,7 @@ local LIST_TOP, LIST_H = BODY_TOP + STRIP, BODY_H - STRIP
 local READY, NOT_READY = "Interface\\RaidFrame\\ReadyCheck-Ready", "Interface\\RaidFrame\\ReadyCheck-NotReady"
 -- The skull and the star of the raid target marks: trash, and the night as a whole
 local SKULL, STAR = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8", "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1"
-local GOOD, BAD = "|cff4dd959", "|cffff594d"
+local GOOD, WIPE = "|cff4dd959", "|cffff9933"
 
 -- Boss health left, to one decimal under ten
 local function Pct(left)
@@ -697,7 +697,7 @@ local function BuildFiles(parent)
 	text:SetPoint("TOPLEFT", 16, -42)
 	text:SetWidth(528)
 	text:SetJustifyH("LEFT")
-	text:SetText("The game saves the combat log in this folder, in a file named by the date and time it started. The addon turns it on when you enter a raid and off a while after you leave, so look for the time below.")
+	text:SetText("The game saves the combat log in this folder, in a file named by the date and time it started. The addon turns it on when you enter a guild raid and off a while after you leave, so look for the time below.")
 	local path = UI.Text(box, "body", C.text)
 	path:SetPoint("TOPLEFT", 16, -92)
 	path:SetText(Logs.FOLDER)
@@ -705,10 +705,10 @@ local function BuildFiles(parent)
 	copyPath:SetPoint("TOPRIGHT", -16, -88)
 	copyPath:SetScript("OnClick", function() UI.Copy("The combat log folder", Logs.FOLDER, "Press Ctrl+C to copy.") end)
 	f.list = UI.Table(box, 528, 130, {
-		{ key = "raid", title = "Raid", w = 150 },
+		{ key = "raid", title = "Raid", w = 120 },
 		{ key = "at", title = "Started", w = 120, color = C.sec },
 		{ key = "file", title = "File", color = C.accent },
-	}, 22, { own = true, empty = "No files yet. The first starts when you enter a raid." })
+	}, 22, { own = true, empty = "No files yet. The first starts when you enter a guild raid." })
 	f.list:SetPoint("TOPLEFT", 16, -116)
 	local upload = UI.Text(box, "body", C.sec)
 	upload:SetPoint("TOPLEFT", 16, -254)
@@ -726,7 +726,7 @@ local function BuildFiles(parent)
 	f.check = check
 	local label = UI.Text(box, "body", C.text)
 	label:SetPoint("LEFT", check, "RIGHT", 2, 0)
-	label:SetText("Turn the combat log on in raids")
+	label:SetText("Turn the combat log on in guild raids")
 	local note = UI.Text(box, "small", C.muted)
 	note:SetPoint("TOPLEFT", 16, -322)
 	note:SetWidth(528)
@@ -736,11 +736,16 @@ local function BuildFiles(parent)
 	return f
 end
 
+-- A soft bar in the class's colour, and a solid edge at its start
 local function MeterRow(row)
 	row.bar = row:CreateTexture(nil, "BACKGROUND")
 	row.bar:SetPoint("TOPLEFT", 2, -1)
 	row.bar:SetPoint("BOTTOMLEFT", 2, 1)
 	row.bar:SetWidth(1)
+	row.edge = row:CreateTexture(nil, "BORDER")
+	row.edge:SetPoint("TOPLEFT", 2, -1)
+	row.edge:SetPoint("BOTTOMLEFT", 2, 1)
+	row.edge:SetWidth(2)
 end
 
 local function BuildMeter(parent)
@@ -755,7 +760,8 @@ local function BuildMeter(parent)
 		empty = "Nobody did any of this here.",
 		build = MeterRow,
 		fill = function(row, d)
-			row.bar:SetColorTexture(d.rgb[1], d.rgb[2], d.rgb[3], 0.28)
+			row.bar:SetColorTexture(d.rgb[1], d.rgb[2], d.rgb[3], 0.2)
+			row.edge:SetColorTexture(d.rgb[1], d.rgb[2], d.rgb[3], 0.9)
 			row.bar:SetWidth(math.max(1, (RIGHT_W - 16) * d.ratio))
 			row.cells.who:SetTextColor(d.rgb[1], d.rgb[2], d.rgb[3])
 		end,
@@ -818,7 +824,7 @@ end
 local function BuildDeaths(parent)
 	local t = UI.Table(parent, RIGHT_W, LIST_H, {
 		{ key = "at", title = "Time", w = 46, color = C.muted },
-		{ key = "who", title = "Player", w = 140 },
+		{ key = "who", title = "Player", w = 150 },
 		{ key = "icon", w = 18, icon = true },
 		{ key = "spell", title = "Killed by" },
 		{ key = "hit", title = "Hit", w = 64, align = "RIGHT" },
@@ -837,7 +843,9 @@ local function BuildDeaths(parent)
 end
 
 -- Why we wiped: the pull's deaths along its length, what stands out, and every pull on the boss
-local MARKS, MARK_ROWS, AXIS = 60, 4, 62
+local MARKS, MARK_ROWS, AXIS = 60, 4, 66
+-- A mark and the room it takes: drawn 5 by 10, a slot 6 wide and 12 high
+local MARK_W, MARK_H, SLOT, ROW_H = 5, 10, 6, 12
 local ROLE_ART = "Interface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES"
 local ICONS = {
 	tank = { ROLE_ART, 0, 19 / 64, 22 / 64, 41 / 64 }, healer = { ROLE_ART, 20 / 64, 39 / 64, 1 / 64, 20 / 64 },
@@ -849,6 +857,13 @@ local ICONS = {
 local why
 -- Attacks that hit only where a tank should stand: Flame Breath and Cleave in front, Tail Sweep behind
 local WRONG_SIDE = { [1084] = { spells = { [18435] = true, [19983] = true, [15847] = true }, where = "at her front or tail", word = "sides" } }
+
+-- A class's round icon, for a line about one player
+local function ClassIcon(class)
+	local coords = class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
+	if not coords then return ICONS.again end
+	return { "Interface\\TargetingFrame\\UI-Classes-Circles", coords[1], coords[2], coords[3], coords[4] }
+end
 
 local function Role(name)
 	local at = name and Store.Placed and Store.Placed()[name]
@@ -1101,11 +1116,12 @@ function Reasons(raid, f, sum)
 	-- Standing where only a tank should
 	local side = WRONG_SIDE[f.e]
 	if side then
-		local n, names, seen, counts = 0, {}, {}, {}
+		local n, names, seen, counts, firstId = 0, {}, {}, {}, nil
 		for i = 1, early do
 			local hit = deaths[i].hits[1]
 			if hit and side.spells[hit.spell] and not Tanking(f, sum, deaths[i]) then
 				n = n + 1
+				firstId = firstId or hit.spell
 				counts[hit.spell] = (counts[hit.spell] or 0) + 1
 				local spell = Spell(hit.spell)
 				if not seen[spell] then seen[spell], names[#names + 1] = true, spell end
@@ -1115,7 +1131,8 @@ function Reasons(raid, f, sum)
 			local spells = table.concat(names, " or ")
 			local title = n == early and ("The first %d died to %s, %s."):format(early, spells, side.where)
 				or ("%d of the first %d died to %s, %s."):format(n, early, spells, side.where)
-			local r = Add(80 + 10 * n / math.max(early, 1), ICONS.again, title,
+			local _, sideIcon = Spell(firstId)
+			local r = Add(60 + 35 * n / math.max(early, 1), sideIcon, title,
 				GuideLine(f.n, side.word) or "")
 			r.kind, r.spells, r.counts = "side", side.spells, counts
 		end
@@ -1123,7 +1140,8 @@ function Reasons(raid, f, sum)
 	local first = deaths[1]
 	if first and first.hits[1] and not Tanking(f, sum, first) then
 		local hit, p = first.hits[1], first.player
-		Add(50, ICONS.again, ("First death: %s %s %s at %s."):format(ClassText(sum.names[p] or "?", sum.classes[p]), OneShot(hit) and "one-shot by" or "died to", HitText(hit), Clock(first.at)),
+		local _, deathIcon = Cause(hit)
+		Add(50, deathIcon, ("First death: %s %s %s at %s."):format(ClassText(sum.names[p] or "?", sum.classes[p]), OneShot(hit) and "one-shot by" or "died to", HitText(hit), Clock(first.at)),
 			GuideLine(f.n, GuideWord(hit, f.n)) or (hit.hp and ("From %d%% health%s."):format(hit.hp, hit.over > 0 and (", " .. Commas(hit.over) .. " overkill") or "") or ""), type(hit.spell) == "number" and hit.spell > 0 and hit.spell or nil)
 	end
 	-- Healers lost early
@@ -1141,8 +1159,15 @@ function Reasons(raid, f, sum)
 		local hit = deaths[i].hits[1]
 		if hit and (hit.avoid or hit.deadly) then avoid = avoid + 1 end
 	end
+	local avoidIcon = ICONS.avoid
+	for _, t in ipairs(sum.taken) do
+		if t.avoid or t.deadly then
+			avoidIcon = select(2, Spell(t.id))
+			break
+		end
+	end
 	if avoid > 0 then
-		Add(55 + 35 * avoid / early, ICONS.avoid, ("%d of the first %d died to damage the game marks avoidable."):format(avoid, early), "Taken, by ability, shows which.")
+		Add(55 + 35 * avoid / early, avoidIcon, ("%d of the first %d died to damage the game marks avoidable."):format(avoid, early), "Taken, by ability, shows which.")
 	else
 		local list, total = {}, 0
 		for i, name in ipairs(sum.names) do
@@ -1156,7 +1181,7 @@ function Reasons(raid, f, sum)
 		if list[1] then
 			local most = {}
 			for i = 1, math.min(3, #list) do most[#most + 1] = ClassText(list[i].name, list[i].class) .. " " .. Big(list[i].amount) end
-			Add(40, ICONS.avoid, ("The raid took %s avoidable damage."):format(Big(total)), "Most: " .. table.concat(most, ", ") .. ".")
+			Add(40, avoidIcon, ("The raid took %s avoidable damage."):format(Big(total)), "Most: " .. table.concat(most, ", ") .. ".")
 		end
 	end
 	-- The same players early in pull after pull
@@ -1182,7 +1207,7 @@ function Reasons(raid, f, sum)
 			if name and (seen[name] or 0) > most then who, most, class = name, seen[name], sum.classes[p] end
 		end
 		if who and most >= 2 and most * 2 >= pulls then
-			Add(48 + 30 * most / pulls, ICONS.again, ("%s was among the first deaths in %d of %d wipes%s."):format(ClassText(who, class), most, pulls, unread > 0 and " with numbers" or ""),
+			Add(48 + 30 * most / pulls, ClassIcon(class), ("%s was among the first deaths in %d of %d wipes%s."):format(ClassText(who, class), most, pulls, unread > 0 and " with numbers" or ""),
 				"Point at their mark above for what hit them this time.")
 		end
 	end
@@ -1262,8 +1287,21 @@ local function BuildTimeline(parent, w)
 	t.note = UI.Text(t, "small", C.muted)
 	t.note:SetPoint("TOPRIGHT", 0, -2)
 	t.note:SetJustifyH("RIGHT")
+	t.panel = t:CreateTexture(nil, "BACKGROUND", nil, -1)
+	t.panel:SetColorTexture(C.raised[1], C.raised[2], C.raised[3], 0.22)
+	t.panel:SetPoint("TOPLEFT", 0, -16)
+	t.panel:SetPoint("TOPRIGHT", 0, -16)
+	t.panel:SetHeight(AXIS - 16)
 	t.after = t:CreateTexture(nil, "BACKGROUND")
-	t.after:SetColorTexture(C.bad[1], C.bad[2], C.bad[3], 0.07)
+	t.after:SetColorTexture(C.bad[1], C.bad[2], C.bad[3], 0.08)
+	t.ticks = {}
+	for i = 1, 30 do
+		local tick = t:CreateTexture(nil, "BORDER")
+		tick:SetColorTexture(C.line[1], C.line[2], C.line[3], 1)
+		tick:SetSize(1, 3)
+		tick:Hide()
+		t.ticks[i] = tick
+	end
 	t.axis = t:CreateTexture(nil, "BORDER")
 	t.axis:SetColorTexture(C.line[1], C.line[2], C.line[3], 1)
 	t.axis:SetHeight(1)
@@ -1281,9 +1319,9 @@ local function BuildTimeline(parent, w)
 	t.marks = {}
 	for i = 1, MARKS do
 		local m = CreateFrame("Button", nil, t)
-		m:SetSize(6, 11)
+		m:SetSize(MARK_W + 2, MARK_H + 2)
 		m.tex = m:CreateTexture(nil, "ARTWORK")
-		m.tex:SetSize(4, 9)
+		m.tex:SetSize(MARK_W, MARK_H)
 		m.tex:SetPoint("CENTER")
 		m:SetScript("OnEnter", RecapTip)
 		m:SetScript("OnLeave", GameTooltip_Hide)
@@ -1299,7 +1337,7 @@ local function BuildTimeline(parent, w)
 			for r = 1, MARK_ROWS do
 				local taken = false
 				for _, other in ipairs(rows[r] or {}) do
-					if math.abs(other - px) < 5 then taken = true break end
+					if math.abs(other - px) < SLOT then taken = true break end
 				end
 				if not taken then return r end
 			end
@@ -1308,11 +1346,11 @@ local function BuildTimeline(parent, w)
 			local d = deaths[i]
 			if d then
 				-- Deaths close together stack upward, then spread out to either side, nearest first
-				local base = math.max(1, math.min(w - 5, math.floor(d.at / len * w + 0.5) - 2))
+				local base = math.max(1, math.min(w - SLOT, math.floor(d.at / len * w + 0.5) - 2))
 				local x, row = base, nil
 				for step = 0, 60 do
-					local px = base + (step % 2 == 1 and 1 or -1) * math.ceil(step / 2) * 5
-					if px >= 1 and px <= w - 5 then
+					local px = base + (step % 2 == 1 and 1 or -1) * math.ceil(step / 2) * SLOT
+					if px >= 1 and px <= w - SLOT then
 						row = Free(px)
 						if row then x = px break end
 					end
@@ -1321,7 +1359,7 @@ local function BuildTimeline(parent, w)
 				rows[row] = rows[row] or {}
 				table.insert(rows[row], x)
 				m:ClearAllPoints()
-				m:SetPoint("BOTTOMLEFT", self, "TOPLEFT", x - 1, -(AXIS - 1) + (row - 1) * 11)
+				m:SetPoint("BOTTOMLEFT", self, "TOPLEFT", x - 1, -(AXIS - 1) + (row - 1) * ROW_H)
 				local r, g, b = UI.ClassRGB(sum.classes[d.player])
 				m.tex:SetColorTexture(r, g, b, 1)
 				m:SetAlpha(wipe and i > cut and 0.4 or 1)
@@ -1330,6 +1368,16 @@ local function BuildTimeline(parent, w)
 			else
 				m.data = nil
 				m:Hide()
+			end
+		end
+		-- A tick each minute, or each two or five on a long pull
+		local every = len <= 900 and 60 or len <= 1800 and 120 or 300
+		for i, tick in ipairs(self.ticks) do
+			local at = i * every
+			tick:SetShown(at < len)
+			if at < len then
+				tick:ClearAllPoints()
+				tick:SetPoint("TOPLEFT", math.floor(at / len * w + 0.5), -(AXIS - 3))
 			end
 		end
 		self.from:SetText("0:00")
@@ -1370,7 +1418,7 @@ end
 
 local function BuildReasons(parent, w, n)
 	local r = CreateFrame("Frame", nil, parent)
-	r:SetSize(w, 18 + n * 40)
+	r:SetSize(w, 18 + n * 39)
 	r.head = UI.Text(r, "bold", C.accent)
 	r.head:SetPoint("TOPLEFT", 0, 0)
 	r.note = UI.Text(r, "small", C.muted)
@@ -1379,16 +1427,20 @@ local function BuildReasons(parent, w, n)
 	r.rows = {}
 	for i = 1, n do
 		local row = CreateFrame("Button", nil, r)
-		row:SetSize(w, 38)
-		row:SetPoint("TOPLEFT", 0, -18 - (i - 1) * 40)
+		row:SetSize(w, 37)
+		row:SetPoint("TOPLEFT", 0, -18 - (i - 1) * 39)
 		row.line = row:CreateTexture(nil, "BACKGROUND")
 		row.line:SetColorTexture(C.line[1], C.line[2], C.line[3], 0.45)
 		row.line:SetHeight(1)
 		row.line:SetPoint("BOTTOMLEFT", 0, -1)
 		row.line:SetPoint("BOTTOMRIGHT", 0, -1)
+		row.frame = row:CreateTexture(nil, "BORDER")
+		row.frame:SetSize(24, 24)
+		row.frame:SetPoint("LEFT", 0, 0)
+		row.frame:SetColorTexture(0, 0, 0, 0.75)
 		row.icon = row:CreateTexture(nil, "ARTWORK")
 		row.icon:SetSize(22, 22)
-		row.icon:SetPoint("LEFT", 0, 0)
+		row.icon:SetPoint("LEFT", 1, 0)
 		row.title = UI.Text(row, "body", C.text)
 		row.title:SetPoint("TOPLEFT", 32, -4)
 		row.title:SetWidth(w - 32)
@@ -1455,11 +1507,25 @@ local function BuildPulls(parent, w)
 	p.bars = {}
 	for i = 1, PULL_BARS do
 		local b = CreateFrame("Button", nil, p)
+		b.ghost = b:CreateTexture(nil, "BACKGROUND")
+		b.ghost:SetPoint("BOTTOMLEFT", 0, 14)
+		b.ghost:SetPoint("BOTTOMRIGHT", 0, 14)
+		b.ghost:SetHeight(BAR_H)
+		b.ghost:SetColorTexture(C.line[1], C.line[2], C.line[3], 0.22)
 		b.fill = b:CreateTexture(nil, "ARTWORK")
 		b.fill:SetPoint("BOTTOMLEFT", 0, 14)
 		b.fill:SetPoint("BOTTOMRIGHT", 0, 14)
+		b.cap = b:CreateTexture(nil, "OVERLAY")
+		b.cap:SetHeight(2)
+		b.cap:SetPoint("TOPLEFT", b.fill, "TOPLEFT")
+		b.cap:SetPoint("TOPRIGHT", b.fill, "TOPRIGHT")
+		b.mark = b:CreateTexture(nil, "OVERLAY")
+		b.mark:SetHeight(2)
+		b.mark:SetPoint("BOTTOMLEFT", 4, -3)
+		b.mark:SetPoint("BOTTOMRIGHT", -4, -3)
+		b.mark:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 1)
 		b.value = UI.Text(b, "small", C.sec)
-		b.value:SetPoint("BOTTOM", b.fill, "TOP", 0, 2)
+		b.value:SetPoint("BOTTOM", b.ghost, "TOP", 0, 2)
 		b.label = UI.Text(b, "small", C.muted)
 		b.label:SetPoint("BOTTOM", 0, 0)
 		b:SetScript("OnClick", function(self)
@@ -1490,7 +1556,7 @@ local function BuildPulls(parent, w)
 		local first = math.max(1, math.min(shown - math.floor(PULL_BARS / 2), #list - PULL_BARS + 1))
 		local n = #list - first + 1
 		local gap = n > 12 and 4 or 10
-		local barW = math.max(8, math.min(36, math.floor((w - 110 - (n - 1) * gap) / math.max(n, 1))))
+		local barW = math.max(8, math.min(52, math.floor((w - 100 - (n - 1) * gap) / math.max(n, 1))))
 		local best, bestN, killN
 		for i, other in ipairs(list) do
 			local left = Logs.BossLeft(other)
@@ -1510,7 +1576,9 @@ local function BuildPulls(parent, w)
 				b:SetPoint("TOPLEFT", (i - 1) * (barW + gap), -BAR_TOP + 12)
 				b:SetSize(barW, BAR_H + 26)
 				b.fill:SetHeight(h)
-				b.fill:SetColorTexture(c[1], c[2], c[3], on and 0.95 or 0.4)
+				b.fill:SetColorTexture(c[1], c[2], c[3], on and 0.95 or 0.45)
+				b.cap:SetColorTexture(math.min(1, c[1] + 0.25), math.min(1, c[2] + 0.25), math.min(1, c[3] + 0.25), on and 1 or 0.55)
+				b.mark:SetShown(on)
 				b.label:SetText(tostring(first + i - 1))
 				local lc = on and C.text or C.muted
 				b.label:SetTextColor(lc[1], lc[2], lc[3])
@@ -1534,9 +1602,9 @@ local function BuildPulls(parent, w)
 				local y = BAR_TOP + BAR_H - math.floor((100 - mark) / 100 * BAR_H + 0.5)
 				ph.line:ClearAllPoints()
 				ph.line:SetPoint("TOPLEFT", 0, -y)
-				ph.line:SetPoint("TOPRIGHT", 0, -y)
+				ph.line:SetPoint("TOPRIGHT", -84, -y)
 				ph.text:ClearAllPoints()
-				ph.text:SetPoint("BOTTOMRIGHT", ph.line, "TOPRIGHT", 0, 1)
+				ph.text:SetPoint("RIGHT", self, "TOPRIGHT", 0, -y)
 				ph.text:SetText(("phase %d at %d%%"):format(i + 1, mark))
 			end
 		end
@@ -1654,7 +1722,7 @@ local function FillWhy(raid, item, sum)
 	w.reasons:Set(list)
 	local shown = math.min(#list, #w.reasons.rows)
 	w.pulls:ClearAllPoints()
-	w.pulls:SetPoint("TOPLEFT", 0, -((hidden and 0 or AXIS + 24) + 18 + shown * 40 + 12))
+	w.pulls:SetPoint("TOPLEFT", 0, -((hidden and 0 or AXIS + 24) + 18 + shown * 39 + 10))
 	w.pulls:Set(raid, f)
 end
 
@@ -1676,7 +1744,7 @@ local function FillDetail(raid, item)
 	local deaths = #sum.deaths
 	if f then
 		local left = Logs.BossLeft(f)
-		local result = f.k == 1 and (GOOD .. "Kill|r in ") or (BAD .. "Wipe|r" .. (left and (" at " .. Pct(left)) or "") .. " after ")
+		local result = f.k == 1 and (GOOD .. "Kill|r in ") or (WIPE .. "Wipe|r" .. (left and (" at " .. Pct(left)) or "") .. " after ")
 		if hidden then
 			titleNote:SetText(("%s%s, numbers hidden, %s"):format(result, Clock(f.l), date("%H:%M", f.a)))
 		else
@@ -1695,7 +1763,7 @@ local function FillDetail(raid, item)
 	strip.back:SetShown(pi ~= nil)
 	strip.text:ClearAllPoints()
 	strip.text:SetPoint("LEFT", pi and 70 or 2, 0)
-	strip.text:SetWidth(RIGHT_W - (pi and 70 or 2) - (view == "taken" and not pi and 200 or 4))
+	strip.text:SetWidth(RIGHT_W - (pi and 70 or 2) - (view == "taken" and not pi and 184 or 4))
 	takenChips:SetShown(view == "taken" and not pi)
 	takenChips:Select(Ui().taken == "abilities" and "abilities" or "players")
 	strip.text:SetText("")
@@ -1776,8 +1844,8 @@ local function Refresh()
 	if not page then return end
 	local raids, raid = Current()
 	local fileOn, logging = Logs.FileOn(), ns.db.logState ~= nil
-	status:SetText(Logs.Skipped() and "|cff948a78Not a guild raid, not logged|r" or logging and "|cff4dd959Combat log on|r"
-		or (fileOn and "|cff948a78Combat log on in raids|r" or "|cff948a78Combat log off|r"))
+	status:SetText(Logs.Skipped() and "|cffff9933Not a guild raid|r" or logging and "|cff4dd959Combat log on|r"
+		or (fileOn and "|cff948a78Combat log ready|r" or "|cff948a78Combat log off|r"))
 	files.check:SetChecked(fileOn)
 	local fileRows = {}
 	for _, file in ipairs(Logs.Files()) do
@@ -1863,9 +1931,12 @@ local function Build(holder)
 		return raid and RaidTitle(raid) or "No raids"
 	end)
 	raidLabel = UI.Text(page, "bold", C.text)
+	raidLabel:SetWidth(272)
+	raidLabel:SetWordWrap(false)
+	raidLabel:SetJustifyH("LEFT")
 	if raidPick then
 		raidPick:SetPoint("TOPLEFT", 0, -4)
-		x = 370
+		x = 372
 	else
 		prevRaid = UI.Button(page, "<", 24, 22)
 		prevRaid:SetPoint("TOPLEFT", 0, -6)
@@ -1888,7 +1959,7 @@ local function Build(holder)
 	end
 	page.who = UI.Text(page, "small", C.muted)
 	page.who:SetPoint("TOPLEFT", x, -12)
-	page.who:SetWidth(140)
+	page.who:SetWidth(124)
 	page.who:SetWordWrap(false)
 	page.who:SetJustifyH("LEFT")
 	reportButton = UI.Button(page, "Report", 74, 22)
@@ -1900,11 +1971,19 @@ local function Build(holder)
 	fileButton:SetScript("OnClick", function() ShowFiles(not files:IsShown()) end)
 	status = UI.Text(page, "small", C.sec)
 	status:SetPoint("RIGHT", fileButton, "LEFT", -10, 0)
+	status:SetWidth(90)
+	status:SetJustifyH("RIGHT")
+	status:SetWordWrap(false)
+	local statusTip = CreateFrame("Frame", nil, page)
+	statusTip:SetSize(90, 20)
+	statusTip:EnableMouse(true)
+	statusTip:SetPoint("RIGHT", fileButton, "LEFT", -10, 0)
+	UI.Tip(statusTip, "Combat log", "Turns on by itself in a guild raid, a file for each raid, for Warcraft Logs. Raids where guildmates join another guild are not logged.")
 
 	fights = UI.Table(page, LIST_W, H - TOP, {
 		{ key = "icon", w = 14, icon = true },
 		{ key = "label", title = "Fights", sub = true },
-		{ key = "result", w = 40, align = "RIGHT" },
+		{ key = "result", w = 34, align = "RIGHT" },
 	}, 32, {
 		empty = "No fights yet.",
 		fill = function(row, d)
@@ -1963,7 +2042,7 @@ local function Build(holder)
 	strip.text:SetWidth(RIGHT_W - 200)
 	strip.text:SetWordWrap(false)
 	strip.text:SetJustifyH("LEFT")
-	takenChips = UI.Segments(strip, { { key = "players", text = "By player" }, { key = "abilities", text = "By ability" } }, 96, 22, function(key)
+	takenChips = UI.Segments(strip, { { key = "players", text = "By player" }, { key = "abilities", text = "By ability" } }, 88, 22, function(key)
 		Ui().taken, state.player = key, nil
 		UI.Refresh()
 	end)

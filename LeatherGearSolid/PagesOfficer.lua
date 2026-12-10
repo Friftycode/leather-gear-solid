@@ -2870,7 +2870,7 @@ do
 			ns.Logs.SetFileOn(not ns.Logs.FileOn())
 			UI.Refresh()
 		end)
-		rows.combatLog.note:SetText("Turns the game's combat log on in raids, a file for each raid, for Warcraft Logs. See Raids, Raid logs.")
+		rows.combatLog.note:SetText("Turns the game's combat log on in guild raids, a file for each raid, for Warcraft Logs. See Raids, Raid logs.")
 
 		rows.map = SettingRow(page, right, Y(1), colW, "Guildmates on the world map", function()
 			ns.db.ui.map = ns.db.ui.map == false
