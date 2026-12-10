@@ -1897,6 +1897,8 @@ do
 		check("place: a member cannot move a place", SM.RaidDrop(4, 5) == false and SM.RaidToTeam(2, b) == false)
 		local at = SO.RaidToTeam(2, b)
 		Run(30)
+		-- A team is many parts; the guild channel is slow, so wait until the officer has sent everything
+		for _ = 1, 12 do if O.ns.Comm.Waiting() == 0 then break end Run(5) end
 		check("team: a place goes to another team, where it takes the open place of its role", at == 12 and B()[12].p == "Alpha Number2" and A()[2].p == nil and A()[2].r == "Healer" and #A() == 20 and #B() == 20
 			and SM.Team(b).rows[12].p == "Alpha Number2" and SM.Team(a).rows[2].p == nil)
 		local ok, why = SO.RaidToTeam(4, b)
@@ -1928,6 +1930,7 @@ do
 		check("forty: an officer drops a place of one team on a place of the other, and the two change teams", SO.Team().id == SO.FORTY and SO.RaidDrop(4, 25) == true
 			and SO.Team(a).rows[4].p == b5 and SO.Team(b).rows[5].p == a4 and #SO.Team(a).rows == 20 and #SO.Team(b).rows == 20)
 		Run(30)
+		for _ = 1, 12 do if O.ns.Comm.Waiting() == 0 then break end Run(5) end
 		check("forty: and the guild has it, team by team", SM.Team(a).rows[4].p == b5 and SM.Team(b).rows[5].p == a4)
 		check("forty: a forty keeps forty places and has no raid name of its own", SO.RaidAdd() == false and SO.RaidRemove(1) == false and SO.RaidName("Naxx") == false and #SO.Team(a).rows == 20)
 		SO.RaidDrop(4, 25)
