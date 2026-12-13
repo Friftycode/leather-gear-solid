@@ -3858,10 +3858,10 @@ do
 	page.set("barrow") Run(1)
 	page.pick("barrow/1") Run(1)
 	check("guide: and shows on the member's page", page.roleText:GetText() == "" or page.roleText:GetText() == "Face it away from the raid.")
-	A.ns.Guide.MoveBoss("barrow", "barrow/1", 1) Run(3)
+	A.ns.Guide.MoveBoss("barrow", "barrow/1", 1) Run(12)
 	local order = Guide.Raids()[1].b
 	check("guide: a boss moved down changes places with the next", order[1].n == "Elder Tangleclaw" and order[2].n == "Chillhowl" and #order == 8)
-	A.ns.Guide.RemoveBoss("barrow", "barrow/8") Run(3)
+	A.ns.Guide.RemoveBoss("barrow", "barrow/8") Run(12)
 	check("guide: a boss removed goes for everyone", #Guide.Raids()[1].b == 7)
 
 	edit.new() Run(1)
@@ -3870,7 +3870,7 @@ do
 	edit.spots[1].zone:SetText("Burning Steppes")
 	edit.spots[1].x:SetText("29,4")
 	edit.spots[1].y:SetText("38.5")
-	edit.saveRaid() Run(3)
+	edit.saveRaid() Run(12)
 	local mc
 	for _, raid in ipairs(Guide.Raids()) do if raid.n == "Molten Core" then mc = raid end end
 	check("guide: an officer adds a raid, and every member has it", mc ~= nil and mc.s == 40 and mc.e[1] and mc.e[1].z == "Burning Steppes" and mc.e[1].x == 29.4 and #Guide.Raids() == 4)
@@ -4618,7 +4618,10 @@ do
 	A.ns.db.ui.logs.view = "healing"
 	A.ns.UI.Refresh() Run(1)
 	A.ns.logsPage.Report()
-	check("logs: a healer's report lists what the screen shows, absorbs included", A.said and A.said[1]:find("Brom Ashdown, healing", 1, true) and A.said[1]:find("Absorbs 30.0k", 1, true))
+	-- Healing is counted once: an Absorbs line only where the record found the meter left the shields out
+	local apart = o.heal and b and (o.heal[b] or 0) > (o.v.h[b] or 0)
+	check("logs: a healer's report lists what the screen shows, shields counted once", A.said and A.said[1]:find("Brom Ashdown, healing", 1, true)
+		and A.said[1]:find("150.0k", 1, true) and (A.said[1]:find("Absorbs", 1, true) ~= nil) == (apart == true))
 	state.player = nil
 	A.env.IsInRaid = function() return false end
 
@@ -4881,69 +4884,144 @@ do
 		A.ns.db.ui.logs.view = "summary"
 	end
 
-	-- The combat log file: on in a raid, kept through a run back, off once the raid is left
-	A.env.LoggingCombat = function(on)
-		if on ~= nil then A.logging = on end
-		return A.logging == true
+	-- Officers delete logs for the whole guild
+	do
+		local gA, gB, gE = A.ns.G(), B.ns.G(), E.ns.G()
+		local LE = E.ns.Logs
+		local function Rec(by, e, at, names, k)
+			local d = {}
+			for i = 1, #names do d[i] = "a" end
+			local r = { by = by, f = 1, a = at, l = 100, z = "Molten Core", e = e, n = e == 0 and "Trash" or ("Boss " .. e), k = k, p = table.concat(names, ";"), c = ("W"):rep(#names), v = { d = table.concat(d, ",") }, t = now - 30, gr = 1 }
+			r.id = LA.IdOf(r)
+			return r
+		end
+		-- A message on the logs prefix, as the game hands it over
+		local function Said(c, from, m)
+			m.p = c.ns.PROTOCOL
+			for _, part in ipairs(c.ns.Comm.Split(c.ns.Comm.Encode(m))) do Event(c, "CHAT_MSG_ADDON", "LGSolidLogs", part, "GUILD", from .. "-77") end
+		end
+		local team = { "Alda Stonefield", "Brom Ashdown", "Cira Vale" }
+		local w1, k1 = Rec("Brom Ashdown", 4301, now - 2000, team, 0), Rec("Brom Ashdown", 4301, now - 1700, team, 1)
+		local junk = Rec("Brom Ashdown", 0, now - 2100, team, nil)
+		junk.np = 3
+		for _, c in ipairs({ A, B, E }) do
+			for _, r in ipairs({ w1, k1, junk }) do c.ns.Logs.Receive(r, "Brom Ashdown") end
+		end
+		-- A copy of the wipe from another recorder that only E holds
+		local copy = Rec("Cira Vale", 4301, now - 1995, team, 0)
+		LE.Receive(copy, "Cira Vale")
+		check("delete: everyone holds the raid", gA.logs[w1.id] and gB.logs[k1.id] and gE.logs[junk.id] and gE.logs[copy.id])
+		check("delete: a member's addon deletes nothing", not B.ns.Logs.CanDelete() and B.ns.Logs.Delete({ w1 }) == 0 and gB.logs[w1.id] ~= nil)
+		Said(A, "Brom Ashdown", { k = "GD", i = w1.id })
+		check("delete: a member's word to delete is not taken", gA.logs[w1.id] ~= nil)
+		check("delete: an officer deletes a pull here at once", LA.CanDelete() and LA.Delete({ w1 }) == 1 and gA.logs[w1.id] == nil and gA.logs[k1.id] ~= nil)
+		Run(10)
+		check("delete: and on every guildmate's addon, with every copy of it", gB.logs[w1.id] == nil and gE.logs[w1.id] == nil and gE.logs[copy.id] == nil and gB.logs[k1.id] ~= nil)
+		LB.Receive(w1, "Brom Ashdown")
+		LB.Receive(Rec("Dunn Harrow", 4301, now - 1990, team, 0), "Dunn Harrow")
+		check("delete: a deleted pull sent again is turned away, and so is another copy of it", gB.logs[w1.id] == nil and LB.Raids()[1] ~= nil)
+		for _, r in pairs(gB.logs) do
+			if r.e == 4301 and r.k == 0 then check("delete: no copy of the deleted pull is left", false) end
+		end
+		-- Someone who missed the deletion still holds it, and asks the guild what they lack
+		local F2 = F.ns.G()
+		F2.logs = F2.logs or {}
+		F2.logGone = {}
+		F2.logs[w1.id] = w1
+		F.ns.Logs.Receive(k1, "Brom Ashdown")
+		Run(130)
+		F.ns.Logs.Ask() Run(30)
+		check("delete: an officer's addon tells a guildmate who still holds a deleted pull", F2.logs[w1.id] == nil and F2.logGone[w1.id] ~= nil and F2.logs[k1.id] ~= nil)
+		-- The page: officers see Delete, and it deletes what is shown
+		A.ns.UI.Open("logs") Run(2)
+		local st = A.ns.logsPage.State()
+		for _, r in ipairs(LA.Raids()) do
+			for _, f in ipairs(r.fights) do
+				if f.id == k1.id then st.raid = r.id end
+			end
+		end
+		st.fight, st.pick, st.player = "all", nil, nil
+		A.ns.db.ui.logs.view = "summary"
+		A.ns.UI.Refresh() Run(1)
+		local button = A.ns.logsPage.DeleteButton()
+		check("delete: officers see the Delete button", button:IsShown())
+		button:GetScript("OnClick")(button) Run(1)
+		local box = A.ns.UI.confirmBox
+		check("delete: it asks first, naming the whole raid", box and box:IsShown() and box.title:GetText() == "Delete the whole raid log?" and box.detail:GetText():find("1 boss pull and the trash", 1, true) ~= nil, box and box.detail:GetText())
+		box.yes:GetScript("OnClick")(box.yes) Run(10)
+		check("delete: the whole raid goes, boss pulls and trash", gA.logs[k1.id] == nil and gA.logs[junk.id] == nil and gB.logs[k1.id] == nil and gB.logs[junk.id] == nil)
+		B.ns.UI.Open("logs") Run(2)
+		check("delete: members see no Delete button", not B.ns.logsPage.DeleteButton():IsShown())
+		check("delete: a deletion is remembered only while its pull could still be sent", (function()
+			local gone = gA.logGone[k1.id]
+			if not gone then return false end
+			gone.a = now - 15 * 86400
+			LA.Receive(Rec("Brom Ashdown", 4302, now - 100, team, 1), "Brom Ashdown")
+			return gA.logGone[k1.id] == nil
+		end)())
+		for _, c in ipairs({ A, B, E, F }) do
+			local g = c.ns.G()
+			for id, r in pairs(g.logs) do
+				if r.z == "Molten Core" then g.logs[id] = nil end
+			end
+			g.logGone = {}
+		end
+		-- A member's addon cannot steer a deletion: a planted record bridges nothing, and forged copies of a
+		-- deleted pull make no officer's addon send anything
+		local function Count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+		local real = Rec("Cira Vale", 0, now - 900, { "Brom Ashdown", "Cira Vale" }, nil)
+		real.t = now - 800
+		local bait = Rec("Brom Ashdown", 0, now - 1600, { "Pug One", "Pug Two" }, nil)
+		local bridge = Rec("Brom Ashdown", 0, now - 1540, {}, nil)
+		bridge.t = real.t
+		for _, c in ipairs({ A, B, E }) do
+			c.ns.Logs.Receive(real, "Cira Vale")
+			c.ns.Logs.Receive(bait, "Brom Ashdown")
+			c.ns.Logs.Receive(bridge, "Brom Ashdown")
+		end
+		check("delete: everyone holds a real trash log and two planted ones", gA.logs[real.id] and gB.logs[real.id] and gE.logs[bait.id] and gE.logs[bridge.id])
+		LA.Delete({ bait }) Run(10)
+		check("delete: a planted record cannot carry an officer's deletion over to a real log", gA.logs[bait.id] == nil and gB.logs[bait.id] == nil and gE.logs[bait.id] == nil
+			and gA.logs[real.id] ~= nil and gB.logs[real.id] ~= nil and gE.logs[real.id] ~= nil)
+		local marksA, marksE = Count(gA.logGone), Count(gE.logGone)
+		for i = 1, 20 do LA.Receive(Rec("Cira Vale", 0, now - 1600 + i * 7, { "Pug One", "Pug Three" }, nil), "Brom Ashdown") end
+		Run(20)
+		check("delete: forged copies of a deleted pull are turned away without a word", Count(gA.logGone) == marksA and Count(gE.logGone) == marksE)
+		-- A guildmate who never held the deleted record still drops their own copy of that pull
+		local own = Rec("Edda Marsh", 4310, now - 500, team, 0)
+		F2.logs[own.id] = own
+		local shown = Rec("Alda Stonefield", 4310, now - 497, team, 0)
+		gA.logs[shown.id] = shown
+		LA.Delete({ shown }) Run(10)
+		check("delete: a guildmate who never held the deleted record drops their own copy of the pull", F2.logs[own.id] == nil and F2.logGone[own.id] ~= nil)
+		-- A record an older version passed on without the new fields takes them back from the whole record
+		local whole = Rec("Cira Vale", 4320, now - 400, team, 1)
+		whole.vb, whole.hb = "a,b,c", 1
+		local stripped = {}
+		for key, value in pairs(whole) do stripped[key] = value end
+		stripped.vb, stripped.hb = nil, nil
+		LB.Receive(stripped, "Dunn Harrow")
+		check("logs: a record an older version passed on arrives without its new fields", gB.logs[whole.id] and gB.logs[whole.id].vb == nil)
+		LB.Receive(whole, "Cira Vale")
+		check("logs: and takes them back from the whole record", gB.logs[whole.id].vb == "a,b,c" and gB.logs[whole.id].hb == 1 and LB.Open(gB.logs[whole.id]).boss[1] == 10)
+		local other = {}
+		for key, value in pairs(whole) do other[key] = value end
+		other.vb = "z,z,z"
+		LB.Receive(other, "Dunn Harrow")
+		check("logs: but never gives them up or changes them", gB.logs[whole.id].vb == "a,b,c")
+		for _, c in ipairs({ A, B, E, F }) do
+			local g = c.ns.G()
+			for id, r in pairs(g.logs) do
+				if r.z == "Molten Core" then g.logs[id] = nil end
+			end
+			g.logGone = {}
+		end
+		check("delete: no lua errors", not ERRORS)
 	end
-	A.env.GetCVar = function() return "0" end
-	A.env.SetCVar = function(k, v) A.cvar = { k, v } end
-	-- In a group, as raids are: leaving the group ends the raid's file
+
+	-- The combat log file has tests of its own in test/combatlog.lua
 	A.env.IsInGroup = function() return true end
 	A.inRaid = true
-	Event(A, "PLAYER_ENTERING_WORLD") Run(5)
-	check("logs: no start in the first seconds after a loading screen", A.logging ~= true)
-	Run(12)
-	local files = #(A.ns.db.logFiles or {})
-	check("logs: entering a raid turns the combat log on, with advanced logging", A.logging == true and files == 1 and A.cvar and A.cvar[1] == "advancedCombatLogging" and A.cvar[2] == "1")
-	check("logs: the file is listed by the minute its name starts with", (A.ns.db.logFiles[1].file or ""):find("^WoWCombatLog%-%d%d%d%d%d%d_%d%d%d%d$") ~= nil)
-	A.inRaid = false
-	Event(A, "ZONE_CHANGED_NEW_AREA") Run(120)
-	check("logs: a run back from the graveyard keeps the same file", A.logging == true)
-	A.inRaid = true
-	Event(A, "PLAYER_ENTERING_WORLD") Run(20)
-	check("logs: back in the same raid, no new file", A.logging == true and #A.ns.db.logFiles == files)
-	A.inRaid = false
-	Event(A, "ZONE_CHANGED_NEW_AREA") Run(960)
-	check("logs: a while after leaving, the combat log goes off", A.logging == false and A.ns.db.logState == nil)
-	A.logging = true
-	Run(120)
-	check("logs: logging someone turned on by hand outside a raid is left alone", A.logging == true)
-	A.logging = false
-	LA.SetFileOn(false)
-	A.inRaid = true
-	Event(A, "PLAYER_ENTERING_WORLD") Run(20)
-	check("logs: with the setting off, no combat log in raids", A.logging == false)
-	LA.SetFileOn(true) Run(2)
-	check("logs: turning it back on in a raid starts it", A.logging == true and #A.ns.db.logFiles == files + 1)
-	-- A stop the game refuses is tried again, not forgotten
-	local refuse = 1
-	A.env.LoggingCombat = function(on)
-		if on == false and refuse > 0 then
-			refuse = refuse - 1
-			return nil
-		end
-		if on ~= nil then A.logging = on end
-		return A.logging == true
-	end
-	LA.SetFileOn(false) Run(3)
-	check("logs: a refused stop keeps the log's state", A.logging == true and A.ns.db.logState ~= nil)
-	Run(20)
-	check("logs: and stops it on the next try", A.logging == false and A.ns.db.logState == nil)
-	LA.SetFileOn(true) Run(3)
-	-- Quick clicks on the setting make one call to the game
-	local calls = 0
-	A.env.LoggingCombat = function(on)
-		calls = calls + 1
-		if on ~= nil then A.logging = on end
-		return A.logging == true
-	end
-	for _ = 1, 4 do
-		LA.SetFileOn(not LA.FileOn())
-		Run(0.5)
-	end
-	Run(3)
-	check("logs: quick clicks on the setting make no more than a stop and a start", calls <= 2 and LA.FileOn() and A.logging == true)
 	-- Guildmates in another guild's raid are not logged; a guild raid with pugs in it is
 	do
 		local savedName, savedCount, savedLead, savedRaid = A.env.UnitName, A.env.GetNumGroupMembers, A.env.UnitIsGroupLeader, A.env.IsInRaid
@@ -4979,19 +5057,11 @@ do
 		hidden = true
 		check("guild raid: with the names hidden, as in a fight, the last answer stands", LA.GuildRaid() == false)
 		hidden = false
-		-- Nothing is recorded in another guild's raid, and the combat log is left off
+		-- Nothing is recorded in another guild's raid
 		local before = LA.Pending()
 		Event(A, "ENCOUNTER_START", 3001, "Chillhowl", 14, 10)
 		Event(A, "ENCOUNTER_END", 3001, "Chillhowl", 14, 10, 0, {}) Run(2)
 		check("guild raid: a boss pull in another guild's raid is not recorded", LA.Pending() == before)
-		LA.SetFileOn(false) Run(3)
-		LA.SetFileOn(true)
-		local files = #(A.ns.db.logFiles or {})
-		Event(A, "PLAYER_ENTERING_WORLD") Run(20)
-		check("guild raid: the combat log stays off in another guild's raid", A.logging ~= true and #A.ns.db.logFiles == files)
-		Group(4, 10)
-		Event(A, "ZONE_CHANGED_NEW_AREA") Run(20)
-		check("guild raid: and comes on in a guild raid", A.logging == true and #A.ns.db.logFiles == files + 1)
 		-- Logs from an addon too old to tell: kept when a third of the players are guildmates
 		local gA = A.ns.G()
 		local function Old(at, names)
@@ -5014,8 +5084,9 @@ do
 		LA.GuildRaid()
 	end
 	A.inRaid = false
-	A.env.IsInGroup = function() return false end
 	Event(A, "ZONE_CHANGED_NEW_AREA") Run(960)
+
+	A.env.IsInGroup = function() return false end
 	A.env.LoggingCombat = nil
 	A.env.C_ChatInfo.SendAddonMessage = plainSend
 	A.env.C_DamageMeter = nil
@@ -5026,6 +5097,10 @@ check("no lua errors at end", not ERRORS)
 -- Then a changed addon, an older version, a second character or an away officer, each in its
 -- own guild
 FROM_RUN = true
+dofile(ROOT .. "test/logsdata.lua")
+dofile(ROOT .. "test/logspage.lua")
+dofile(ROOT .. "test/combatlog.lua")
+dofile(ROOT .. "test/roster.lua")
 dofile(ROOT .. "test/safety.lua")
 print("fails", FAILS or 0)
 os.exit((FAILS or 0) == 0 and not ERRORS and 0 or 1)

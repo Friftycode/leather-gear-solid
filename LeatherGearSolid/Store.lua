@@ -2492,6 +2492,8 @@ local function Leavers()
 	local left = {}
 	for _, n in ipairs(g.news) do
 		if n.k == "left" and type(n.n) == "string" and not ns.roster[n.n] then left[n.n] = true end
+		-- A renamed member's old name is gone from the list as a leaver's is
+		if n.k == "rename" and type(n.d) == "string" and not ns.roster[n.d] then left[n.d] = true end
 	end
 	for name in pairs(missed) do
 		if not left[name] then missed[name], held[name] = nil, nil end
@@ -2566,6 +2568,7 @@ local function ToOfficers(g, message, line)
 	if ns.OfficerChannelPrivate() then return Comm.Send(message, line, "OFFICER") end
 	for _, name in ipairs(OfficersOn()) do Whisper(message, name, line) end
 end
+Store.ToOfficers = ToOfficers
 
 -- Lists that do not match the seal (changed just before the lock), waiting on an officer's computer to be
 -- taken or left. no[name]: the stamp of a list an officer left.

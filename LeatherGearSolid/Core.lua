@@ -402,27 +402,40 @@ local function Diff(g, complete)
 	local first = g.seen == nil or g.seenWhole == false
 	g.seen, g.news = g.seen or {}, g.news or {}
 	if complete then g.seenWhole = nil elseif first then g.seenWhole = false end
+	local now = ns.Now()
 	local function Add(kind, name, detail)
 		if first then return end
-		table.insert(g.news, 1, { t = ns.Now(), k = kind, n = name, d = detail })
+		table.insert(g.news, 1, { t = now, k = kind, n = name, d = detail })
 		g.news[41] = nil
+	end
+	-- A new name under a game id the list held for a name now gone is the same member, renamed
+	local byGuid = {}
+	for name, old in pairs(g.seen) do
+		if type(old.g) == "string" and not ns.roster[name] then byGuid[old.g] = name end
 	end
 	for name, m in pairs(ns.roster) do
 		local old = g.seen[name]
-		if not old then
+		local seen = { r = m.rankIndex, l = m.level, g = m.guid }
+		local before = not old and m.guid and byGuid[m.guid]
+		if before then
+			old = g.seen[before]
+			g.seen[before], byGuid[m.guid] = nil, nil
+			Add("rename", name, before)
+		elseif not old then
 			Add("join", name)
-		else
+		end
+		if old then
 			if m.rankIndex < old.r then Add("up", name, m.rank) elseif m.rankIndex > old.r then Add("down", name, m.rank) end
 			if m.level >= ns.LEVEL_CAP and old.l < ns.LEVEL_CAP then Add("cap", name) end
 		end
-		g.seen[name] = { r = m.rankIndex, l = m.level }
+		g.seen[name] = seen
 	end
 	-- A list read only in part would make everyone it lacks look like they left
 	if not complete then return end
 	for name in pairs(g.seen) do
 		if not ns.roster[name] then
-			Add("left", name)
 			g.seen[name] = nil
+			Add("left", name)
 		end
 	end
 end

@@ -1646,6 +1646,144 @@ do
 	}
 end
 
+-- Joins and leaves
+-- Who came and went, and for a leaver the raid team places they left from. Each officer's addon writes
+-- what its own character saw, so a change made while nobody was online shows when it was noticed.
+
+do
+	local list, search, foot
+	local toggles = { joins = false, leaves = false }
+	local DAYS = 30
+
+	local function When(e)
+		if e.from then
+			-- Noticed in the member list later: it happened in between
+			local a, b = date("%d %b", e.from), date("%d %b", e.t)
+			return a == b and ("%s, by %s"):format(a, date("%H:%M", e.t)) or ("%s - %s"):format(a, b)
+		end
+		-- The game's guild log tells the hour
+		if e.about then return date("%a %d %b, ~%H:%M", e.t) end
+		return date("%a %d %b, %H:%M", e.t)
+	end
+
+	local function What(e)
+		if e.k == "join" then return e.by and ("Joined, invited by " .. e.by) or "Joined" end
+		if e.k == "kick" then return e.by and ("Removed by " .. e.by) or "Removed" end
+		if e.k == "rename" then return "Renamed from " .. (e.was or "?") end
+		return "Left"
+	end
+
+	local function PlaceText(p)
+		local spec = type(p.sp) == "string" and p.sp ~= "" and p.sp or nil
+		return ("%s, Group %d, %s"):format(p.tm or "?", p.gp or 1, spec and ((p.ro or "") .. " (" .. spec .. ")") or (p.ro or ""))
+	end
+
+	local function Refresh()
+		local rows, joins, leaves = {}, 0, 0
+		local find = search:GetText():lower()
+		local since = ns.Now() - DAYS * 86400
+		for _, e in ipairs(ns.Roster.List()) do
+			local leaving = e.k == "left" or e.k == "kick"
+			if (e.t or 0) >= since then
+				if leaving then leaves = leaves + 1 elseif e.k == "join" then joins = joins + 1 end
+			end
+			local places = type(e.at) == "table" and e.at or {}
+			local what = What(e)
+			local place = ""
+			if leaving then
+				if places[1] then
+					place = PlaceText(places[1]) .. (places[2] and (" +" .. (#places - 1)) or "")
+				else
+					place = (e.off or e.none) and "No raid team" or "Not known"
+				end
+			end
+			local rank = e.rk and e.rk ~= "" and ((e.lv and e.lv > 0) and ("%s, %d"):format(e.rk, e.lv) or e.rk) or ""
+			local shown = (toggles.joins == toggles.leaves) or (toggles.joins and not leaving) or (toggles.leaves and leaving)
+			if shown and (find == "" or e.n:lower():find(find, 1, true) or what:lower():find(find, 1, true) or place:lower():find(find, 1, true)) then
+				local hint = {}
+				if e.from then hint[#hint + 1] = ("Noticed in the member list at %s. Last seen in it %s."):format(date("%d %b %H:%M", e.t), date("%d %b %H:%M", e.from)) end
+				if e.about then hint[#hint + 1] = "From the game's guild log, which tells the hour." end
+				for _, p in ipairs(places) do hint[#hint + 1] = PlaceText(p) end
+				if leaving and not places[1] then
+					hint[#hint + 1] = e.off and ("Had no raid team place since %s."):format(date("%d %b", e.off) or "?")
+						or e.none and "Had no raid team place." or "Left before this computer kept track of the raid teams."
+				end
+				local c = e.k == "join" and C.good or e.k == "kick" and C.bad or e.k == "rename" and C.sec or C.amber
+				rows[#rows + 1] = {
+					name = e.n, player = e.n, classFile = type(e.c) == "string" and e.c or nil, when = When(e), what = what, whatColor = c,
+					place = place, placeMuted = leaving and not places[1], rank = rank, hint = hint[1] and table.concat(hint, "\n") or nil,
+				}
+			end
+		end
+		list:SetData(rows)
+		foot:SetText(("Last %d days: %d joined, %d left."):format(DAYS, joins, leaves))
+		for key, chip in pairs(toggles.chips) do UI.Lit(chip, toggles[key]) end
+	end
+
+	local function Build(page)
+		search = UI.Edit(page, 190, 22, "Name, team, role", "search")
+		search:SetPoint("TOPLEFT", PAD + 4, -9)
+		search:HookScript("OnTextChanged", function() UI.Refresh() end)
+		toggles.chips = {}
+		local choices = { { "joins", "Joined", 70 }, { "leaves", "Left", 60 } }
+		local filter = UI.Filter(page, choices, toggles, UI.Refresh)
+		local after = PAD + 204
+		if filter then
+			filter:SetPoint("LEFT", search, "RIGHT", 8, 0)
+			after = after + 104
+		else
+			for _, def in ipairs(choices) do
+				local chip = UI.Button(page, def[2], def[3], 22, "chip")
+				chip:SetPoint("TOPLEFT", after, -9)
+				chip:SetScript("OnClick", function()
+					toggles[def[1]] = not toggles[def[1]]
+					UI.Refresh()
+				end)
+				toggles.chips[def[1]] = chip
+				after = after + def[3] + 6
+			end
+		end
+		foot = UI.Note(page, "")
+		foot:SetPoint("TOPLEFT", after, -14)
+
+		list = UI.Table(page, W, H - 38, {
+			{ key = "when", title = "When", w = 122, color = C.sec },
+			{ key = "cls", title = "", w = 16, class = true },
+			{ key = "player", title = "Name" },
+			{ key = "what", title = "", w = 150 },
+			{ key = "place", title = "Raid team when they left", w = 226 },
+			{ key = "rank", title = "Rank", w = 92, font = "small", color = C.muted },
+		}, 26, {
+			own = true, empty = "Nobody has joined or left since the addon began keeping this. It notes each change it sees from now on.",
+			fill = function(row, d)
+				local m = ns.roster[d.name]
+				local file = (m and m.classFile) or d.classFile
+				-- A leaver is no longer in the member list: their class is the one noted when they left
+				if row.classIcon and not m then
+					local coords = file and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[file]
+					row.classIcon:SetShown(coords ~= nil)
+					if coords then
+						row.classIcon:SetTexture("Interface\\TargetingFrame\\UI-Classes-Circles")
+						row.classIcon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+					end
+				end
+				local r, g, b = UI.ClassRGB(file)
+				row.cells.player:SetTextColor(r, g, b)
+				row.cells.what:SetTextColor(d.whatColor[1], d.whatColor[2], d.whatColor[3])
+				local c = d.placeMuted and C.muted or C.sec
+				row.cells.place:SetTextColor(c[1], c[2], c[3])
+			end,
+		})
+		list:SetPoint("TOPLEFT", 0, -38)
+		ns.rosterLogList = list
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "joinsleaves", group = "Officers", nav = "Joins and leaves", title = "Joins and leaves",
+		build = Build, refresh = Refresh,
+	}
+end
+
 -- Plan raid nights
 
 do
@@ -2870,7 +3008,7 @@ do
 			ns.Logs.SetFileOn(not ns.Logs.FileOn())
 			UI.Refresh()
 		end)
-		rows.combatLog.note:SetText("Turns the game's combat log on in guild raids, a file for each raid, for Warcraft Logs. See Raids, Raid logs.")
+		rows.combatLog.note:SetText("Turns the game's combat log on in guild raids for Warcraft Logs, and leaves alone a log someone else runs. See Raids, Raid logs.")
 
 		rows.map = SettingRow(page, right, Y(1), colW, "Guildmates on the world map", function()
 			ns.db.ui.map = ns.db.ui.map == false

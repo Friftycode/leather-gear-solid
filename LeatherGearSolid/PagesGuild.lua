@@ -7,7 +7,7 @@ local PAD = 12
 
 local NEWS = {
 	join = "%s joined the guild", left = "%s left the guild", up = "%s was promoted to %s",
-	down = "%s was moved to %s", cap = "%s reached level " .. ns.LEVEL_CAP,
+	down = "%s was moved to %s", cap = "%s reached level " .. ns.LEVEL_CAP, rename = "%s is the new name of %s",
 }
 local ANSWERS = { { "yes", "Coming", C.good }, { "maybe", "Maybe", C.amber }, { "no", "Can't", C.bad } }
 ns.ANSWERS = ANSWERS

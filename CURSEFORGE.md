@@ -9,9 +9,9 @@ Open it with /lgs, the minimap button or a key you choose under Settings. Only y
 - Raid teams of 10, 20 and 40, with every place's role, class, spec and player, and the raids each player is already saved to.
 - Raid nights with a start and end time, sign-ups and attendance. Only your own addon can answer for you.
 - Gear check with item level, missing enchants, an Armory link and where each raider's Onyxia key is.
-- Raid logs: every pull is recorded from the game's own damage meter and shared with the guild, one log per raid group, so four 10-man groups are four logs. See damage, healing, damage taken, deaths with their last hits, dispels and interrupts, and what went wrong on a wipe.
+- Raid logs: every pull is recorded from the game's own damage meter and shared with the guild, one log per raid group, so four 10-man groups are four logs. See damage (all of it, on bosses only, or by enemy), healing and damage taken, each per second too, deaths with their last hits, dispels and interrupts, a table of every player, each player's abilities, and what went wrong on a wipe.
 - Why we wiped: a timeline of every death in the pull, the moment the wipe began, what killed the first players (with the raid guide's tip for it), who keeps dying early, and how each pull on the boss went.
-- The combat log turns on by itself when you enter a guild raid, a file for each raid, ready to upload to Warcraft Logs. Raids where guildmates join another guild are not logged; a guild raid with some pugs is.
+- The combat log turns on by itself when you enter a guild raid, ready to upload to Warcraft Logs, and off a while after the raid group breaks up. It works alongside a raid leader who logs by hand or live: it never stops or restarts a log someone else started, a log that is already on is left alone, one turned off with /combatlog stays off for that raid, and with Archon Logger or another logging addon loaded the log is left to it. Raids where guildmates join another guild are not logged; a guild raid with some pugs is.
 
 ## Loot
 
@@ -32,5 +32,7 @@ Open it with /lgs, the minimap button or a key you choose under Settings. Only y
 - Set up the teams and each member's spec, plan raid nights, post notices and polls, and keep private notes on players.
 - Post a notice as an alert and every member sees it once, including those who log in later.
 - Lock the wishlists by hand or at a set time, and change the tie rule for the whole guild at once.
+- Delete a raid log, a single pull or its trash, for the whole guild.
+- Joins and leaves: who joined and left the guild and when, and for each leaver the raid team, group and role they left from. It fills in what happened while no officer was online from the game's own guild log.
 
 Built for WoW: Forever. The addon tells you when guildmates run a newer version, and reminds raiders with an empty wishlist before a lock.
