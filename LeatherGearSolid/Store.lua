@@ -3100,7 +3100,41 @@ end
 
 local function NotesPrint(g)
 	local keys = {}
-	for name, n in pairs(Notes(g)) do keys[#keys + 1] = name .. "\031" .. n.t end
+	-- Not the ones that only hold a follow-up: older versions never get those
+	for name, n in pairs(Notes(g)) do
+		if n.t > 0 then keys[#keys + 1] = name .. "\031" .. n.t end
+	end
+	table.sort(keys)
+	return ns.Hash(table.concat(keys, "\030"))
+end
+
+-- A follow-up for the officers: what still has to be done about a player. It travels with the note but
+-- keeps its own time, so a note written from an old copy, or relayed by an older version that drops it,
+-- never takes it away or brings it back. Done leaves an empty one behind with its time, for the same reason.
+local Follow = {}
+function Follow.Clean(u)
+	if type(u) ~= "table" or type(u.x) ~= "string" or not Sane(u.at) then return nil end
+	return { x = Trim(u.x, NOTE_MAX, true) or "", by = type(u.by) == "string" and u.by ~= "" and Name(u.by) or nil, at = u.at }
+end
+
+-- The later of two; the same time is settled by the text, so every officer ends up with the same one
+function Follow.Newer(a, b)
+	if not b then return a end
+	if not a then return b end
+	if a.at ~= b.at then return b.at > a.at and b or a end
+	if a.x ~= b.x then return b.x > a.x and b or a end
+	return a
+end
+
+function Follow.Out(fu)
+	return fu and { x = fu.x, by = fu.by, at = fu.at } or nil
+end
+
+function Follow.Print(g)
+	local keys = {}
+	for name, n in pairs(Notes(g)) do
+		if n.fu then keys[#keys + 1] = name .. "\031" .. n.fu.at .. "\031" .. n.fu.x end
+	end
 	table.sort(keys)
 	return ns.Hash(table.concat(keys, "\030"))
 end
@@ -3120,8 +3154,8 @@ function Store.SetNote(name, text)
 	local have = notes[name]
 	if (have and have.text or "") == text then return true end
 	local t = math.max(ns.Now(), (have and have.t or 0) + 1)
-	notes[name] = { t = t, by = me, text = text, fr = have and have.fr or nil }
-	ToOfficers(g, { k = "NT", r = { { n = name, t = t, by = me, x = text, f = have and (notes[name].fr or {}) or nil } } })
+	notes[name] = { t = t, by = me, text = text, fr = have and have.fr or nil, fu = have and have.fu or nil }
+	ToOfficers(g, { k = "NT", r = { { n = name, t = t, by = me, x = text, f = have and (notes[name].fr or {}) or nil, u = Follow.Out(notes[name].fu) } } })
 	ns.Fire("NOTES")
 	return true
 end
@@ -3162,10 +3196,46 @@ function Store.SetNoteFriends(name, list)
 	local have = notes[name]
 	if table.concat(have and have.fr or {}, ",") == table.concat(list or {}, ",") then return true end
 	local t = math.max(ns.Now(), (have and have.t or 0) + 1)
-	notes[name] = { t = t, by = me, text = have and have.text or "", fr = list }
-	ToOfficers(g, { k = "NT", r = { { n = name, t = t, by = me, x = notes[name].text, f = list or {} } } })
+	notes[name] = { t = t, by = me, text = have and have.text or "", fr = list, fu = have and have.fu or nil }
+	ToOfficers(g, { k = "NT", r = { { n = name, t = t, by = me, x = notes[name].text, f = list or {}, u = Follow.Out(notes[name].fu) } } })
 	ns.Fire("NOTES")
 	ns.Fire("PROFILES")
+	return true
+end
+
+function Store.FollowUp(name)
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) or type(name) ~= "string" then return nil end
+	local n = Notes(g)[name]
+	return n and n.fu and n.fu.x ~= "" and n.fu or nil
+end
+
+-- Every open follow-up: name, x (what to do), by, at
+function Store.FollowUps()
+	local g, out = ns.G(), {}
+	if not g or not ns.IsOfficer(ns.Me()) then return out end
+	for name, n in pairs(Notes(g)) do
+		if n.fu and n.fu.x ~= "" then out[#out + 1] = { name = name, x = n.fu.x, by = n.fu.by, at = n.fu.at } end
+	end
+	table.sort(out, function(a, b) return (a.at or 0) > (b.at or 0) or ((a.at or 0) == (b.at or 0) and a.name < b.name) end)
+	return out
+end
+
+-- An empty text marks it done. The note itself is left as it is: a player with no note gets one from
+-- time 0 that only holds the follow-up, which any real note replaces. It is sent with no text, which an
+-- older version takes for no note at all, and so never mistakes for one.
+function Store.SetFollowUp(name, text)
+	local g, me = ns.G(), ns.Me()
+	if not g or not ns.IsOfficer(me) or type(name) ~= "string" or #name > 48 then return false end
+	text = Trim(text, NOTE_MAX, true) or ""
+	local notes = Notes(g)
+	local open = Store.FollowUp(name)
+	if (open and open.x or "") == text then return true end
+	local n = notes[name] or { t = 0, by = me, text = "" }
+	notes[name] = n
+	n.fu = { x = text, by = me, at = math.max(ns.Now(), (n.fu and n.fu.at or 0) + 1) }
+	ToOfficers(g, { k = "NT", r = { { n = name, t = n.t, by = n.by, x = n.t > 0 and n.text or nil, f = n.fr or {}, u = Follow.Out(n.fu) } } })
+	ns.Fire("NOTES")
 	return true
 end
 
@@ -3173,7 +3243,7 @@ end
 local function SendNotes(g, since, to)
 	local list = {}
 	for name, n in pairs(Notes(g)) do
-		if n.t > since then list[#list + 1] = { n = name, t = n.t, by = n.by, x = n.text, f = n.fr or {} } end
+		if since == 0 or n.t > since then list[#list + 1] = { n = name, t = n.t, by = n.by, x = n.t > 0 and n.text or nil, f = n.fr or {}, u = Follow.Out(n.fu) } end
 	end
 	for i = 1, #list, NOTE_BATCH do
 		local batch = {}
@@ -3188,7 +3258,7 @@ function Store.NotesHello()
 	local g = ns.G()
 	if not g or not ns.IsOfficer(ns.Me()) or GetTime() - lastNotesHello < 30 then return end
 	lastNotesHello = GetTime()
-	ToOfficers(g, { k = "NH", t = NotesNewest(g), h = NotesPrint(g) })
+	ToOfficers(g, { k = "NH", t = NotesNewest(g), h = NotesPrint(g), u = Follow.Print(g) })
 end
 
 -- Notes go to an officer at most this often, however often they ask
@@ -3201,29 +3271,39 @@ local function OnNotes(m, sender)
 	if not g or not ns.IsOfficer(ns.Me()) or not ns.IsOfficer(sender) then return end
 	if m.k == "NH" and type(m.t) == "number" then
 		local mine = NotesNewest(g)
-		local differ = type(m.h) == "string" and m.h ~= NotesPrint(g)
+		-- Follow-ups change without the note's time: an older version sends no print of them
+		local follow = type(m.u) == "string" and m.u ~= Follow.Print(g)
+		local differ = follow or (type(m.h) == "string" and m.h ~= NotesPrint(g))
 		if (mine > m.t or differ) and GetTime() - (notesFor[sender] or -100) >= NOTES_AGAIN then
 			notesFor[sender] = GetTime()
 			-- Notes differ though neither is newer: one lacks an older note, so all go
 			local since = mine > m.t and not differ and m.t or 0
 			ns.After(1 + math.random() * 4, function() SendNotes(g, since, sender) end)
 		end
-		if m.t > mine then ns.After(1 + math.random() * 4, Store.NotesHello) end
+		if m.t > mine or follow then ns.After(1 + math.random() * 4, Store.NotesHello) end
 	elseif m.k == "NT" and type(m.r) == "table" then
 		local notes, changed = Notes(g), false
 		for _, r in pairs(m.r) do
 			-- Trust the relaying officer, not the author: an author who has since left or stepped down would
 			-- otherwise have their notes withheld from later officers and resent at every hello
 			if type(r) == "table" and type(r.n) == "string" and #r.n <= 48 and type(r.t) == "number" and r.t < ns.Now() + 900
-				and type(r.by) == "string" and type(r.x) == "string" then
+				and type(r.by) == "string" and (type(r.x) == "string" or (r.x == nil and r.t == 0)) then
 				local have = notes[r.n]
+				local fu = Follow.Clean(r.u)
 				if not have or have.t < r.t then
 					-- Friends always come with a note, empty when none; no list at all means an older version,
 					-- so keep the friends already set
 					local fr = CleanFriends(r.f)
 					if r.f == nil and have then fr = have.fr end
-					notes[r.n] = { t = r.t, by = Name(r.by), text = Trim(r.x, NOTE_MAX, true) or "", fr = fr }
+					local text = Trim(r.x or "", NOTE_MAX, true) or ""
+					notes[r.n] = { t = r.t, by = Name(r.by), text = text, fr = fr, fu = Follow.Newer(have and have.fu, fu) }
 					changed = true
+				elseif fu then
+					local best = Follow.Newer(have.fu, fu)
+					if best ~= have.fu then
+						have.fu = best
+						changed = true
+					end
 				end
 			end
 		end
@@ -3240,8 +3320,12 @@ ns.Listen("WHISPER_MESSAGE", OnNotes)
 _G.LeatherGearSolidNotes = {
 	CanSee = function() return ns.G() ~= nil and ns.IsOfficer(ns.Me()) end,
 	Get = function(name) return (Store.Note(name)) end,
-	-- Whether a note was ever written for the player, also one since cleared
-	Known = function(name) return select(2, Store.Note(name)) ~= nil end,
+	-- Whether a note was ever written for the player, also one since cleared. One that only holds a
+	-- follow-up is no note: the Recruiter would drop a note of its own for it.
+	Known = function(name)
+		local n = select(2, Store.Note(name))
+		return n ~= nil and n.t > 0
+	end,
 	All = function()
 		local g, out = ns.G(), {}
 		if g and ns.IsOfficer(ns.Me()) then

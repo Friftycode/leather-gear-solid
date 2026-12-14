@@ -14,6 +14,47 @@ local function Field(parent, text, x, y)
 	return label
 end
 
+-- A right-click on a player: the officers' secret note and a follow-up, each written in a small box.
+-- A follow-up waits on Officers > Follow-ups until an officer marks it done.
+local PlayerNotes = {}
+PlayerNotes.FOLLOW_TIP = "What an officer still has to do about this player. It stays on Officers > Follow-ups until someone marks it done."
+function PlayerNotes.Secret(name)
+	UI.WriteNote(name .. ": " .. UI.NOTE, Store.Note(name) or "", UI.NOTE_TIP, function(text)
+		Store.SetNote(name, text)
+		UI.Refresh()
+	end)
+end
+function PlayerNotes.FollowUp(name)
+	local fu = Store.FollowUp(name)
+	UI.WriteNote("Follow up on " .. name, fu and fu.x or "", PlayerNotes.FOLLOW_TIP, function(text)
+		Store.SetFollowUp(name, text)
+		UI.Refresh()
+	end, fu and function()
+		Store.SetFollowUp(name, "")
+		UI.Refresh()
+	end or nil)
+end
+function PlayerNotes.Menu(root, name)
+	if root.CreateTitle then root:CreateTitle(name) end
+	root:CreateButton(Store.Note(name) and "Edit secret note ..." or "Secret note ...", function() PlayerNotes.Secret(name) end)
+	local fu = Store.FollowUp(name)
+	root:CreateButton(fu and "Edit follow-up ..." or "Follow up ...", function() PlayerNotes.FollowUp(name) end)
+	if fu then
+		root:CreateButton("Follow-up done", function()
+			Store.SetFollowUp(name, "")
+			UI.Refresh()
+		end)
+	end
+end
+function PlayerNotes.Open(owner, name)
+	if MenuUtil and MenuUtil.CreateContextMenu then
+		MenuUtil.CreateContextMenu(owner, function(_, root) PlayerNotes.Menu(root, name) end)
+	else
+		PlayerNotes.Secret(name)
+	end
+end
+ns.PlayerNotes = PlayerNotes
+
 -- Edit raid teams
 -- Every team in one window by groups of five; players are dragged or clicked between rows.
 
@@ -146,11 +187,16 @@ do
 		Drop(from, to)
 	end
 
-	-- A click picks a player up and the next puts them down; a right click lets go
+	-- A click picks a player up and the next puts them down; a right click lets go, or with nobody held
+	-- opens the player's notes
 	local function Clicked(c, button)
 		if button == "RightButton" then
-			held = nil
-			return Paint()
+			if held then
+				held = nil
+				return Paint()
+			end
+			if c.who then PlayerNotes.Open(c, c.who) end
+			return
 		end
 		if held then
 			local from = held
@@ -184,6 +230,19 @@ do
 				GameTooltip:AddDoubleLine(name, at or "Bench", r, g, b, C.sec[1], C.sec[2], C.sec[3])
 			end
 		end
+		local fu, note = Store.FollowUp(c.who), Store.Note(c.who)
+		if fu then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Follow up", C.amber[1], C.amber[2], C.amber[3])
+			GameTooltip:AddLine(fu.x, 1, 1, 1, true)
+		end
+		if note then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(UI.NOTE, C.muted[1], C.muted[2], C.muted[3])
+			GameTooltip:AddLine(note, 1, 1, 1, true)
+		end
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("Right-click: secret note or follow-up", C.muted[1], C.muted[2], C.muted[3])
 		GameTooltip:Show()
 	end
 
@@ -671,9 +730,80 @@ do
 		return team and picked and team.rows[picked]
 	end
 
+	-- A search box on top of the friends picker. Typing builds the menu again with the matches only, so the
+	-- box is our own and only lent to the menu's frame: the menu's pooled frames are cleared between uses.
+	local MATCHES = 20
+	-- Returns the search and whose friends they are: a rebuild while typing keeps both, so a list row
+	-- that scrolled to another member under the open menu does not change whose they are
+	local function FriendsSearch(root, owner, who)
+		local s = owner.friendSearch or { text = "" }
+		owner.friendSearch = s
+		-- A fresh menu starts with an empty box
+		if not s.keep then s.text, s.who, s.cursor = "", who, nil end
+		s.keep = nil
+		if not root.CreateFrame then return s.text, s.who end
+		if not s.edit then
+			local ok, edit = pcall(CreateFrame, "EditBox", nil, owner, "SearchBoxTemplate")
+			if not ok or not edit then return s.text, s.who end
+			edit:Hide()
+			if type(edit.Instructions) == "table" then edit.Instructions:SetText("Search names") end
+			-- Typed, or emptied by the box's own X: any change of the text searches again
+			edit:SetScript("OnTextChanged", function(self)
+				if SearchBoxTemplate_OnTextChanged then SearchBoxTemplate_OnTextChanged(self) end
+				local text = self:GetText()
+				if text == s.text then return end
+				s.text = text
+				if s.pending then return end
+				s.pending = true
+				-- Not from inside the box's own script: the rebuild takes the box out of the menu
+				C_Timer.After(0, function()
+					s.pending = nil
+					if not (owner.IsMenuOpen and owner:IsMenuOpen()) then return end
+					-- The keys go back to the box only if it had them: after the X, or Enter, they stay with the game
+					local focus = edit:HasFocus()
+					s.keep, s.refocus, s.cursor = true, focus, tonumber((edit:GetCursorPosition()))
+					owner:GenerateMenu()
+					s.refocus = nil
+					if focus and edit:IsVisible() and not edit:HasFocus() then
+						edit:SetFocus()
+						edit:SetCursorPosition(math.min(s.cursor or #s.text, #s.text))
+					end
+				end)
+			end)
+			s.edit = edit
+		end
+		local edit = s.edit
+		local place = root:CreateFrame()
+		place:AddInitializer(function(frame)
+			edit:SetParent(frame)
+			edit:ClearAllPoints()
+			edit:SetPoint("LEFT", 6, 0)
+			edit:SetPoint("RIGHT", -2, 0)
+			edit:SetHeight(20)
+			edit:SetFrameLevel((frame:GetFrameLevel() or 0) + 2)
+			edit:SetText(s.text)
+			edit:Show()
+			-- Only in a rebuild after typing; a tick redraws the menu without taking the keys
+			if s.refocus then
+				edit:SetFocus()
+				edit:SetCursorPosition(math.min(s.cursor or #s.text, #s.text))
+			end
+			return 160, 26
+		end)
+		place:AddResetter(function()
+			edit:Hide()
+			edit:ClearAllPoints()
+			edit:SetParent(owner)
+		end)
+		return s.text, s.who
+	end
+
 	-- The friends picker, here and on the Members page: a box per member, grouped by class, the friends
-	-- already picked on top. Ticking saves at once and leaves the menu open.
-	local function FriendsMenu(root, who)
+	-- already picked on top. Ticking saves at once and leaves the menu open. With owner (the dropdown) it
+	-- has a search box, and a search lists the matching members instead.
+	local function FriendsMenu(root, who, owner)
+		local query = ""
+		if owner then query, who = FriendsSearch(root, owner, who) end
 		local function Is(name) return function() for _, have in ipairs(Share.Friends(who)) do if have == name then return true end end return false end end
 		local function Flip(name)
 			return function()
@@ -683,6 +813,20 @@ do
 			end
 		end
 		local function Box(menu, name) menu:CreateCheckbox(Painted({ name }), Is(name), Flip(name)) end
+		query = query:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+		if query ~= "" then
+			local found = {}
+			for name in pairs(ns.roster) do
+				if name ~= who and name:lower():find(query, 1, true) then found[#found + 1] = name end
+			end
+			table.sort(found)
+			if #found == 0 and root.CreateTitle then root:CreateTitle("No one by that name") end
+			for i = 1, math.min(#found, MATCHES) do Box(root, found[i]) end
+			if #found > MATCHES and root.CreateTitle then
+				root:CreateTitle(("%d more, type more of the name"):format(#found - MATCHES))
+			end
+			return
+		end
 		-- In the order of when the menu opened, so boxes do not jump while ticking
 		local picked = {}
 		for i, name in ipairs(Share.Friends(who)) do picked[i] = name end
@@ -1345,11 +1489,11 @@ do
 		-- Picked from the guild: a box per member, grouped by class, the friends already picked on top.
 		-- Ticking saves at once and leaves the menu open. Names from outside the guild are typed.
 		local change
-		card.friendsPick = UI.Dropdown(friends, 120, function(root)
+		card.friendsPick = UI.Dropdown(friends, 120, function(root, owner)
 			local row = Row()
 			local who = row and row.p
 			if not who then return end
-			FriendsMenu(root, who)
+			FriendsMenu(root, who, owner)
 			if root.CreateDivider then root:CreateDivider() end
 			root:CreateButton("Type names ...", function() change:Click() end)
 		end, function() return "Pick friends" end)
@@ -1705,8 +1849,8 @@ do
 				row.dot = UI.Dot(row, 12)
 				row.crown = UI.Crown(row, "player")
 				-- Friends, cut short when many; a click opens the picker to add or take away
-				row.friendsPick = ns.FriendsMenu and UI.Dropdown(row, FRIENDS_W, function(root)
-					if row.data then ns.FriendsMenu(root, row.data.name) end
+				row.friendsPick = ns.FriendsMenu and UI.Dropdown(row, FRIENDS_W, function(root, owner)
+					if row.data then ns.FriendsMenu(root, row.data.name, owner) end
 				end, function()
 					return row.data and row.data.friendsText or ""
 				end)
@@ -1904,6 +2048,59 @@ do
 
 	ns.Pages[#ns.Pages + 1] = {
 		key = "joinsleaves", group = "Officers", nav = "Joins and leaves", title = "Joins and leaves",
+		build = Build, refresh = Refresh,
+	}
+end
+
+-- Follow-ups: the officers' to-do list, one line per player, newest first. Written from a right-click
+-- on a player; a click here changes it or marks it done.
+
+do
+	local list, foot
+
+	local function Refresh()
+		local rows = {}
+		for _, f in ipairs(Store.FollowUps()) do
+			rows[#rows + 1] = {
+				name = f.name, player = f.name, what = f.x:gsub("%s*\n%s*", "  "),
+				when = f.at and date("%d %b %H:%M", f.at) or "", by = f.by or "",
+				hint = f.x .. (f.by and ("\n\nFrom " .. f.by .. (f.at and (", " .. (date("%a %d %b %H:%M", f.at) or "")) or "")) or "")
+					.. "\n\nClick to change it or mark it done. Right-click for the secret note too.",
+			}
+		end
+		list:SetData(rows)
+		foot:SetText(#rows == 0 and "" or (#rows == 1 and "1 player to follow up." or (#rows .. " players to follow up.")))
+	end
+
+	local function Build(page)
+		local about = UI.Note(page, "Right-click a player on the raid team page to add one. Every officer sees the same list.", C.sec)
+		about:SetPoint("TOPLEFT", PAD + 4, -14)
+		foot = UI.Note(page, "")
+		foot:SetPoint("TOPRIGHT", -PAD - 4, -14)
+		list = UI.Table(page, W, H - 38, {
+			{ key = "when", title = "Added", w = 96, color = C.sec },
+			{ key = "cls", title = "", w = 16, class = true },
+			{ key = "player", title = "Name", w = 150 },
+			{ key = "what", title = "Follow up" },
+			{ key = "by", title = "By", w = 140, font = "small", color = C.muted },
+		}, 26, {
+			own = true, empty = "Nothing to follow up. Right-click a player on the raid team page to add something.",
+			fill = function(row, d)
+				local m = ns.roster[d.name]
+				local r, g, b = UI.ClassRGB(m and m.classFile)
+				row.cells.player:SetTextColor(r, g, b)
+			end,
+			onClick = function(d, button)
+				if button == "RightButton" then return PlayerNotes.Open(list, d.name) end
+				PlayerNotes.FollowUp(d.name)
+			end,
+		})
+		list:SetPoint("TOPLEFT", 0, -38)
+		ns.followUpList = list
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "followups", group = "Officers", nav = "Follow-ups", title = "Follow-ups",
 		build = Build, refresh = Refresh,
 	}
 end

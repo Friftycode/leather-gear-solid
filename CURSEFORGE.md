@@ -33,7 +33,8 @@ Open it with /lgs, the minimap button or a key you choose under Settings. Only y
 - Post a notice as an alert and every member sees it once, including those who log in later.
 - Lock the wishlists by hand or at a set time, and change the tie rule for the whole guild at once.
 - Delete a raid log, a single pull or its trash, for the whole guild.
-- Export every member as text to copy into a spreadsheet: name, level, rank, raid team and spec. Filter the members by guild rank, and set each member's raid friends right in the list.
+- Export every member as text to copy into a spreadsheet: name, level, rank, raid team and spec. Filter the members by guild rank, and set each member's raid friends right in the list, searching the guild by name.
 - Joins and leaves: who joined and left the guild and when, and for each leaver the raid team, group and role they left from. It fills in what happened while no officer was online from the game's own guild log.
+- Follow-ups: right-click a player on the raid team page to write a secret note or a follow-up for the officers. Each follow-up stays on the Follow-ups list, shared by every officer, until someone marks it done.
 
 Built for WoW: Forever. The addon tells you when guildmates run a newer version, and reminds raiders with an empty wishlist before a lock.

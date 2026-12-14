@@ -363,7 +363,7 @@ end
 function UI.Dropdown(parent, width, setup, label)
 	local ok, b = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
 	if not ok or not b then return nil end
-	local filled = type(b.SetupMenu) == "function" and pcall(b.SetupMenu, b, function(_, root) setup(root) end)
+	local filled = type(b.SetupMenu) == "function" and pcall(b.SetupMenu, b, function(_, root) setup(root, b) end)
 	if not filled then
 		b:Hide()
 		return nil
@@ -810,7 +810,7 @@ function UI.Copy(title, link, note)
 	if not copyBox then
 		copyBox = CreateFrame("Frame", "LeatherGearSolidCopy", UIParent)
 		copyBox:SetSize(420, 104)
-		copyBox:SetFrameStrata("DIALOG")
+		copyBox:SetFrameStrata("FULLSCREEN")
 		copyBox:SetToplevel(true)
 		copyBox:EnableMouse(true)
 		UI.Box(copyBox, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
@@ -858,7 +858,7 @@ function UI.CopyText(title, text, note)
 	if not copyText then
 		copyText = CreateFrame("Frame", "LeatherGearSolidCopyText", UIParent)
 		copyText:SetSize(560, 380)
-		copyText:SetFrameStrata("DIALOG")
+		copyText:SetFrameStrata("FULLSCREEN")
 		copyText:SetToplevel(true)
 		copyText:EnableMouse(true)
 		UI.Box(copyText, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
@@ -905,11 +905,74 @@ function UI.CopyText(title, text, note)
 	copyText.All(copyText.edit)
 end
 
+-- A box to write a short text about a player: Enter or Save keeps it, Escape or Cancel leaves it as it was.
+-- With onDone it also has a Done button, for a text that is finished rather than changed.
+local writeNote
+function UI.WriteNote(title, text, note, onSave, onDone)
+	if not writeNote then
+		writeNote = CreateFrame("Frame", "LeatherGearSolidWriteNote", UIParent)
+		writeNote:SetSize(420, 176)
+		-- Above the team editor it is opened from, which is a dialog and would cover it when clicked. The
+		-- copy and confirm boxes share this layer, so the one opened last is on top.
+		writeNote:SetFrameStrata("FULLSCREEN")
+		writeNote:SetToplevel(true)
+		writeNote:EnableMouse(true)
+		UI.Box(writeNote, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
+		tinsert(UISpecialFrames, "LeatherGearSolidWriteNote")
+		writeNote.title = UI.Text(writeNote, "title")
+		writeNote.title:SetPoint("TOPLEFT", 16, -12)
+		writeNote.title:SetPoint("RIGHT", -16, 0)
+		writeNote.title:SetJustifyH("LEFT")
+		local edit, box = UI.NoteArea(writeNote, 388, 4, "", ns.Store.NOTE_MAX)
+		box:SetPoint("TOPLEFT", 16, -38)
+		local function Save()
+			local run = writeNote.onSave
+			writeNote:Hide()
+			if run then run(edit:GetText()) end
+		end
+		edit:SetScript("OnEnterPressed", Save)
+		edit:SetScript("OnEscapePressed", function() writeNote:Hide() end)
+		writeNote.edit = edit
+		writeNote.note = UI.Note(writeNote, "", C.sec)
+		writeNote.note:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -6)
+		writeNote.note:SetPoint("RIGHT", -16, 0)
+		writeNote.note:SetJustifyH("LEFT")
+		writeNote.cancel = UI.Button(writeNote, "Cancel", 80, 22)
+		writeNote.cancel:SetPoint("BOTTOMRIGHT", -14, 12)
+		writeNote.cancel:SetScript("OnClick", function() writeNote:Hide() end)
+		writeNote.save = UI.Button(writeNote, "Save", 80, 22)
+		writeNote.save:SetPoint("RIGHT", writeNote.cancel, "LEFT", -8, 0)
+		writeNote.save:SetScript("OnClick", Save)
+		writeNote.done = UI.Button(writeNote, "Done", 80, 22)
+		writeNote.done:SetPoint("BOTTOMLEFT", 14, 12)
+		writeNote.done:SetScript("OnClick", function()
+			local run = writeNote.onDone
+			writeNote:Hide()
+			if run then run() end
+		end)
+		writeNote.Save = Save
+		local main = _G.LeatherGearSolidFrame
+		if main then main:HookScript("OnHide", function() writeNote:Hide() end) end
+		UI.writeNote = writeNote
+	end
+	writeNote.title:SetText(title)
+	writeNote.note:SetText(note or "")
+	writeNote.onSave, writeNote.onDone = onSave, onDone
+	writeNote.done:SetShown(onDone ~= nil)
+	writeNote:ClearAllPoints()
+	writeNote:SetPoint("CENTER", _G.LeatherGearSolidFrame or UIParent, "CENTER", 0, 40)
+	writeNote:Show()
+	writeNote:Raise()
+	writeNote.edit:SetText(text or "")
+	writeNote.edit:SetFocus()
+	writeNote.edit:SetCursorPosition(#(text or ""))
+end
+
 function UI.Confirm(question, detail, yes, onYes)
 	if not confirm then
 		confirm = CreateFrame("Frame", "LeatherGearSolidConfirm", UIParent)
 		confirm:SetSize(340, 124)
-		confirm:SetFrameStrata("DIALOG")
+		confirm:SetFrameStrata("FULLSCREEN")
 		confirm:SetToplevel(true)
 		confirm:EnableMouse(true)
 		UI.Box(confirm, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)

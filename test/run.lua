@@ -2058,6 +2058,60 @@ do
 	SA.NotesHello() Run(60)
 	check("officers' note: one written by a former officer is still handed on by an officer", SA.Note("Dag Moen") == "Good tank, written by one who left")
 	E.ns.G().notes["Dag Moen"], A.ns.G().notes["Dag Moen"] = nil, nil
+	-- A follow-up goes with the note, to officers only, apart from the note's text
+	check("follow-up: a member cannot write one", SB.SetFollowUp("Cira Vale", "x") == false)
+	check("follow-up: an officer writes one", SA.SetFollowUp("Cira Vale", "Ask about the key run"))
+	Run(30)
+	local fu = SE.FollowUp("Cira Vale")
+	check("follow-up: the guild master has it, and by whom, and the note is as it was", fu and fu.x == "Ask about the key run" and fu.by == A.ns.Me()
+		and fu.at ~= nil and SE.Note("Cira Vale") == "Has Onyxia key")
+	local listed = false
+	for _, f in ipairs(SE.FollowUps()) do if f.name == "Cira Vale" and f.x == "Ask about the key run" then listed = true end end
+	check("follow-up: it is on the officers' list", listed and #SB.FollowUps() == 0)
+	SE.SetNote("Cira Vale", "Has Onyxia key, attuned") Run(30)
+	check("follow-up: a note changed by another officer keeps it", SA.FollowUp("Cira Vale") and SA.FollowUp("Cira Vale").x == "Ask about the key run"
+		and SA.Note("Cira Vale") == "Has Onyxia key, attuned")
+	-- An older version sends no follow-up at all: the one here stays
+	A.ns.Fire("OFFICER_MESSAGE", { k = "NT", r = { { n = "Cira Vale", t = A.ns.Now() + 5, by = E.ns.Me(), x = "Has Onyxia key", f = {} } } }, E.ns.Me())
+	check("follow-up: a note from an older version keeps it", SA.FollowUp("Cira Vale") ~= nil and SA.Note("Cira Vale") == "Has Onyxia key")
+	SA.SetFollowUp("Cira Vale", "") Run(30)
+	check("follow-up: marked done, it is gone for every officer", SA.FollowUp("Cira Vale") == nil and SE.FollowUp("Cira Vale") == nil
+		and #SE.FollowUps() == 0 and SE.Note("Cira Vale") == "Has Onyxia key")
+	-- Done stays done: an older copy of the follow-up coming in late does not bring it back
+	local doneAt = A.ns.G().notes["Cira Vale"].fu.at
+	A.ns.Fire("OFFICER_MESSAGE", { k = "NT", r = { { n = "Cira Vale", t = A.ns.G().notes["Cira Vale"].t, by = E.ns.Me(), x = "Has Onyxia key", f = {},
+		u = { x = "Ask about the key run", by = E.ns.Me(), at = doneAt - 60 } } } }, E.ns.Me())
+	check("follow-up: an older copy arriving after Done does not bring it back", SA.FollowUp("Cira Vale") == nil)
+	-- A follow-up is kept on its own time: a note written from a copy that never had it leaves it alone
+	SA.SetFollowUp("Cira Vale", "Bring the key") Run(30)
+	E.ns.G().notes["Cira Vale"].fu = nil
+	SE.SetNote("Cira Vale", "Has the key") Run(30)
+	check("follow-up: a note written by an officer who never got the follow-up leaves it alone", SA.FollowUp("Cira Vale") and SA.FollowUp("Cira Vale").x == "Bring the key"
+		and SA.Note("Cira Vale") == "Has the key")
+	-- And that officer gets it at the next hello, though the note times agree
+	Run(31)
+	SA.NotesHello() Run(90)
+	check("follow-up: an officer missing one gets it at a hello, though the notes are the same", SE.FollowUp("Cira Vale") and SE.FollowUp("Cira Vale").x == "Bring the key")
+	-- A newer follow-up comes in for a note of the same time
+	local same = A.ns.G().notes["Cira Vale"]
+	A.ns.Fire("OFFICER_MESSAGE", { k = "NT", r = { { n = "Cira Vale", t = same.t, by = same.by, x = same.text, f = {},
+		u = { x = "Bring the key, and flasks", by = E.ns.Me(), at = same.fu.at + 1 } } } }, E.ns.Me())
+	check("follow-up: a newer one is taken though the note is the same", SA.FollowUp("Cira Vale").x == "Bring the key, and flasks")
+	A.ns.Fire("OFFICER_MESSAGE", { k = "NT", r = { { n = "Cira Vale", t = same.t, by = same.by, x = same.text, f = {}, u = { x = "Bad time", at = A.ns.Now() + 99999 } } } }, E.ns.Me())
+	check("follow-up: one stamped far ahead is turned away", SA.FollowUp("Cira Vale").x == "Bring the key, and flasks")
+	SA.SetFollowUp("Cira Vale", "") SA.SetNote("Cira Vale", "Has Onyxia key") Run(30)
+	-- A player with only a follow-up has no note: the Recruiter keeps a note of its own for them
+	local API = A.env.LeatherGearSolidNotes
+	SA.SetFollowUp("Lone Raider", "Ask about raid days") Run(30)
+	check("follow-up: for a player with no note it holds only the follow-up, from time 0", A.ns.G().notes["Lone Raider"] and A.ns.G().notes["Lone Raider"].t == 0
+		and E.ns.G().notes["Lone Raider"] and E.ns.G().notes["Lone Raider"].t == 0)
+	check("follow-up: for a player with no note it is no note to the Recruiter", SA.FollowUp("Lone Raider") ~= nil and SA.Note("Lone Raider") == nil
+		and not API.Known("Lone Raider") and SE.FollowUp("Lone Raider") ~= nil and not E.env.LeatherGearSolidNotes.Known("Lone Raider"))
+	SA.SetNote("Lone Raider", "Quiet") Run(30)
+	SA.SetNote("Lone Raider", "") Run(30)
+	check("follow-up: a note written and cleared there is known as cleared", API.Known("Lone Raider") and E.env.LeatherGearSolidNotes.Known("Lone Raider"))
+	SA.SetFollowUp("Lone Raider", "") Run(30)
+	A.ns.G().notes["Lone Raider"], E.ns.G().notes["Lone Raider"] = nil, nil
 	-- A text is cut between letters, never through one
 	local long = ("a"):rep(199) .. "\195\165\195\165"
 	check("text: a limit counts letters as the boxes do, and a cut never leaves half a letter", SA.Trim(long, 200) == ("a"):rep(199) .. "\195\165"
@@ -2708,6 +2762,48 @@ do
 		local sideRows, sideNames = O.ns.TeamEditor.Side()
 		check("edit teams: beside the window, the guild members without a row with their rank from the game", #sideNames > 0 and sideRows[1].who == sideNames[1]
 			and sideRows[1].rank:GetText() == O.ns.roster[sideNames[1]].rank and not SO.PlaceOf(sideNames[1]))
+		-- With nobody held, a right-click opens the player's notes
+		local menuFn
+		O.env.MenuUtil = { CreateContextMenu = function(_, fn) menuFn = fn end }
+		local function NotesMenu()
+			local entries = {}
+			local root = {}
+			function root:CreateTitle(t) entries[#entries + 1] = { text = t } end
+			function root:CreateButton(t, fn) entries[#entries + 1] = { text = t, fn = fn } end
+			menuFn = nil
+			O.ns.TeamEditor.Click(from, "RightButton")
+			if menuFn then menuFn(from, root) end
+			return entries
+		end
+		local entries = NotesMenu()
+		check("notes menu: a right-click on a card offers the secret note and a follow-up", entries[1] and entries[1].text == who
+			and entries[2].text == "Secret note ..." and entries[3].text == "Follow up ..." and entries[4] == nil, entries[2] and entries[2].text)
+		local box
+		if entries[3] then entries[3].fn() box = O.ns.UI.writeNote end
+		check("follow-up: the box opens empty, without Done", box and box:IsShown() and box.edit:GetText() == "" and not box.done:IsShown())
+		if box then box.edit:SetText("Ask about Wednesdays") box.edit.handlers.OnEnterPressed(box.edit) Run(1) end
+		check("follow-up: Enter saves it", SO.FollowUp(who) and SO.FollowUp(who).x == "Ask about Wednesdays" and not box:IsShown())
+		entries = NotesMenu()
+		check("notes menu: then it offers to change it or mark it done", entries[3] and entries[3].text == "Edit follow-up ..." and entries[4] and entries[4].text == "Follow-up done")
+		if entries[2] then entries[2].fn() end
+		if box then box.edit:SetText("Quiet on voice") box.save.handlers.OnClick(box.save) Run(1) end
+		check("secret note: written from the same menu, the follow-up stays", SO.Note(who) == "Quiet on voice" and SO.FollowUp(who) ~= nil)
+		if entries[2] then entries[2].fn() end
+		if box then box.edit:SetText("not this") box.cancel.handlers.OnClick(box.cancel) Run(1) end
+		check("secret note: Cancel leaves it as it was", SO.Note(who) == "Quiet on voice" and not box:IsShown())
+		-- Officers > Follow-ups lists it; a click opens it with Done
+		O.ns.UI.Open("followups") Run(1)
+		local fl = O.ns.followUpList
+		local line
+		for _, row in ipairs(fl and fl.rows or {}) do if row:IsShown() and row.data and row.data.name == who then line = row end end
+		check("follow-ups: the page lists the player and what to do", line and line.data.what == "Ask about Wednesdays" and line.data.by == O.ns.Me())
+		if line then line.handlers.OnClick(line, "LeftButton") end
+		check("follow-ups: a click opens it to change, with Done", box and box:IsShown() and box.edit:GetText() == "Ask about Wednesdays" and box.done:IsShown())
+		if box then box.done.handlers.OnClick(box.done) Run(1) end
+		check("follow-ups: Done takes it off the list", SO.FollowUp(who) == nil and #fl.list == 0 and SO.Note(who) == "Quiet on voice")
+		SO.SetNote(who, "") Run(1)
+		O.env.MenuUtil = nil
+		O.ns.TeamEditor.Open() Run(1)
 		-- Click the player, click the row: the player moves there
 		O.ns.TeamEditor.Click(from, "LeftButton")
 		O.ns.TeamEditor.Click(to, "LeftButton") Run(1)
@@ -4306,6 +4402,81 @@ do
 	A.ns.UI.Refresh() Run(1)
 	check("members friends: ticking a name in the picker adds the friend, and the column shows it", picker ~= nil and brom ~= nil
 		and A.ns.Share.Friends("Cira Vale")[1] == "Brom Ashdown" and Line("Cira Vale").friendsText == "Brom Ashdown", Line("Cira Vale") and Line("Cira Vale").friendsText)
+	A.ns.Share.SetFriends("Cira Vale", "") Run(10)
+	-- A search box on top: typing builds the menu again with the matching members only
+	local built
+	local function Build()
+		built = { boxes = {}, titles = {}, subs = 0 }
+		local r = {}
+		function r:CreateFrame()
+			local place = {}
+			function place:AddInitializer(fn) built.init = fn end
+			function place:AddResetter(fn) built.reset = fn end
+			built.search = place
+			return place
+		end
+		function r:CreateButton() built.subs = built.subs + 1 return Sub() end
+		function r:CreateTitle(text) built.titles[#built.titles + 1] = text end
+		function r:CreateDivider() end
+		function r:CreateCheckbox(label, on, flip) built.boxes[#built.boxes + 1] = { text = label:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""), on = on, flip = flip } end
+		rawget(picker, "menuSetup")(picker, r)
+	end
+	if picker then
+		rawset(picker, "IsMenuOpen", function() return true end)
+		rawset(picker, "GenerateMenu", function() Build() end)
+		Build()
+	end
+	local slot = A.env.CreateFrame("Frame")
+	local w, h
+	if built and built.init then w, h = built.init(slot) end
+	local edit = picker and picker.friendSearch and picker.friendSearch.edit
+	check("friends search: the picker opens with an empty search box on top, then the classes", built and built.search ~= nil and edit ~= nil
+		and edit:IsShown() and edit:GetText() == "" and w and h and built.subs > 1 and #built.boxes == 0, built and built.subs)
+	if edit then
+		edit:SetText("brom")
+		edit.handlers.OnTextChanged(edit, true)
+		if built.reset then built.reset() end
+		Run(1)
+	end
+	check("friends search: typing lists the matching members, none by class", built and built.subs == 0 and #built.boxes == 1 and built.boxes[1].text == "Brom Ashdown", built and #built.boxes)
+	if built and built.init then built.init(slot) end
+	check("friends search: the rebuilt menu keeps the text in the box", edit and edit:GetText() == "brom" and edit:IsShown())
+	if built and built.boxes[1] then built.boxes[1].flip() Run(10) end
+	check("friends search: a tick in the matches saves the friend", A.ns.Share.Friends("Cira Vale")[1] == "Brom Ashdown")
+	-- The menu's own rebuild: the box is put back by the initializer, as the game does
+	if picker and edit then
+		rawset(picker, "GenerateMenu", function() Build() if built.init then built.init(slot) end end)
+		edit:SetFocus() edit:SetText("brom") Run(1)
+		edit:SetFocus() edit:SetText("bro") Run(1)
+		check("friends search: typing keeps the keys in the box", built.subs == 0 and edit:HasFocus() and edit:GetText() == "bro")
+		-- The list row under the open menu now shows someone else: the search is still for whose menu it is
+		local pickRow
+		for _, row in ipairs(list.rows) do if row.friendsPick == picker then pickRow = row end end
+		local was = pickRow and pickRow.data
+		if pickRow then pickRow.data = { name = "Brom Ashdown" } end
+		edit:SetText("cira v") Run(1)
+		check("friends search: a row that scrolled to another member under the menu does not change whose friends they are", pickRow ~= nil and #built.boxes == 0
+			and built.titles[1] == "No one by that name")
+		if pickRow then pickRow.data = was end
+		edit:SetText("bro") Run(1)
+		-- As the box's X does: empty it and let go of the keys
+		edit:SetText("") edit:ClearFocus() Run(1)
+		check("friends search: the box's X brings the whole guild back and leaves the keys to the game", built.subs > 1 and edit:GetText() == ""
+			and not edit:HasFocus() and picker.friendSearch.text == "")
+		edit:SetFocus() edit:SetText("brom") Run(1)
+		edit:ClearFocus()
+		if built.init then built.init(slot) end
+		check("friends search: a redraw after a tick does not take the keys back", not edit:HasFocus() and edit:GetText() == "brom")
+		rawset(picker, "GenerateMenu", function() Build() end)
+	end
+	if edit then
+		edit:SetText("zzzz")
+		edit.handlers.OnTextChanged(edit, true)
+		Run(1)
+	end
+	check("friends search: no match says so", built and #built.boxes == 0 and built.titles[1] == "No one by that name", built and built.titles[1])
+	if picker then rawset(picker, "IsMenuOpen", nil) rawset(picker, "GenerateMenu", nil) Build() end
+	check("friends search: a menu opened again starts with an empty search", built and built.subs > 1 and picker.friendSearch.text == "")
 	A.ns.Share.SetFriends("Cira Vale", "") Run(10)
 	-- The shared filter puts such choices after its fixed ones, and its reset clears them too
 	A.env.WowStyle1FilterDropdownMixin = {}
