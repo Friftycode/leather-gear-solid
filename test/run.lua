@@ -4223,9 +4223,33 @@ do
 	for _, line in ipairs(lines) do if bare and line:find("^" .. bare .. ",") then bareLine = line end end
 	check("members export: a member with no place or spec has empty fields", bare ~= nil and bareLine == ("%s,%d,%s,,"):format(bare, A.ns.roster[bare].level, A.ns.roster[bare].rank),
 		tostring(bareLine))
+	box.edit:SetText(text .. "x")
 	box.edit.handlers.OnTextChanged(box.edit, true)
 	check("members export: typing in the box puts the list back", box.edit:GetText() == text)
+	box.edit:SetText("|cff0070dd|Hitem:1|h[A link]|h|r")
+	box.edit.handlers.OnTextChanged(box.edit, false)
+	check("members export: so does a link shift-clicked into it", box.edit:GetText() == text)
 	box:Hide()
+	-- A member in two teams has both places
+	local first, second = SA.TeamAdd(10), nil
+	SA.View(first)
+	SA.RaidPlayer(1, "Cira Vale")
+	second = SA.TeamAdd(10)
+	SA.View(second)
+	SA.RaidPlayer(7, "Cira Vale") Run(15)
+	list.export:GetScript("OnClick")(list.export) Run(1)
+	local both
+	for line in (box.edit:GetText() .. "\n"):gmatch("([^\n]*)\n") do if line:find("^Cira Vale,") then both = line end end
+	local names = {}
+	for _, team in ipairs(SA.Teams()) do
+		for i, row in ipairs(team.rows) do
+			if row.p == "Cira Vale" then names[#names + 1] = ("%s, Group %d, %s"):format(team.name, math.ceil(i / 5), row.r or "") end
+		end
+	end
+	check("members export: a member in two teams has each place, whichever team is looked at", #names >= 2 and both ~= nil
+		and both:find('"' .. table.concat(names, "; ") .. '"', 1, true) ~= nil, both)
+	box:Hide()
+	SA.TeamRemove(second) SA.TeamRemove(first) SA.View(nil) Run(10)
 	if not had then SA.RaidPlayer(3, nil) Run(15) end
 	SA.PlayerSpec("Cira Vale", "") Run(15)
 
@@ -4258,12 +4282,49 @@ do
 	list.ranks.picked["A Rank Nobody Has"] = true
 	A.ns.UI.Refresh() Run(1)
 	check("members filter: a rank nobody has any more is let go, not left hiding everyone", list.ranks.picked["A Rank Nobody Has"] == nil and #list.list >= 3, #list.list)
+	-- Friends: a column of names that opens the picker on a click
+	A.ns.Share.SetFriends("Cira Vale", "") Run(10)
+	A.ns.UI.Refresh() Run(1)
+	local function Line(name) for _, d in ipairs(list.list) do if d.name == name then return d end end end
+	check("members friends: none set says so", Line("Cira Vale") and Line("Cira Vale").friendsText == "None")
+	local picker
+	for _, row in ipairs(list.rows) do if row:IsShown() and row.data and row.data.name == "Cira Vale" then picker = row.friendsPick end end
+	local boxes = {}
+	local root = {}
+	local function Sub(text)
+		local sub = { CreateCheckbox = function(_, label, on, flip) boxes[#boxes + 1] = { text = label, on = on, flip = flip } end, SetScrollMode = function() end }
+		return sub
+	end
+	function root:CreateButton(text) return Sub(text) end
+	function root:CreateTitle() end
+	function root:CreateDivider() end
+	function root:CreateCheckbox(label, on, flip) boxes[#boxes + 1] = { text = label, on = on, flip = flip } end
+	if picker then rawget(picker, "menuSetup")(picker, root) end
+	local brom
+	for _, b in ipairs(boxes) do if b.text:find("Brom Ashdown", 1, true) then brom = b end end
+	if brom then brom.flip() Run(10) end
+	A.ns.UI.Refresh() Run(1)
+	check("members friends: ticking a name in the picker adds the friend, and the column shows it", picker ~= nil and brom ~= nil
+		and A.ns.Share.Friends("Cira Vale")[1] == "Brom Ashdown" and Line("Cira Vale").friendsText == "Brom Ashdown", Line("Cira Vale") and Line("Cira Vale").friendsText)
+	A.ns.Share.SetFriends("Cira Vale", "") Run(10)
 	-- The shared filter puts such choices after its fixed ones, and its reset clears them too
 	A.env.WowStyle1FilterDropdownMixin = {}
 	local state, extra = { x = false }, { on = true }
+	local plainMake, isDefault, reset = A.env.CreateFrame, nil, nil
+	A.env.CreateFrame = function(...)
+		local frame = plainMake(...)
+		rawset(frame, "SetIsDefaultCallback", function(_, fn) isDefault = fn end)
+		rawset(frame, "SetDefaultCallback", function(_, fn) reset = fn end)
+		return frame
+	end
 	local f = A.ns.UI.Filter(A.env.CreateFrame("Frame"), { { "x", "X", 10 } }, state, function() end, nil, {
 		menu = function(root) root:CreateCheckbox("Extra", function() return extra.on end, function() extra.on = not extra.on end) end,
+		plain = function() return not extra.on end,
+		reset = function() extra.on = nil end,
 	})
+	A.env.CreateFrame = plainMake
+	check("filter: a choice that changes, picked, lights the reset, and the reset unpicks it", isDefault and reset and not isDefault()
+		and (function() reset() return extra.on == nil and isDefault() end)())
 	local got = {}
 	rawget(f, "menuSetup")(f, { CreateCheckbox = function(_, text) got[#got + 1] = text end })
 	check("filter: choices that change come after the fixed ones", table.concat(got, ",") == "X,Extra", table.concat(got, ","))

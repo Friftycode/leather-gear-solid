@@ -671,6 +671,50 @@ do
 		return team and picked and team.rows[picked]
 	end
 
+	-- The friends picker, here and on the Members page: a box per member, grouped by class, the friends
+	-- already picked on top. Ticking saves at once and leaves the menu open.
+	local function FriendsMenu(root, who)
+		local function Is(name) return function() for _, have in ipairs(Share.Friends(who)) do if have == name then return true end end return false end end
+		local function Flip(name)
+			return function()
+				Share.ToggleFriend(who, name)
+				UI.Refresh()
+				return MenuResponse and MenuResponse.Refresh or nil
+			end
+		end
+		local function Box(menu, name) menu:CreateCheckbox(Painted({ name }), Is(name), Flip(name)) end
+		-- In the order of when the menu opened, so boxes do not jump while ticking
+		local picked = {}
+		for i, name in ipairs(Share.Friends(who)) do picked[i] = name end
+		table.sort(picked)
+		if #picked > 0 then
+			if root.CreateTitle then root:CreateTitle("Friends now") end
+			for _, name in ipairs(picked) do Box(root, name) end
+			if root.CreateDivider then root:CreateDivider() end
+		end
+		local byClass = {}
+		for name in pairs(ns.roster) do
+			if name ~= who then
+				local class = Store.ClassOf(name) or "Other"
+				byClass[class] = byClass[class] or {}
+				table.insert(byClass[class], name)
+			end
+		end
+		local classes = {}
+		for _, class in ipairs(ns.CLASSES) do classes[#classes + 1] = class end
+		classes[#classes + 1] = "Other"
+		for _, class in ipairs(classes) do
+			local names = byClass[class]
+			if names then
+				table.sort(names)
+				local sub = root:CreateButton(("%s (%d)"):format(class, #names))
+				if sub.SetScrollMode then sub:SetScrollMode(400) end
+				for _, name in ipairs(names) do Box(sub, name) end
+			end
+		end
+	end
+	ns.FriendsMenu = FriendsMenu
+
 	local function Refresh()
 		local g, rows, signed = ns.G(), {}, 0
 		local teams, main, stamp = Store.Teams()
@@ -1305,44 +1349,7 @@ do
 			local row = Row()
 			local who = row and row.p
 			if not who then return end
-			local function Is(name) return function() for _, have in ipairs(Share.Friends(who)) do if have == name then return true end end return false end end
-			local function Flip(name)
-				return function()
-					Share.ToggleFriend(who, name)
-					UI.Refresh()
-					return MenuResponse and MenuResponse.Refresh or nil
-				end
-			end
-			local function Box(menu, name) menu:CreateCheckbox(Painted({ name }), Is(name), Flip(name)) end
-			-- In the order of when the menu opened, so boxes do not jump while ticking
-			local picked = {}
-			for i, name in ipairs(Share.Friends(who)) do picked[i] = name end
-			table.sort(picked)
-			if #picked > 0 then
-				if root.CreateTitle then root:CreateTitle("Friends now") end
-				for _, name in ipairs(picked) do Box(root, name) end
-				if root.CreateDivider then root:CreateDivider() end
-			end
-			local byClass = {}
-			for name in pairs(ns.roster) do
-				if name ~= who then
-					local class = Store.ClassOf(name) or "Other"
-					byClass[class] = byClass[class] or {}
-					table.insert(byClass[class], name)
-				end
-			end
-			local classes = {}
-			for _, class in ipairs(ns.CLASSES) do classes[#classes + 1] = class end
-			classes[#classes + 1] = "Other"
-			for _, class in ipairs(classes) do
-				local names = byClass[class]
-				if names then
-					table.sort(names)
-					local sub = root:CreateButton(("%s (%d)"):format(class, #names))
-					if sub.SetScrollMode then sub:SetScrollMode(400) end
-					for _, name in ipairs(names) do Box(sub, name) end
-				end
-			end
+			FriendsMenu(root, who)
 			if root.CreateDivider then root:CreateDivider() end
 			root:CreateButton("Type names ...", function() change:Click() end)
 		end, function() return "Pick friends" end)
@@ -1512,7 +1519,8 @@ do
 	local toggles = { online = false, cap = false, nospec = false, team = false }
 	-- The guild ranks picked in the filter, by name: none picked shows every rank
 	local ranks = {}
-	local SPEC_W = 170
+	local rankButton -- the filter, whose reset mark follows the ranks picked
+	local SPEC_W, FRIENDS_W = 136, 150
 
 	-- Team, raid group (five rows each) and role
 	local function Place(at)
@@ -1546,9 +1554,12 @@ do
 		-- A rank picked that nobody has any more, renamed or emptied, would hide everyone
 		local _, have = Ranks()
 		if next(ns.roster) then
+			local dropped = false
 			for rank in pairs(ranks) do
-				if not have[rank] then ranks[rank] = nil end
+				if not have[rank] then ranks[rank], dropped = nil, true end
 			end
+			-- The filter's reset mark goes with it
+			if dropped and rankButton and type(rankButton.ValidateResetState) == "function" then pcall(rankButton.ValidateResetState, rankButton) end
 		end
 		local byRank = next(ranks) ~= nil
 		for name, m in pairs(ns.roster) do
@@ -1561,9 +1572,11 @@ do
 				and (not toggles.nospec or not spec) and (not toggles.team or at) and (not byRank or ranks[m.rank or ""])
 				and (find == "" or name:lower():find(find, 1, true) or (m.rank or ""):lower():find(find, 1, true)
 					or (class or ""):lower():find(find, 1, true) or (spec or ""):lower():find(find, 1, true)) then
+				local friends = Share.Friends(name)
 				rows[#rows + 1] = {
 					name = name, player = name, level = m.level, rank = m.rank or "", rankIndex = m.rankIndex or 99,
 					online = m.online, class = class, spec = spec, specText = spec or "No spec", place = place,
+					friendsText = friends[1] and table.concat(friends, ", ") or "None",
 				}
 			end
 		end
@@ -1603,9 +1616,18 @@ do
 		return v
 	end
 
-	-- Every member, whatever the filter shows, in the list's order: rank, then name
+	-- Every member, whatever the filter shows, in the list's order: rank, then name. A member in more
+	-- than one team has each place, in the teams' order, whichever team this officer is looking at.
 	local function Export()
-		local placed, all = Store.Placed(), {}
+		local places, all = {}, {}
+		for _, team in ipairs(Store.Teams()) do
+			for i, row in ipairs(team.rows or {}) do
+				if row.p then
+					places[row.p] = places[row.p] or {}
+					table.insert(places[row.p], Place({ team = team.name, at = i, role = row.r }))
+				end
+			end
+		end
 		for name, m in pairs(ns.roster) do all[#all + 1] = { name = name, m = m } end
 		table.sort(all, function(a, b)
 			local ra, rb = a.m.rankIndex or 99, b.m.rankIndex or 99
@@ -1614,9 +1636,11 @@ do
 		end)
 		local lines = { "name,lvl,rank,raidteam,spec" }
 		for _, e in ipairs(all) do
-			lines[#lines + 1] = table.concat({ Field(e.name), Field(e.m.level), Field(e.m.rank), Field(Place(placed[e.name])), Field(Share.SpecOf(e.name)) }, ",")
+			lines[#lines + 1] = table.concat({ Field(e.name), Field(e.m.level), Field(e.m.rank), Field(table.concat(places[e.name] or {}, "; ")),
+				Field(Share.SpecOf(e.name)) }, ",")
 		end
-		UI.CopyText(("All %d members"):format(#all), table.concat(lines, "\n"), "Press Ctrl+C to copy, then paste it into a spreadsheet.")
+		UI.CopyText(("All %d members"):format(#all), table.concat(lines, "\n"),
+			"Ctrl+C copies it. In a spreadsheet, split it into columns by comma.")
 	end
 
 	-- The specs of the member's class, else of every class
@@ -1638,6 +1662,7 @@ do
 		toggles.chips = {}
 		local choices = { { "nospec", "Without a spec", 104 }, { "team", "In a raid team", 100 }, { "online", "Online only", 90 }, { "cap", "Level " .. ns.LEVEL_CAP, 70 } }
 		local filter = UI.Filter(page, choices, toggles, UI.Refresh, nil, rankFilter)
+		rankButton = filter
 		local after = PAD + 204
 		if filter then
 			filter:SetPoint("LEFT", search, "RIGHT", 8, 0)
@@ -1670,14 +1695,26 @@ do
 			{ key = "cls", title = "", w = 16, class = true },
 			{ key = "player", title = "Name" },
 			{ key = "level", title = "Lvl", w = 22, align = "RIGHT", color = C.sec },
-			{ key = "rank", title = "Rank", w = 100, color = C.sec },
-			{ key = "place", title = "Raid team", w = 180, color = C.sec },
+			{ key = "rank", title = "Rank", w = 90, color = C.sec },
+			{ key = "place", title = "Raid team", w = 150, color = C.sec },
 			{ key = "specText", title = "Spec", w = SPEC_W },
+			{ key = "friendsText", title = "Friends", w = FRIENDS_W },
 		}, 26, {
 			own = true, empty = "Nobody matches. The guild list may still be loading.",
 			build = function(row)
 				row.dot = UI.Dot(row, 12)
 				row.crown = UI.Crown(row, "player")
+				-- Friends, cut short when many; a click opens the picker to add or take away
+				row.friendsPick = ns.FriendsMenu and UI.Dropdown(row, FRIENDS_W, function(root)
+					if row.data then ns.FriendsMenu(root, row.data.name) end
+				end, function()
+					return row.data and row.data.friendsText or ""
+				end)
+				if row.friendsPick then
+					row.friendsPick:SetPoint("LEFT", row.xs.friendsText - 2, 0)
+					row.friendsPick:SetHeight(22)
+					row.cells.friendsText:Hide()
+				end
 				row.specPick = UI.Dropdown(row, SPEC_W, function(root)
 					if row.data then SpecMenu(root, row.data) end
 				end, function()
@@ -1711,6 +1748,7 @@ do
 				row.dot:Set(d.online)
 				row.crown:Set(d.name)
 				row.cells.player:SetTextColor(ns.ClassColor(d.name))
+				if row.friendsPick then row.friendsPick:Relabel() end
 				if row.specPick then
 					row.specPick:Relabel()
 				elseif row.specEdit:HasFocus() and row.specEdit.who and row.specEdit.who ~= d.name then

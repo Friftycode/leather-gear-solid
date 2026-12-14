@@ -851,7 +851,8 @@ function UI.Copy(title, link, note)
 end
 
 -- Text of many lines to copy, as a list for a spreadsheet: all of it selected in a box that scrolls.
--- Typing in it puts the text back, so the whole of it is what gets copied.
+-- Anything that changes it, typing or a shift-clicked link, puts the text back, and a click keeps it
+-- all selected, so the whole of it is what gets copied.
 local copyText
 function UI.CopyText(title, text, note)
 	if not copyText then
@@ -866,13 +867,21 @@ function UI.CopyText(title, text, note)
 		copyText.title:SetPoint("TOPLEFT", 16, -12)
 		local edit, box = UI.NoteArea(copyText, 528, 20, "", 0)
 		box:SetPoint("TOPLEFT", 16, -38)
-		edit:HookScript("OnTextChanged", function(self, user)
-			if user and copyText.text then
+		local function All(self)
+			self:SetCursorPosition(0)
+			self:HighlightText()
+		end
+		edit:HookScript("OnTextChanged", function(self)
+			if copyText.text and self:GetText() ~= copyText.text then
 				self:SetText(copyText.text)
-				self:HighlightText()
+				All(self)
 			end
 		end)
-		edit:HookScript("OnEditFocusGained", function(self) self:HighlightText() end)
+		edit:HookScript("OnEditFocusGained", All)
+		edit:HookScript("OnMouseUp", All)
+		-- The top stays in view: the caret is not followed in a box nobody types in
+		edit:SetScript("OnCursorChanged", nil)
+		copyText.All = All
 		edit:SetScript("OnEscapePressed", function() copyText:Hide() end)
 		copyText.edit = edit
 		copyText.note = UI.Note(copyText, "", C.sec)
@@ -893,7 +902,7 @@ function UI.CopyText(title, text, note)
 	copyText:Raise()
 	copyText.edit:SetText(text)
 	copyText.edit:SetFocus()
-	copyText.edit:HighlightText()
+	copyText.All(copyText.edit)
 end
 
 function UI.Confirm(question, detail, yes, onYes)
