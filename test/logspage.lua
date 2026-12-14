@@ -114,6 +114,8 @@ O.ns.db.ui.logs = O.ns.db.ui.logs or {}
 local st, ui = P.State(), O.ns.db.ui.logs
 local lists = P.Lists()
 local strip, chips = P.Strip()
+-- The pane's width: the page's own, the fight being picked from a dropdown over it
+local PANE = P.Width()
 -- r: a pull, nil for the whole raid. set: saved page settings. who: a player's abilities.
 local function Show(r, view, set, who)
 	st.raid, st.fight, st.pick, st.player, st.back, st.death = nil, r and r.id or "all", r, who, nil, nil
@@ -157,7 +159,7 @@ end
 local views, n = P.ViewChips(), 0
 for _ in pairs(views.buttons) do n = n + 1 end
 check("logspage: eight view chips filling the pane, Players after Summary and no Interrupts", n == 8 and views.buttons.players ~= nil and views.buttons.interrupts == nil
-	and views.buttons.players.points[1][4] == rawget(views.buttons.summary, "w") and rawget(views, "w") == 552, n)
+	and views.buttons.players.points[1][4] == rawget(views.buttons.summary, "w") and rawget(views, "w") == PANE and PANE == O.ns.UI.CONTENT_W - 1, n)
 
 -- Healing counted once
 Show(kill, "healing", { healing = "all" })
@@ -251,7 +253,7 @@ Show(kill, "damage", { damage = "all" })
 check("logspage: damage on all targets at first, with the three target chips", chips.bosses:IsShown() and not chips.damage:IsShown() and chips.bosses.buttons.all.lit
 	and Names(lists.meter) == "Tor Vik,Olga Strand,Ulla Ek,Pia Dal,Mia Berg" and Strip() == "Total 455.0k, 2,275 per second.", Strip())
 local textW = rawget(strip.text, "w")
-check("logspage: the strip's text stops short of its chips", chips.bosses.width == 252 and 2 + textW + 8 + chips.bosses.width <= 552, textW)
+check("logspage: the strip's text stops short of its chips", chips.bosses.width == 252 and 2 + textW + 8 + chips.bosses.width <= PANE, textW)
 Show(kill, "damage", { damage = "enemies" })
 local foes = lists.enemies.list
 check("logspage: By enemy lists each enemy, a skull for the boss", lists.enemies:IsShown() and not lists.meter:IsShown() and #foes == 2 and foes[1].enemy == "Chillhowl"
@@ -362,7 +364,7 @@ end
 local spots, inside = {}, true
 for _, f in ipairs({ tiles[1], tiles[2], tiles[3], sm.damage, sm.healing, sm.taken, sm.deaths, sm.you, sm.team, sm.hint }) do spots[#spots + 1] = Spot(f) end
 for i, a in ipairs(spots) do
-	if a.x < 0 or a.y < 0 or a.x + a.w > 552 or a.y + a.h > rawget(sm, "h") then inside = false end
+	if a.x < 0 or a.y < 0 or a.x + a.w > PANE or a.y + a.h > rawget(sm, "h") then inside = false end
 	for j = i + 1, #spots do
 		local b = spots[j]
 		if a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h then inside = false end
@@ -383,9 +385,9 @@ local fits = true
 for _, t in ipairs({ lists.players, lists.enemies, lists.avoid, lists.meter }) do
 	for _, cell in pairs(t.rows[1].cells) do
 		local x, w = cell.points[1][4], rawget(cell, "w") or 0
-		if x < 0 or x + w > 552 - 10 then fits = false end
+		if x < 0 or x + w > PANE - 10 then fits = false end
 	end
-	if rawget(t, "w") ~= 552 then fits = false end
+	if rawget(t, "w") ~= PANE then fits = false end
 end
 check("logspage: every column of the lists sits inside the pane", fits)
 
@@ -410,54 +412,98 @@ O.ns.UI.Refresh() Run(1)
 local fights, watch = P.Fights()
 local function Order()
 	local out = {}
-	for _, d in ipairs(fights.list) do
+	for _, d in ipairs(fights.items()) do
 		out[#out + 1] = d.heading and ("[" .. d.heading .. ": " .. d.headingNote .. "]") or (d.text .. ((d.result or "") ~= "" and (" " .. d.result) or ""))
 	end
 	return table.concat(out, ", ")
 end
 local function Item(text)
-	for _, d in ipairs(fights.list) do
+	for _, d in ipairs(fights.items()) do
 		if d.text == text then return d end
 	end
 end
-local function RowOf(text)
-	for _, row in ipairs(fights.rows) do
-		if row:IsShown() and row.data and (row.data.text == text or row.data.heading == text) then return row end
+-- The fight dropdown opened: its titles, lines and entries in order
+local function Menu()
+	local out, root = {}, {}
+	function root:CreateTitle(text) out[#out + 1] = { kind = "title", text = text } end
+	function root:CreateDivider() out[#out + 1] = { kind = "line", text = "" } end
+	function root:CreateRadio(text, on, pick)
+		local e = { kind = "entry", text = text, on = on, pick = pick }
+		out[#out + 1] = e
+		return { SetTooltip = function(_, fn) e.tip = fn end }
+	end
+	rawget(fights.pick, "menuSetup")(fights.pick, root)
+	return out
+end
+-- The first entry that begins with text
+local function Entry(text)
+	for _, e in ipairs(Menu()) do
+		local plain = Plain(e.text)
+		if e.kind == "entry" and (plain == text or plain:sub(1, #text + 2) == text .. "  ") then return e end
 	end
 end
-local function Bar(text)
-	local row = RowOf(text)
-	return row and row.reach:IsShown() and rawget(row.reach, "w") or 0
-end
 local function Pick(text)
-	local row = RowOf(text)
-	row:GetScript("OnClick")(row, "LeftButton") Run(1)
+	Entry(text).pick() Run(1)
 end
-check("logspage: a boss pulled more than once gets a heading, its pulls by number and a row for all of them, with trash and the whole raid last",
+-- What an entry's tooltip says, after its title
+local function MenuTip(e)
+	local lines = {}
+	if e and e.tip then e.tip({ SetText = function() end, AddLine = function(_, text) lines[#lines + 1] = text end }) end
+	return lines
+end
+check("logspage: a boss pulled more than once gets a heading, its pulls by number and an entry for all of them, with trash and the whole raid last",
 	Order() == "Amethrax Kill, [Khalith: killed on pull 4], Pull 1 40%, Pull 2 8.0%, Pull 3 ?, Pull 4 Kill, All 4 pulls, Bandalar Wipe, Trash, Whole raid", Order())
 O.ns.db.bossNames = { [ame.e] = "Amethrax Here" }
 O.ns.UI.Refresh() Run(1)
 check("logspage: a boss goes by the name this client knows it by, whatever language the record came in", Item("Amethrax Here") ~= nil and Item("Amethrax") == nil, Order())
 O.ns.db.bossNames = nil
 O.ns.UI.Refresh() Run(1)
-check("logspage: the page opens on the newest pull by start time, not on the last boss row", st.fight == k4.id and P.Current().item.fight == k4)
-check("logspage: a pull's row gives its length and when it began, and the row for all of them how they went",
+check("logspage: the page opens on the newest pull by start time, not on the last boss entry", st.fight == k4.id and P.Current().item.fight == k4)
+check("logspage: a pull's entry gives its length and when it began, and the entry for all of them how they went",
 	Item("Pull 1").textSub == "3:20, " .. os.date("%H:%M", k1.a) and Item("Amethrax").textSub == "5:53, " .. os.date("%H:%M", ame.a)
 	and Item("All 4 pulls").textSub == "1 kill, 3 wipes, 13:20" and Item("Trash").textSub == "3 pulls, 5:00", Item("All 4 pulls").textSub)
-local head = RowOf("Khalith")
-check("logspage: the heading names the boss, with how its pulls went under it, and cannot be picked", head and head.head:GetText() == "Khalith" and head.headNote:GetText() == "killed on pull 4"
-	and head.headNote.points[1][4] == 12 and head.headNote.points[1][5] == -7 and rawget(head.head, "w") == 214 - 34 and not head.reach:IsShown())
-if head then head:GetScript("OnClick")(head, "LeftButton") Run(1) end
-check("logspage: clicking the heading changes nothing", head ~= nil and st.fight == k4.id)
-check("logspage: the bar under a pull shows how far it got: all the way and green for a kill", Bar("Pull 4") == 192 and Bar("Amethrax") == 192 and Item("Pull 4").reachRGB == O.ns.UI.C.good,
-	Bar("Pull 4"))
-check("logspage: amber for a wipe, brighter at ten percent or less, none while the boss's health is not known", Bar("Pull 1") == 115 and Item("Pull 1").reachAlpha == 0.45
-	and Bar("Pull 2") == 177 and Item("Pull 2").reachAlpha == 0.9 and Item("Pull 2").reachRGB == O.ns.UI.C.amber and Bar("Pull 3") == 0 and Bar("Bandalar") == 0 and Bar("All 4 pulls") == 0,
-	Bar("Pull 1") .. "/" .. Bar("Pull 2"))
-check("logspage: the bar stays inside its row", RowOf("Pull 4").reach.points[1][4] + 192 <= 214 - 10)
-said = Tip(RowOf("Pull 3"))
+check("logspage: the fight is picked from a dropdown, its name on it, with a step to each side", fights.pick ~= nil and fights.pick:IsShown() and fights.prev:IsShown() and fights.next:IsShown())
+local kinds = {}
+for _, e in ipairs(Menu()) do kinds[#kinds + 1] = e.kind == "entry" and Plain(e.text):match("^(%S+)") or e.kind end
+check("logspage: the dropdown starts with the raid's tally, a line between the groups, each boss pulled more than once under its heading",
+	table.concat(kinds, ",") == "title,line,Amethrax,line,title,Pull,Pull,Pull,Pull,All,line,Bandalar,line,Trash,Whole" and Menu()[1].text == "2 kills, 4 wipes",
+	table.concat(kinds, ","))
+local menu = Menu()
+check("logspage: the heading names the boss with how its pulls went, and cannot be picked", menu[5].kind == "title" and Plain(menu[5].text) == "Khalith  killed on pull 4" and menu[5].pick == nil)
+check("logspage: an entry gives the pull, how it went and when: a kill in green, a wipe's health left in amber, a muted question mark while it is not known",
+	Plain(Entry("Pull 1").text) == "Pull 1  40%  3:20, " .. os.date("%H:%M", k1.a) and Entry("Pull 4").text:find("|cff4dd959Kill|r", 1, true) ~= nil
+	and Entry("Pull 1").text:find("|cffff993340%|r", 1, true) ~= nil and Entry("Pull 3").text:find("|cff948a78?|r", 1, true) ~= nil
+	and Plain(Entry("All 4 pulls").text) == "All 4 pulls  1 kill, 3 wipes, 13:20", Entry("Pull 1").text)
+check("logspage: the pull shown is the one checked", Entry("Pull 4").on() and not Entry("Pull 1").on())
+said = MenuTip(Entry("Pull 3"))
 check("logspage: a question mark says when the boss's health becomes known", said[1] == "Boss health is known after the guild's first kill.", said[1])
-check("logspage: and a pull alone on its boss, as a wipe, says so too", Tip(RowOf("Bandalar"))[1] == "Boss health is known after the guild's first kill." and Tip(RowOf("Pull 2"))[1] == nil)
+check("logspage: and a pull alone on its boss, as a wipe, says so too", MenuTip(Entry("Bandalar"))[1] == "Boss health is known after the guild's first kill." and MenuTip(Entry("Pull 2"))[1] == nil)
+-- A long menu opens scrolled to the fight shown: where it is among all the menu's lines
+do
+	local menu, at = Menu(), nil
+	for i, e in ipairs(menu) do
+		if e.kind == "entry" and e.on() then at = i end
+	end
+	local asked
+	local box = { IsShown = function() return true end, ScrollToElementDataIndex = function(_, i, align) asked = { i, align } end }
+	fights.scroll({ menu = { ScrollBox = box } })
+	check("logspage: the dropdown opens scrolled to the fight shown, centred", at ~= nil and fights.at() == at and asked and asked[1] == at and asked[2] == 0.5, tostring(at) .. "/" .. tostring(fights.at()))
+	asked = nil
+	box.IsShown = function() return false end
+	fights.scroll({ menu = { ScrollBox = box } })
+	fights.scroll({})
+	check("logspage: a short menu, or none open, is left alone", asked == nil)
+end
+-- The steps go through the entries in the dropdown's order, past the headings
+local function Step(b) b:GetScript("OnClick")(b) Run(1) end
+Pick("Pull 1")
+Step(fights.next)
+check("logspage: the step after goes to the next entry", st.fight == k2.id)
+Step(fights.prev)
+Step(fights.prev)
+check("logspage: and the step before past the heading to the boss before", st.fight == ame.id and fights.prev.disabled == true and fights.next.disabled ~= true)
+Pick("Whole raid")
+check("logspage: there is no step after the last entry", st.fight == "all" and fights.next.disabled == true and fights.prev.disabled ~= true)
 local title = P.Title()
 Pick("Pull 2")
 check("logspage: a pull of a boss pulled more than once is titled with its number", st.fight == k2.id and title:GetText() == "Khalith, pull 2", title:GetText())
@@ -523,7 +569,7 @@ local o1, o2, o3, o4, o5 = Ony(5000, 0, 3022124), Ony(4600, 0, 4000000), Ony(420
 O.ns.G().logs = Held(o1, o2)
 st.raid, st.fight, st.pick, st.player, st.back, st.newest = nil, nil, nil, nil, nil, nil
 O.ns.UI.Refresh() Run(1)
-check("logspage: a wipe's row gives the phase it ended in, where the boss has phases", st.fight == o2.id and Item("Pull 1").textSub == "3:20, " .. os.date("%H:%M", o1.a) .. ", phase 2"
+check("logspage: a wipe's entry gives the phase it ended in, where the boss has phases", st.fight == o2.id and Item("Pull 1").textSub == "3:20, " .. os.date("%H:%M", o1.a) .. ", phase 2"
 	and Item("Pull 1").result == "50%", Item("Pull 1").textSub)
 O.ns.G().logs = Held(o1, o2, o3)
 O.ns.UI.Refresh() Run(1)
@@ -545,24 +591,26 @@ local plain, here = L.Pending, L.Here
 L.Pending = function() return 1 end
 L.Here = function() return false end
 O.ns.UI.Refresh() Run(1)
-check("logspage: a pull being read shows no row on a raid you are not in", not fights.list[#fights.list].reading)
+local function LastLine()
+	local menu = Menu()
+	return menu[#menu]
+end
+check("logspage: a pull being read on a raid you are not in says nothing", not fights.reading:IsShown() and Plain(LastLine().text) ~= "Reading the last pull...")
 L.Here = function() return true end
 O.ns.UI.Refresh() Run(1)
-local last = fights.list[#fights.list]
-local reading = RowOf("Reading the last pull...")
-check("logspage: while a pull waits for its numbers, a muted last row says so", last.reading and last.text == "Reading the last pull..." and reading ~= nil
-	and not reading.cells.icon:IsShown() and not reading.reach:IsShown() and not reading.mark:IsShown() and reading.cells.result:GetText() == "")
-if reading then reading:GetScript("OnClick")(reading, "LeftButton") Run(1) end
-check("logspage: it cannot be picked", reading ~= nil and st.fight == o5.id)
-local was = fights.list[#fights.list].reading
+local last = LastLine()
+check("logspage: while a pull waits for its numbers, a muted note beside the steps says so, and the dropdown ends with it", fights.reading:IsShown()
+	and fights.reading:GetText() == "Reading the last pull..." and last.kind == "title" and last.text == "|cff948a78Reading the last pull...|r")
+check("logspage: it cannot be picked, and the pull shown stays", last.pick == nil and st.fight == o5.id)
+local was = fights.reading:IsShown()
 L.Pending = function() return 0 end
 watch:GetScript("OnUpdate")(watch, 1.2) Run(1)
-check("logspage: the row goes once the pull is read, the page looking by itself", was and not fights.list[#fights.list].reading)
+check("logspage: the note goes once the pull is read, the page looking by itself", was and not fights.reading:IsShown() and Plain(LastLine().text) ~= "Reading the last pull...")
 L.Pending = function() return 1 end
 watch:GetScript("OnUpdate")(watch, 0.5) Run(1)
-local early = fights.list[#fights.list].reading
+local early = fights.reading:IsShown()
 watch:GetScript("OnUpdate")(watch, 0.6) Run(1)
-check("logspage: and comes back within a second of a pull starting to wait", not early and fights.list[#fights.list].reading)
+check("logspage: and comes back within a second of a pull starting to wait", not early and fights.reading:IsShown())
 L.Pending, L.Here = plain, here
 O.ns.UI.Refresh() Run(1)
 
@@ -748,7 +796,7 @@ do
 	local fits, bottom = true, 0
 	for _, tile in ipairs(tiles) do
 		local p = tile.points[1]
-		if p[4] < 0 or p[4] + rawget(tile, "w") > 552 or -p[5] + rawget(tile, "h") > card.lines[1].points[1][5] * -1 then fits = false end
+		if p[4] < 0 or p[4] + rawget(tile, "w") > PANE or -p[5] + rawget(tile, "h") > card.lines[1].points[1][5] * -1 then fits = false end
 	end
 	for _, line in ipairs(card.lines) do
 		if line:IsShown() then bottom = math.max(bottom, -line.points[1][5] + rawget(line, "h")) end
@@ -757,11 +805,11 @@ do
 	if bottom > abY or abY + rawget(card.abilities, "h") > rawget(card, "h") or -card.points[1][5] + rawget(card, "h") > 62 + 371 then fits = false end
 	for _, cell in pairs(card.abilities.rows[1].cells) do
 		local x, w = cell.points[1][4], rawget(cell, "w") or 0
-		if x < 0 or x + w > 552 - 10 then fits = false end
+		if x < 0 or x + w > PANE - 10 then fits = false end
 	end
 	local textX, textW = strip.text.points[1][4], rawget(strip.text, "w")
 	check("logspage: the card fits the pane, nothing overlapping, its strip clear of its tabs", fits and #card.lines == 3 and bottom <= abY and textX == 70
-		and textX + textW + 8 + strip.tabs.width <= 552 and rawget(strip.sub, "w") == textW and strip.tabs.width == 210, textW)
+		and textX + textW + 8 + strip.tabs.width <= PANE and rawget(strip.sub, "w") == textW and strip.tabs.width == 210, textW)
 
 	-- Deaths: the cause, the hit, how long the fall took and the damage in it
 	Show(g3, "deaths")
@@ -774,14 +822,14 @@ do
 	fits = true
 	for _, cell in pairs(lists.deaths.rows[1].cells) do
 		local x, w = cell.points[1][4], rawget(cell, "w") or 0
-		if x < 0 or x + w > 552 - 10 then fits = false end
+		if x < 0 or x + w > PANE - 10 then fits = false end
 	end
 	check("logspage: the seven columns fit the pane", fits and lists.deaths.heads.at:GetText() == "Time" and lists.deaths.heads.over:GetText() == "Over"
 		and lists.deaths.heads.taken:GetText() == "Taken")
 
 	-- The cutoff, Auto at first: the second death began the wipe on this 10-man pull
 	check("logspage: a wipe has the cutoff chips, Auto at first, dimming the deaths after it", cuts:IsShown() and cuts.width == 192 and cuts.buttons.auto.lit and Late() == "--xxx"
-		and Strip() == "5 deaths. Those after the 2nd are dimmed." and 2 + rawget(strip.text, "w") + 8 + cuts.width <= 552, Late() .. " " .. Strip())
+		and Strip() == "5 deaths. Those after the 2nd are dimmed." and 2 + rawget(strip.text, "w") + 8 + cuts.width <= PANE, Late() .. " " .. Strip())
 	cuts.buttons["3"]:GetScript("OnClick")() Run(1)
 	check("logspage: 3 dims those after the third", ui.cut == "3" and cuts.buttons["3"].lit and Late() == "---xx" and Strip() == "5 deaths. Those after the 3rd are dimmed.", Late())
 	ui.view = "why"
@@ -828,7 +876,7 @@ do
 	check("logspage: a line where health rose between two hits, by about how much", rc.heals[1]:IsShown() and rc.heals[1]:GetText() == "About 600 healed, up to 96%"
 		and not rc.heals[2]:IsShown() and rc.heals[1].points[1][5] == -(22 + 24) and rc.rows[2].points[1][5] == -(22 + 24 + 14), rc.heals[1]:GetText())
 	check("logspage: each hit's bar runs from the health left after it, then in red what it took", rawget(rc.rows[1].left, "w") == 64 and rawget(rc.rows[1].took, "w") == 12
-		and rc.rows[1].took.points[1][4] == 472 + 64 and not rc.rows[4].left:IsShown() and rawget(rc.rows[4].took, "w") == 23 and rc.rows[4].took:IsShown())
+		and rc.rows[1].took.points[1][4] == PANE - 80 + 64 and not rc.rows[4].left:IsShown() and rawget(rc.rows[4].took, "w") == 23 and rc.rows[4].took:IsShown())
 	check("logspage: and a footer for the fall", rc.foot:GetText() == "From 96% to dead in 1.8 s." and rc.cause:GetText() == ""
 		and rc.note:GetText() == "Health after each hit is worked out from the killing blow.", rc.foot:GetText())
 	check("logspage: Report posts the pinned death", Said():find("Pia Dal died at 0:48, from 96% in 1.8 s, Grimtusk (wipe, 1:40): Frostbolt 800, Fireball 1,200, Fireball 1,500, Shadow Bolt Volley 2,000 (500 overkill)", 1, true) ~= nil)
@@ -844,7 +892,7 @@ do
 		local y = -rc.note.points[1][5]
 		if y + 14 > rawget(rc, "h") then inside = false end
 		for _, r in ipairs(rc.rows) do
-			if r:IsShown() and (r.track.points[1][4] + rawget(r.track, "w") > 552 or r.tag.points[1][4] + rawget(r.tag, "w") > r.before.points[1][4]) then inside = false end
+			if r:IsShown() and (r.track.points[1][4] + rawget(r.track, "w") > PANE or r.tag.points[1][4] + rawget(r.tag, "w") > r.before.points[1][4]) then inside = false end
 		end
 	end
 	check("logspage: and the first none before it; every recap fits the pane", P.Current().death == 1 and strip.prev.disabled == true and inside)

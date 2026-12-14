@@ -206,7 +206,7 @@ ns.SPECS = {
 	Shaman = { "Elemental", "Enhancement", "Restoration" },
 	Mage = { "Arcane", "Fire", "Frost" },
 	Warlock = { "Affliction", "Demonology", "Destruction" },
-	Druid = { "Balance", "Feral", "Offspec Tank", "Restoration" },
+	Druid = { "Balance", "Feral", "Feral Tank", "Offspec Tank", "Restoration" },
 }
 
 local function Letters(text)

@@ -321,7 +321,9 @@ end
 
 -- The game's Filter button. choices: { { key, label } }, ticked in state; defaults ticked at start.
 -- Returns nil on a client without that button, where chips do the job.
-function UI.Filter(parent, choices, state, onChange, defaults)
+-- more: choices that change, as a guild's ranks: menu(root) adds them, plain() says none is picked and
+-- reset() unpicks them
+function UI.Filter(parent, choices, state, onChange, defaults, more)
 	if not WowStyle1FilterDropdownMixin then return nil end
 	local ok, b = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1FilterDropdownTemplate")
 	if not ok or not b then return nil end
@@ -330,7 +332,7 @@ function UI.Filter(parent, choices, state, onChange, defaults)
 		for _, choice in ipairs(choices) do
 			if (state[choice[1]] == true) ~= (defaults[choice[1]] == true) then return false end
 		end
-		return true
+		return not (more and more.plain) or more.plain()
 	end
 	local filled = type(b.SetupMenu) == "function" and pcall(b.SetupMenu, b, function(_, root)
 		for _, choice in ipairs(choices) do
@@ -339,6 +341,7 @@ function UI.Filter(parent, choices, state, onChange, defaults)
 				onChange()
 			end)
 		end
+		if more and more.menu then more.menu(root) end
 	end)
 	if not filled then
 		b:Hide()
@@ -348,6 +351,7 @@ function UI.Filter(parent, choices, state, onChange, defaults)
 		pcall(b.SetIsDefaultCallback, b, Plain)
 		pcall(b.SetDefaultCallback, b, function()
 			for _, choice in ipairs(choices) do state[choice[1]] = defaults[choice[1]] == true end
+			if more and more.reset then more.reset() end
 			onChange()
 		end)
 	end
@@ -844,6 +848,52 @@ function UI.Copy(title, link, note)
 	copyBox.edit:SetText(link)
 	copyBox.edit:SetFocus()
 	copyBox.edit:HighlightText()
+end
+
+-- Text of many lines to copy, as a list for a spreadsheet: all of it selected in a box that scrolls.
+-- Typing in it puts the text back, so the whole of it is what gets copied.
+local copyText
+function UI.CopyText(title, text, note)
+	if not copyText then
+		copyText = CreateFrame("Frame", "LeatherGearSolidCopyText", UIParent)
+		copyText:SetSize(560, 380)
+		copyText:SetFrameStrata("DIALOG")
+		copyText:SetToplevel(true)
+		copyText:EnableMouse(true)
+		UI.Box(copyText, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
+		tinsert(UISpecialFrames, "LeatherGearSolidCopyText")
+		copyText.title = UI.Text(copyText, "title")
+		copyText.title:SetPoint("TOPLEFT", 16, -12)
+		local edit, box = UI.NoteArea(copyText, 528, 20, "", 0)
+		box:SetPoint("TOPLEFT", 16, -38)
+		edit:HookScript("OnTextChanged", function(self, user)
+			if user and copyText.text then
+				self:SetText(copyText.text)
+				self:HighlightText()
+			end
+		end)
+		edit:HookScript("OnEditFocusGained", function(self) self:HighlightText() end)
+		edit:SetScript("OnEscapePressed", function() copyText:Hide() end)
+		copyText.edit = edit
+		copyText.note = UI.Note(copyText, "", C.sec)
+		copyText.note:SetPoint("BOTTOMLEFT", 16, 18)
+		copyText.close = UI.Button(copyText, "Close", 80, 22)
+		copyText.close:SetPoint("BOTTOMRIGHT", -14, 12)
+		copyText.close:SetScript("OnClick", function() copyText:Hide() end)
+		local main = _G.LeatherGearSolidFrame
+		if main then main:HookScript("OnHide", function() copyText:Hide() end) end
+		UI.copyText = copyText
+	end
+	copyText.text = text
+	copyText.title:SetText(title)
+	copyText.note:SetText(note or "Press Ctrl+C to copy.")
+	copyText:ClearAllPoints()
+	copyText:SetPoint("CENTER", _G.LeatherGearSolidFrame or UIParent, "CENTER", 0, 20)
+	copyText:Show()
+	copyText:Raise()
+	copyText.edit:SetText(text)
+	copyText.edit:SetFocus()
+	copyText.edit:HighlightText()
 end
 
 function UI.Confirm(question, detail, yes, onYes)

@@ -3,8 +3,10 @@ local _, ns = ...
 local UI, Logs, Store = ns.UI, ns.Logs, ns.Store
 local C = UI.C
 local W, H = UI.CONTENT_W - 1, UI.CONTENT_H - 1
-local LIST_W, GAP, TOP = 214, 8, 34
-local RIGHT_W = W - LIST_W - GAP
+local TOP = 34
+-- The fight is picked from a dropdown over the pane, so the pane has the page's width. The title row
+-- goes on 70 past the dropdown, after its two steps.
+local PANE_W, FIGHT_W = W, 300
 local BODY_TOP = 62
 local BODY_H = H - TOP - BODY_TOP
 -- Lists sit under a strip that holds their total, the taken switch or the way back
@@ -12,12 +14,10 @@ local STRIP = 30
 local LIST_TOP, LIST_H = BODY_TOP + STRIP, BODY_H - STRIP
 
 local READY, NOT_READY = "Interface\\RaidFrame\\ReadyCheck-Ready", "Interface\\RaidFrame\\ReadyCheck-NotReady"
--- The skull and the star of the raid target marks: trash, and the night as a whole
-local SKULL, STAR = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8", "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1"
+-- The skull of the raid target marks
+local SKULL = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8"
 local ROLE_ART = "Interface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES"
 local GOOD, WIPE, MUTED = "|cff4dd959", "|cffff9933", "|cff948a78"
--- The bar under a boss pull's row, full for a kill
-local REACH_W = LIST_W - 22
 
 -- Boss health left, to one decimal under ten
 local function Pct(left)
@@ -210,14 +210,16 @@ end
 -- pick: the pull last shown, so the page stays on it when other logs arrive. player: a name, whose
 -- card shows. back: the view their card was opened from.
 -- newest: the newest boss pull at the last look. Shown then, the page moves on to a newer one.
--- death: the death whose recap is pinned, by its place in the item's deaths; deathOf: that item's key;
+-- death: the death whose recap is pinned, by its pull, player and time; deathOf: that item's key;
 -- from: the screen the recap was opened from, when not the list of deaths.
 local state = { raid = nil, fight = nil, player = nil, pick = nil, back = nil, newest = nil, death = nil, deathOf = nil, from = nil }
-local page, raidPick, raidChips, prevRaid, nextRaid, raidLabel, status, fileButton, reportButton, deleteButton
-local fights, detail, title, titleNote, viewChips, empty, watch
+local page, raidPick, prevRaid, nextRaid, raidLabel, status, fileButton, reportButton, deleteButton
+local fightPick, prevFight, nextFight, readingText, detail, title, titleNote, viewChips, empty, watch
 local meter, avoidMeter, spells, deathList, summary, players, enemyList, sideChips, strip, files, card, recap
 local current -- what the page shows: raid, item, sum
-local reading = false -- the list ends with the row for a pull still being read
+local reading = false -- a boss pull of the raid shown is still being read
+-- The fight dropdown: what it lists for the raid shown, and its text
+local Fights = { items = {}, name = "" }
 
 local function Current()
 	local raids = Logs.Raids()
@@ -245,17 +247,9 @@ local function Plural(n, one, many)
 	return n .. " " .. (n == 1 and one or many)
 end
 
--- How far a pull got, for the bar under its row: a kill is all the way, a wipe close to the end is
--- bright. Nothing while the boss's health is not known.
-local function Reach(f, left)
-	if f.k == 1 then return 1, C.good, 0.9 end
-	if not left then return nil end
-	return (100 - left) / 100, C.amber, left <= 10 and 0.9 or 0.45
-end
-
--- The list on the left. A boss pulled more than once gets a heading, its pulls by number and a row
--- for all of them together. label is the item's full name, text what its row says. Also returns the
--- newest boss pull, by start time.
+-- What the fight dropdown lists. A boss pulled more than once gets a heading, its pulls by number and
+-- an entry for all of them together. label is the item's full name, text its entry; set groups the
+-- entries a line apart. Also returns the newest boss pull, by start time.
 local function Items(raid)
 	local items, newest = {}, nil
 	if not raid then return items end
@@ -283,17 +277,16 @@ local function Items(raid)
 		end
 		local wipes = #pulls - kills
 		local note = killedOn and ("killed on pull " .. killedOn) or (Plural(wipes, "wipe", "wipes") .. (best and (", best " .. Pct(best)) or ""))
-		if many then items[#items + 1] = { heading = name, headingNote = note } end
+		local set = many and e or "single"
+		if many then items[#items + 1] = { heading = name, headingNote = note, set = set } end
 		for n, f in ipairs(pulls) do
 			local left = Logs.BossLeft(f)
 			local phase = f.k ~= 1 and Logs.Phase(f.e, left)
-			local reach, rgb, alpha = Reach(f, left)
 			local item = {
 				key = f.id, label = name, text = many and ("Pull " .. n) or name,
 				textSub = Clock(f.l) .. ", " .. date("%H:%M", f.a) .. (phase and (", phase " .. phase) or ""),
 				result = f.k == 1 and "Kill" or Pct(left) or (many and "?" or "Wipe"), won = f.k == 1, unknown = f.k ~= 1 and not left,
-				icon = f.k == 1 and READY or NOT_READY, records = { f }, fight = f, pull = n, many = many,
-				reach = reach, reachRGB = rgb, reachAlpha = alpha,
+				records = { f }, fight = f, pull = n, many = many, set = set,
 			}
 			items[#items + 1] = item
 			if not newest or f.a >= newest.fight.a then newest = item end
@@ -304,7 +297,7 @@ local function Items(raid)
 			if wipes > 0 then parts[#parts + 1] = Plural(wipes, "wipe", "wipes") end
 			parts[#parts + 1] = Clock(seconds)
 			items[#items + 1] = { key = "pulls:" .. e, label = ("%s, all %d pulls"):format(name, #pulls), text = ("All %d pulls"):format(#pulls),
-				textSub = table.concat(parts, ", "), records = pulls, group = true, boss = name, note = note }
+				textSub = table.concat(parts, ", "), records = pulls, group = true, boss = name, note = note, set = set }
 		end
 	end
 	if raid.trash[1] then
@@ -313,13 +306,13 @@ local function Items(raid)
 			l = l + (f.l or 0)
 			n = n + (f.np or 0)
 		end
-		items[#items + 1] = { key = "trash", label = "Trash", text = "Trash", textSub = Plural(n, "pull", "pulls") .. ", " .. Clock(l), icon = SKULL, records = raid.trash, group = true }
+		items[#items + 1] = { key = "trash", label = "Trash", text = "Trash", textSub = Plural(n, "pull", "pulls") .. ", " .. Clock(l), records = raid.trash, group = true, set = "raid" }
 	end
 	if #raid.fights + (raid.trash[1] and 1 or 0) > 1 then
 		local all = {}
 		for _, f in ipairs(raid.fights) do all[#all + 1] = f end
 		for _, f in ipairs(raid.trash) do all[#all + 1] = f end
-		items[#items + 1] = { key = "all", label = "Whole raid", text = "Whole raid", textSub = Clock(raid.last - raid.a), icon = STAR, records = all, group = true }
+		items[#items + 1] = { key = "all", label = "Whole raid", text = "Whole raid", textSub = Clock(raid.last - raid.a), records = all, group = true, set = "raid" }
 	end
 	return items, newest
 end
@@ -821,9 +814,12 @@ end
 
 -- The summary's panels: a heading that opens its view, with the total on its right, then five rows.
 -- A spot is { key, x, width, align, colour }; the icon spot draws a spell's icon.
-local PANEL_W, PANEL_ROW, PANEL_ROWS = 266, 20, 5
-local METER_SPOTS = { { "rank", 0, 16, "RIGHT", C.muted }, { "icon", 0, 16 }, { "who", 22, 132 }, { "amount", 160, 54, "RIGHT" }, { "rate", 220, 46, "RIGHT", C.sec } }
-local DEATH_SPOTS = { { "time", 0, 50, "LEFT", C.muted }, { "who", 56, 90 }, { "blow", 152, 114, "LEFT", C.sec } }
+local PANEL_W, PANEL_ROW, PANEL_ROWS = math.floor((PANE_W - 20) / 2), 20, 5
+-- Names take what the figures leave
+local METER_SPOTS = { { "rank", 0, 16, "RIGHT", C.muted }, { "icon", 0, 16 }, { "who", 22, PANEL_W - 134 }, { "amount", PANEL_W - 106, 54, "RIGHT" },
+	{ "rate", PANEL_W - 46, 46, "RIGHT", C.sec } }
+local DEATH_SPOTS = { { "time", 0, 50, "LEFT", C.muted }, { "who", 56, 90 + math.floor((PANEL_W - 266) / 2) } }
+DEATH_SPOTS[3] = { "blow", 62 + DEATH_SPOTS[2][3], PANEL_W - 62 - DEATH_SPOTS[2][3], "LEFT", C.sec }
 
 local function PanelTip(row)
 	local d = row.data
@@ -950,16 +946,16 @@ end
 -- A line under the panels. A long one is cut short, so the whole of it is in its tooltip.
 local function FootLine(parent, y, color)
 	local f = CreateFrame("Frame", nil, parent)
-	f:SetSize(RIGHT_W, 16)
+	f:SetSize(PANE_W, 16)
 	f:SetPoint("TOPLEFT", 0, -y)
 	f:EnableMouse(true)
 	f.text = UI.Text(f, "body", color)
 	f.text:SetPoint("LEFT", 0, 0)
-	f.text:SetWidth(RIGHT_W)
+	f.text:SetWidth(PANE_W)
 	f.text:SetWordWrap(false)
 	f:SetScript("OnEnter", function(self)
 		local text = self.text:GetText()
-		local cut = (tonumber((self.text:GetStringWidth())) or 0) > RIGHT_W
+		local cut = (tonumber((self.text:GetStringWidth())) or 0) > PANE_W
 		if not text or text == "" or not (cut or self.tip) then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
 		GameTooltip:SetText(text, 1, 1, 1, 1, true)
@@ -973,16 +969,16 @@ end
 local function BuildSummary(parent)
 	local s = CreateFrame("Frame", nil, parent)
 	s:SetPoint("TOPLEFT", 0, -BODY_TOP)
-	s:SetSize(RIGHT_W, BODY_H)
+	s:SetSize(PANE_W, BODY_H)
 	-- Only for a pull whose numbers were hidden, in place of the rest
 	s.text = UI.Text(s, "body", C.sec)
 	s.text:SetPoint("TOPLEFT", 0, 0)
-	s.text:SetWidth(RIGHT_W)
+	s.text:SetWidth(PANE_W)
 	s.text:SetJustifyH("LEFT")
-	local tileW = math.floor((RIGHT_W - 24) / 3)
+	local tileW = math.floor((PANE_W - 24) / 3)
 	s.tiles = { Tile(s, 0, 0, tileW), Tile(s, tileW + 12, 0, tileW), Tile(s, (tileW + 12) * 2, 0, tileW) }
 	local panelH = 18 + PANEL_ROWS * PANEL_ROW
-	local x2, y2 = RIGHT_W - PANEL_W, 52 + panelH + 8
+	local x2, y2 = PANE_W - PANEL_W, 52 + panelH + 8
 	s.damage = Panel(s, 0, 52, METER_SPOTS)
 	s.healing = Panel(s, x2, 52, METER_SPOTS)
 	s.taken = Panel(s, 0, y2, METER_SPOTS)
@@ -1331,7 +1327,7 @@ local function BuildMeter(parent, avoidable)
 	}
 	if avoidable then cols[#cols + 1] = { key = "avoid", title = "Avoidable", w = 64, align = "RIGHT", color = C.amber } end
 	cols[#cols + 1] = { key = "pct", title = "%", w = 46, align = "RIGHT", color = C.muted }
-	local t = UI.Table(parent, RIGHT_W, LIST_H, cols, 22, {
+	local t = UI.Table(parent, PANE_W, LIST_H, cols, 22, {
 		own = true,
 		empty = "Nobody did any of this here.",
 		build = function(row)
@@ -1341,7 +1337,7 @@ local function BuildMeter(parent, avoidable)
 		fill = function(row, d)
 			row.bar:SetColorTexture(d.rgb[1], d.rgb[2], d.rgb[3], 0.2)
 			row.edge:SetColorTexture(d.rgb[1], d.rgb[2], d.rgb[3], 0.9)
-			row.bar:SetWidth(math.max(1, (RIGHT_W - 16) * d.ratio))
+			row.bar:SetWidth(math.max(1, (PANE_W - 16) * d.ratio))
 			row.cells.who:SetTextColor(d.rgb[1], d.rgb[2], d.rgb[3])
 		end,
 		-- Their card, and Back comes to this list again
@@ -1391,7 +1387,7 @@ local function PlayerTip(row)
 end
 
 local function BuildPlayers(parent)
-	local t = UI.Table(parent, RIGHT_W, LIST_H, {
+	local t = UI.Table(parent, PANE_W, LIST_H, {
 		{ key = "who", title = "Player" },
 		{ key = "damage", title = "Damage", w = 54, align = "RIGHT" },
 		{ key = "dps", title = "DPS", w = 42, align = "RIGHT", color = C.sec },
@@ -1421,7 +1417,7 @@ end
 
 -- Damage by enemy: the meter's damage each enemy took. Who hit which was never recorded.
 local function BuildEnemies(parent)
-	local t = UI.Table(parent, RIGHT_W, LIST_H, {
+	local t = UI.Table(parent, PANE_W, LIST_H, {
 		{ key = "icon", w = 18, icon = true },
 		{ key = "enemy", title = "Enemy" },
 		{ key = "amountText", title = "Amount", w = 64, align = "RIGHT" },
@@ -1435,7 +1431,7 @@ local function BuildEnemies(parent)
 			row.cells.icon:SetShown(d.icon ~= nil)
 			row.bar:SetColorTexture(C.bad[1], C.bad[2], C.bad[3], 0.16)
 			row.edge:SetColorTexture(C.bad[1], C.bad[2], C.bad[3], 0.8)
-			row.bar:SetWidth(math.max(1, (RIGHT_W - 16) * d.ratio))
+			row.bar:SetWidth(math.max(1, (PANE_W - 16) * d.ratio))
 		end,
 	})
 	t:SetPoint("TOPLEFT", 0, -LIST_TOP)
@@ -1443,7 +1439,7 @@ local function BuildEnemies(parent)
 end
 
 local function BuildSpells(parent)
-	local t = UI.Table(parent, RIGHT_W, LIST_H, {
+	local t = UI.Table(parent, PANE_W, LIST_H, {
 		{ key = "icon", w = 18, icon = true },
 		{ key = "spell", title = "Ability" },
 		{ key = "amountText", title = "Amount", w = 70, align = "RIGHT" },
@@ -1492,7 +1488,7 @@ function RecapTip(row)
 end
 
 local function BuildDeaths(parent)
-	local t = UI.Table(parent, RIGHT_W, LIST_H, {
+	local t = UI.Table(parent, PANE_W, LIST_H, {
 		{ key = "at", title = "Time", w = 56, color = C.muted },
 		{ key = "who", title = "Player", w = 104 },
 		{ key = "icon", w = 18, icon = true },
@@ -2301,13 +2297,13 @@ end
 local function BuildWhy(parent)
 	local s = CreateFrame("Frame", nil, parent)
 	s:SetPoint("TOPLEFT", 0, -BODY_TOP)
-	s:SetSize(RIGHT_W, BODY_H)
-	s.timeline = BuildTimeline(s, RIGHT_W)
+	s:SetSize(PANE_W, BODY_H)
+	s.timeline = BuildTimeline(s, PANE_W)
 	s.timeline:SetPoint("TOPLEFT", 0, 0)
-	s.reasons = BuildReasons(s, RIGHT_W, 4)
-	s.pulls = BuildPulls(s, RIGHT_W)
+	s.reasons = BuildReasons(s, PANE_W, 4)
+	s.pulls = BuildPulls(s, PANE_W)
 	-- Trash and the whole raid: each boss, its pulls and what killed the most
-	s.bosses = Box(s, 0, 0, RIGHT_W, 20 + 12 * 28, "Each boss in this raid", 12)
+	s.bosses = Box(s, 0, 0, PANE_W, 20 + 12 * 28, "Each boss in this raid", 12)
 	for _, row in ipairs(s.bosses.rows) do
 		row:SetScript("OnClick", function(self)
 			if not self.fight then return end
@@ -2519,7 +2515,7 @@ end
 -- The player card: who they are, four tiles, a line or three, then their abilities on the tab picked
 local BuildCard, FillCard
 do
-	local CARD_TILE_W, CARD_LINES_Y, CARD_TABLE_Y = math.floor((RIGHT_W - 36) / 4), 56, 108
+	local CARD_TILE_W, CARD_LINES_Y, CARD_TABLE_Y = math.floor((PANE_W - 36) / 4), 56, 108
 	local TEAM_OF = {}
 	for _, g in ipairs(TEAM) do TEAM_OF[g.role] = g end
 
@@ -2548,7 +2544,7 @@ do
 	function BuildCard(parent)
 		local c = CreateFrame("Frame", nil, parent)
 		c:SetPoint("TOPLEFT", 0, -LIST_TOP)
-		c:SetSize(RIGHT_W, LIST_H)
+		c:SetSize(PANE_W, LIST_H)
 		c:EnableMouse(true)
 		c:SetScript("OnMouseUp", function(_, button) if button == "RightButton" then Back() end end)
 		c.tiles = {}
@@ -2568,7 +2564,7 @@ do
 			end)
 			c.lines[i] = line
 		end
-		c.abilities = UI.Table(c, RIGHT_W, LIST_H - CARD_TABLE_Y, {
+		c.abilities = UI.Table(c, PANE_W, LIST_H - CARD_TABLE_Y, {
 			{ key = "icon", w = 18, icon = true },
 			{ key = "spell", title = "Ability" },
 			{ key = "amountText", title = "Amount", w = 64, align = "RIGHT" },
@@ -2841,15 +2837,17 @@ end
 local BuildRecap, FillRecap
 do
 	local RECAP_ROWS, RECAP_ROW, RECAP_HEAL, RECAP_HEAD = 7, 24, 14, 22
-	local HEALTH_X, HEALTH_W = 472, 76
+	-- The health bar at the right edge, the columns before it, and the ability taking the room left
+	local COL = { health = PANE_W - 80, healthW = 76 }
+	COL.before, COL.tag, COL.amount, COL.name = COL.health - 38, COL.health - 134, COL.health - 200, COL.health - 276
 
 	function BuildRecap(parent)
 		local r = CreateFrame("Frame", nil, parent)
 		r:SetPoint("TOPLEFT", 0, -LIST_TOP)
-		r:SetSize(RIGHT_W, LIST_H)
+		r:SetSize(PANE_W, LIST_H)
 		r:EnableMouse(true)
 		r:SetScript("OnMouseUp", function(_, button) if button == "RightButton" then Unpin() end end)
-		for _, h in ipairs({ { "Time", 0, 46 }, { "Ability", 72, 196 }, { "Amount", 272, 58, "RIGHT" }, { "Health before", 434, 114 } }) do
+		for _, h in ipairs({ { "Time", 0, 46 }, { "Ability", 72, COL.name }, { "Amount", COL.amount, 58, "RIGHT" }, { "Health before", COL.before, 114 } }) do
 			local head = UI.Label(r, h[1])
 			head:SetPoint("TOPLEFT", h[2], -4)
 			head:SetWidth(h[3])
@@ -2862,7 +2860,7 @@ do
 		r.rows = {}
 		for i = 1, RECAP_ROWS do
 			local row = CreateFrame("Button", nil, r)
-			row:SetSize(RIGHT_W, RECAP_ROW)
+			row:SetSize(PANE_W, RECAP_ROW)
 			row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 			row:SetScript("OnClick", function(_, button) if button == "RightButton" then Unpin() end end)
 			row:SetScript("OnEnter", function(self)
@@ -2881,23 +2879,23 @@ do
 			row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 			row.name = UI.Text(row, "body", C.text)
 			row.name:SetPoint("LEFT", 72, 0)
-			row.name:SetWidth(196)
+			row.name:SetWidth(COL.name)
 			row.amount = UI.Text(row, "body", C.text)
-			row.amount:SetPoint("LEFT", 272, 0)
+			row.amount:SetPoint("LEFT", COL.amount, 0)
 			row.amount:SetWidth(58)
 			row.amount:SetJustifyH("RIGHT")
 			row.tag = UI.Text(row, "small", C.muted)
-			row.tag:SetPoint("LEFT", 338, 0)
+			row.tag:SetPoint("LEFT", COL.tag, 0)
 			row.tag:SetWidth(92)
 			row.before = UI.Text(row, "small", C.muted)
-			row.before:SetPoint("LEFT", 434, 0)
+			row.before:SetPoint("LEFT", COL.before, 0)
 			row.before:SetWidth(34)
 			row.before:SetJustifyH("RIGHT")
 			for _, text in ipairs({ row.time, row.name, row.tag }) do text:SetWordWrap(false) end
 			-- A thin bar of the health: what was left after the hit, then in red what the hit took
 			row.track = row:CreateTexture(nil, "BACKGROUND")
-			row.track:SetPoint("LEFT", HEALTH_X, 0)
-			row.track:SetSize(HEALTH_W, 4)
+			row.track:SetPoint("LEFT", COL.health, 0)
+			row.track:SetSize(COL.healthW, 4)
 			row.track:SetColorTexture(0, 0, 0, 0.5)
 			row.left = row:CreateTexture(nil, "BORDER")
 			row.left:SetHeight(4)
@@ -2919,7 +2917,7 @@ do
 		r.cause = UI.Text(r, "body", C.amber)
 		r.note = UI.Text(r, "small", C.muted)
 		for _, text in ipairs({ r.foot, r.cause, r.note }) do
-			text:SetWidth(RIGHT_W)
+			text:SetWidth(PANE_W)
 			text:SetWordWrap(false)
 		end
 		r:Hide()
@@ -2989,7 +2987,7 @@ do
 		local big = fall.big
 		local cause, finish = Blow(d)
 		local shown, healN = math.min(#hits, #r.rows), 0
-		local function Width(pct) return math.floor(HEALTH_W * math.max(0, math.min(pct, 100)) / 100 + 0.5) end
+		local function Width(pct) return math.floor(COL.healthW * math.max(0, math.min(pct, 100)) / 100 + 0.5) end
 		for slot = 1, shown do
 			-- Oldest first, the killing blow last
 			local j = shown - slot + 1
@@ -3023,12 +3021,12 @@ do
 			-- Without the health after a hit, the bar is the health before it in a plain colour
 			local lc = after and C.good or C.sec
 			row.left:ClearAllPoints()
-			row.left:SetPoint("LEFT", HEALTH_X, 0)
+			row.left:SetPoint("LEFT", COL.health, 0)
 			row.left:SetWidth(math.max(1, keep))
 			row.left:SetColorTexture(lc[1], lc[2], lc[3], 0.7)
 			row.left:SetShown(keep > 0)
 			row.took:ClearAllPoints()
-			row.took:SetPoint("LEFT", HEALTH_X + keep, 0)
+			row.took:SetPoint("LEFT", COL.health + keep, 0)
 			row.took:SetWidth(math.max(1, took))
 			row.took:SetShown(took > 0)
 			row:Show()
@@ -3121,20 +3119,19 @@ local function FillDetail(raid, item)
 	local f = item.fight
 	-- A pull whose numbers the game never let us read: its result and length only
 	local hidden = f ~= nil and not sum.names[1]
-	title:SetText(item.label .. (item.many and f and (", pull " .. item.pull) or ""))
+	Fights.name = item.label .. (item.many and f and (", pull " .. item.pull) or "")
+	title:SetText(Fights.name)
+	if fightPick then fightPick:Relabel() end
 	local canDelete = Logs.CanDelete()
 	deleteButton:SetShown(canDelete)
 	titleNote:ClearAllPoints()
 	titleNote:SetPoint("TOPRIGHT", canDelete and -70 or 0, -6)
+	titleNote:SetWidth(PANE_W - (canDelete and 70 or 0) - (reading and FIGHT_W + 200 or FIGHT_W + 70))
 	local deaths = #sum.deaths
 	if f then
 		local left = Logs.BossLeft(f)
 		local result = f.k == 1 and (GOOD .. "Kill|r in ") or (WIPE .. "Wipe|r" .. (left and (" at " .. Pct(left)) or "") .. " after ")
-		if hidden then
-			titleNote:SetText(("%s%s, numbers hidden, %s"):format(result, Clock(f.l), date("%H:%M", f.a)))
-		else
-			titleNote:SetText(("%s%s, %s"):format(result, Clock(f.l), date("%H:%M", f.a)))
-		end
+		titleNote:SetText(("%s%s, %s"):format(result, Clock(f.l), date("%H:%M", f.a)))
 	else
 		titleNote:SetText(("%s, %d players, %s"):format(Clock(Span(item.records)), #sum.names, deaths == 1 and "1 death" or (deaths .. " deaths")))
 	end
@@ -3169,7 +3166,7 @@ local function FillDetail(raid, item)
 	if chips then chips:Select(side) end
 	-- A card's strip has its name above and who they are below
 	local left = pinned and 124 or shown and 70 or 2
-	local width = RIGHT_W - left - (shown and strip.tabs.width + 8 or chips and chips.width + 8 or 4)
+	local width = PANE_W - left - (shown and strip.tabs.width + 8 or chips and chips.width + 8 or 4)
 	strip.text:ClearAllPoints()
 	strip.text:SetPoint("LEFT", left, shown and 6 or 0)
 	strip.text:SetWidth(width)
@@ -3208,14 +3205,83 @@ local function FillDetail(raid, item)
 	end
 end
 
--- A wipe whose boss health is not known says why
-local function FightTip(row)
-	local d = row.data
-	if not d or d.heading or not d.unknown then return end
-	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-	GameTooltip:SetText(d.label, 1, 1, 1)
-	GameTooltip:AddLine("Boss health is known after the guild's first kill.", C.sec[1], C.sec[2], C.sec[3], true)
-	GameTooltip:Show()
+-- A boss pull of the raid shown still waiting for its numbers
+function Fights.Reading(raid)
+	return Logs.Pending ~= nil and Logs.Pending(true) > 0 and (not Logs.Here or Logs.Here(raid))
+end
+
+-- An entry of the fight dropdown: its name, how it went, and its length and start
+function Fights.Text(it)
+	local parts = { it.text }
+	if (it.result or "") ~= "" then parts[#parts + 1] = (it.won and GOOD or it.unknown and MUTED or WIPE) .. it.result .. "|r" end
+	if (it.textSub or "") ~= "" then parts[#parts + 1] = MUTED .. it.textSub .. "|r" end
+	return table.concat(parts, "  ")
+end
+
+function Fights.Pick(it)
+	state.fight, state.player = it.key, nil
+	state.pick = it.fight or it.records[1] or state.pick
+	UI.Refresh()
+end
+
+-- The entry before or after the one shown, in the dropdown's order
+function Fights.Step(by)
+	local list = {}
+	for _, it in ipairs(Fights.items) do
+		if not it.heading then list[#list + 1] = it end
+	end
+	for i, it in ipairs(list) do
+		if it.key == state.fight and list[i + by] then return Fights.Pick(list[i + by]) end
+	end
+end
+
+-- The raid's tally, then each boss with its pulls, the trash and the whole raid, a line between groups.
+-- at: where the fight shown is among all the menu's lines, so a long menu can open scrolled to it.
+function Fights.Menu(root)
+	local raid = current and current.raid
+	Fights.at = nil
+	if not raid then return end
+	if type(root.SetScrollMode) == "function" then pcall(root.SetScrollMode, root, 400) end
+	local set, n = nil, 0
+	if root.CreateTitle then
+		root:CreateTitle(Plural(raid.kills, "kill", "kills") .. ", " .. Plural(raid.wipes, "wipe", "wipes"))
+		set, n = "tally", 1
+	end
+	for _, it in ipairs(Fights.items) do
+		if set and it.set ~= set and root.CreateDivider then
+			root:CreateDivider()
+			n = n + 1
+		end
+		set = it.set
+		if it.heading then
+			if root.CreateTitle then
+				root:CreateTitle(it.heading .. "  " .. MUTED .. it.headingNote .. "|r")
+				n = n + 1
+			end
+		else
+			local entry = root:CreateRadio(Fights.Text(it), function() return state.fight == it.key end, function() Fights.Pick(it) end)
+			n = n + 1
+			if it.key == state.fight then Fights.at = n end
+			-- A question mark says when the boss's health becomes known
+			if it.unknown and type(entry) == "table" and entry.SetTooltip then
+				entry:SetTooltip(function(tip)
+					tip:SetText(it.label, 1, 1, 1)
+					tip:AddLine("Boss health is known after the guild's first kill.", C.sec[1], C.sec[2], C.sec[3], true)
+				end)
+			end
+		end
+	end
+	if reading and root.CreateTitle then
+		if root.CreateDivider then root:CreateDivider() end
+		root:CreateTitle(MUTED .. "Reading the last pull...|r")
+	end
+end
+
+-- The game's menu opens a long list at its top, where the fight shown may be out of sight
+function Fights.Scroll(button)
+	local box = button and button.menu and button.menu.ScrollBox
+	if not (Fights.at and box and box.ScrollToElementDataIndex and box:IsShown()) then return end
+	pcall(box.ScrollToElementDataIndex, box, Fights.at, 0.5, nil, true)
 end
 
 local function Refresh()
@@ -3256,7 +3322,7 @@ local function Refresh()
 	end
 
 	local items, newest = Items(raid)
-	local item, chosen
+	local item
 	for _, it in ipairs(items) do
 		if it.key ~= nil and it.key == state.fight then item = it end
 	end
@@ -3267,26 +3333,26 @@ local function Refresh()
 		end
 	end
 	-- On the newest pull when a newer one lands, the page moves on to it. An older pull picked stays.
-	if newest and state.newest and state.fight == state.newest and newest.key ~= state.newest then item, chosen = newest, true end
+	if newest and state.newest and state.fight == state.newest and newest.key ~= state.newest then item = newest end
 	if not item then
 		-- The newest boss pull, else the first thing listed
 		item = newest or items[1]
-		state.player, chosen = nil, true
+		state.player = nil
 	end
 	state.fight, state.newest = item and item.key or nil, newest and newest.key or nil
 	if item then state.pick = item.fight or item.records[1] or state.pick end
-	-- A boss pull still waiting for its numbers
-	reading = Logs.Pending ~= nil and Logs.Pending(true) > 0 and (not Logs.Here or Logs.Here(raid))
-	if reading then items[#items + 1] = { key = "reading", text = "Reading the last pull...", reading = true } end
-	if chosen and item then
-		for i, it in ipairs(items) do
-			if it == item then fights.offset = math.max(0, i - #fights.rows) end
+	reading, Fights.items = Fights.Reading(raid), items
+	local at, count = nil, 0
+	for _, it in ipairs(items) do
+		if not it.heading then
+			count = count + 1
+			if it == item then at = count end
 		end
 	end
+	prevFight:SetOn(at ~= nil and at > 1)
+	nextFight:SetOn(at ~= nil and at < count)
+	readingText:SetShown(reading)
 	local open = files:IsShown()
-	fights:SetShown(not open)
-	fights:SetData(items)
-	fights.count:SetText(raid and ("%d %s, %d %s"):format(raid.kills, raid.kills == 1 and "kill" or "kills", raid.wipes, raid.wipes == 1 and "wipe" or "wipes") or "")
 	detail:SetShown(item ~= nil and not open)
 	empty:SetShown(item == nil and not open)
 	if not item then
@@ -3297,16 +3363,46 @@ local function Refresh()
 	FillDetail(raid, item)
 end
 
--- The pane on the right: the title, the view tabs, each view and the strip above the lists
+-- The pane under the raid row: the fight dropdown and its steps, the view tabs, each view and the strip above the lists
 local function BuildDetail(parent)
 	detail = CreateFrame("Frame", nil, parent)
-	detail:SetPoint("TOPLEFT", LIST_W + GAP, -TOP)
-	detail:SetSize(RIGHT_W, H - TOP)
+	detail:SetPoint("TOPLEFT", 0, -TOP)
+	detail:SetSize(PANE_W, H - TOP)
+	-- The fight shown, picked from a dropdown, with steps to the one before and after it. A client
+	-- without the game's dropdown shows its name as a title.
+	fightPick = UI.Dropdown(detail, FIGHT_W, Fights.Menu, function() return Fights.name end)
 	title = UI.Text(detail, "title", C.accent)
 	title:SetPoint("TOPLEFT", 0, -4)
+	title:SetWidth(FIGHT_W)
+	title:SetWordWrap(false)
+	title:SetJustifyH("LEFT")
+	if fightPick then
+		fightPick:SetPoint("TOPLEFT", 0, -1)
+		title:Hide()
+		-- Opened, a long menu scrolls to the fight shown; again a moment later, should it lay itself out after
+		if type(fightPick.RegisterCallback) == "function" and type(DropdownButtonMixin) == "table" and DropdownButtonMixin.Event then
+			pcall(fightPick.RegisterCallback, fightPick, DropdownButtonMixin.Event.OnMenuOpen, function(_, button)
+				Fights.Scroll(button)
+				ns.After(0, function() Fights.Scroll(button) end)
+			end, Fights)
+		end
+	end
+	prevFight = UI.Button(detail, "<", 24, 22)
+	prevFight:SetPoint("TOPLEFT", FIGHT_W + 8, -2)
+	prevFight:SetScript("OnClick", function() Fights.Step(-1) end)
+	UI.Tip(prevFight, "The fight before")
+	nextFight = UI.Button(detail, ">", 24, 22)
+	nextFight:SetPoint("TOPLEFT", FIGHT_W + 36, -2)
+	nextFight:SetScript("OnClick", function() Fights.Step(1) end)
+	UI.Tip(nextFight, "The fight after")
+	readingText = UI.Text(detail, "small", C.muted)
+	readingText:SetPoint("TOPLEFT", FIGHT_W + 70, -8)
+	readingText:SetText("Reading the last pull...")
+	readingText:Hide()
 	titleNote = UI.Text(detail, "body", C.muted)
 	titleNote:SetPoint("TOPRIGHT", 0, -6)
 	titleNote:SetJustifyH("RIGHT")
+	titleNote:SetWordWrap(false)
 	deleteButton = UI.Button(detail, "Delete", 62, 22)
 	deleteButton:SetPoint("TOPRIGHT", 0, -2)
 	deleteButton:SetScript("OnClick", DeleteShown)
@@ -3315,9 +3411,9 @@ local function BuildDetail(parent)
 	-- Each tab as wide as its name, the row filled
 	local chars, used = 0, 0
 	for _, v in ipairs(VIEWS) do chars = chars + #v.text end
-	local per = (RIGHT_W - 14 * #VIEWS) / chars
+	local per = (PANE_W - 14 * #VIEWS) / chars
 	for i, v in ipairs(VIEWS) do
-		v.w = i < #VIEWS and math.floor(14 + #v.text * per) or (RIGHT_W - used)
+		v.w = i < #VIEWS and math.floor(14 + #v.text * per) or (PANE_W - used)
 		used = used + v.w
 	end
 	viewChips = UI.Segments(detail, VIEWS, 0, 24, function(key)
@@ -3340,7 +3436,7 @@ local function BuildDetail(parent)
 	recap = BuildRecap(detail)
 	strip = CreateFrame("Frame", nil, detail)
 	strip:SetPoint("TOPLEFT", 0, -BODY_TOP)
-	strip:SetSize(RIGHT_W, STRIP - 4)
+	strip:SetSize(PANE_W, STRIP - 4)
 	strip.back = UI.Button(strip, "Back", 60, 22)
 	strip.back:SetPoint("LEFT", 0, 0)
 	strip.back:SetScript("OnClick", function()
@@ -3365,7 +3461,7 @@ local function BuildDetail(parent)
 	UI.Tip(strip.next, "The death after")
 	strip.text = UI.Text(strip, "body", C.muted)
 	strip.text:SetPoint("LEFT", 2, 0)
-	strip.text:SetWidth(RIGHT_W - 200)
+	strip.text:SetWidth(PANE_W - 200)
 	strip.text:SetWordWrap(false)
 	strip.text:SetJustifyH("LEFT")
 	strip.sub = UI.Text(strip, "small", C.muted)
@@ -3422,7 +3518,6 @@ local function Build(holder)
 			root:CreateRadio(RaidTitle(r), function() return r.id == state.raid end, function()
 				state.raid, state.fight, state.player, state.pick = r.id, nil, nil, nil
 				state.death, state.deathOf, state.from, state.back = nil, nil, nil, nil
-				fights.offset = 0
 				UI.Refresh()
 			end)
 		end
@@ -3448,7 +3543,6 @@ local function Build(holder)
 				if r == raid and raids[i + by] then
 					state.raid, state.fight, state.player, state.pick = raids[i + by].id, nil, nil, nil
 					state.death, state.deathOf, state.from, state.back = nil, nil, nil, nil
-					fights.offset = 0
 				end
 			end
 			UI.Refresh()
@@ -3481,66 +3575,11 @@ local function Build(holder)
 	statusTip:SetPoint("RIGHT", fileButton, "LEFT", -10, 0)
 	UI.Tip(statusTip, "Combat log", "Turns on by itself in a guild raid, for Warcraft Logs, and off a while after the raid group breaks up. A log that is already on, started by hand or by another addon, is left alone, and one you turn off with /combatlog stays off for that raid. With Archon Logger or another logging addon loaded, the log is left to it. Raids where guildmates join another guild are not logged.")
 
-	fights = UI.Table(page, LIST_W, H - TOP, {
-		{ key = "icon", w = 14, icon = true },
-		{ key = "text", title = "Fights", sub = true },
-		{ key = "result", w = 34, align = "RIGHT" },
-	}, 32, {
-		empty = "No fights yet.",
-		build = function(row)
-			row.reach = row:CreateTexture(nil, "ARTWORK")
-			row.reach:SetHeight(2)
-			row.reach:SetPoint("BOTTOMLEFT", 6, 1)
-			row.reach:Hide()
-			row:HookScript("OnEnter", FightTip)
-		end,
-		fill = function(row, d)
-			local c = d.won and C.good or C.amber
-			row.cells.result:SetTextColor(c[1], c[2], c[3])
-			row.cells.icon:SetShown(d.icon ~= nil)
-			-- The row for a pull being read has one line, so it sits in the middle
-			local t = d.reading and C.muted or C.text
-			row.cells.text:SetTextColor(t[1], t[2], t[3])
-			row.cells.text:ClearAllPoints()
-			row.cells.text:SetPoint("LEFT", row.xs.text, d.reading and 0 or 6)
-			if d.reach then
-				row.reach:SetColorTexture(d.reachRGB[1], d.reachRGB[2], d.reachRGB[3], d.reachAlpha)
-				row.reach:SetWidth(math.max(1, math.floor(REACH_W * d.reach + 0.5)))
-				row.reach:Show()
-			else
-				row.reach:Hide()
-			end
-		end,
-		-- A boss's heading: its name, and under it how its pulls went
-		headingFill = function(row)
-			row.reach:Hide()
-			row.head:ClearAllPoints()
-			row.head:SetPoint("LEFT", 12, 6)
-			row.headNote:ClearAllPoints()
-			row.headNote:SetPoint("LEFT", 12, -7)
-			for _, text in ipairs({ row.head, row.headNote }) do
-				text:SetWidth(LIST_W - 34)
-				text:SetWordWrap(false)
-				text:SetJustifyH("LEFT")
-			end
-		end,
-		selected = function(d) return d.key == state.fight end,
-		onClick = function(d)
-			if d.reading then return end
-			state.fight, state.player = d.key, nil
-			state.pick = d.fight or d.records[1] or state.pick
-			UI.Refresh()
-		end,
-	})
-	fights:SetPoint("TOPLEFT", 0, -TOP)
-	fights.count = UI.Text(fights, "small", C.muted)
-	fights.count:SetPoint("TOPRIGHT", -14, -8)
-
 	BuildDetail(page)
 
 	empty = UI.Text(page, "body", C.sec)
-	empty:SetPoint("TOPLEFT", LIST_W + GAP + 8, -TOP - 12)
-	empty:SetWidth(RIGHT_W - 16)
+	empty:SetPoint("TOPLEFT", 8, -TOP - 12)
+	empty:SetWidth(PANE_W - 16)
 	empty:SetJustifyH("LEFT")
 	empty:Hide()
 
@@ -3551,7 +3590,7 @@ local function Build(holder)
 		self.wait = (self.wait or 0) + (elapsed or 0)
 		if self.wait < 1 then return end
 		self.wait = 0
-		if (Logs.Pending ~= nil and Logs.Pending(true) > 0) ~= reading then UI.Refresh() end
+		if Fights.Reading(current and current.raid) ~= reading then UI.Refresh() end
 	end)
 	-- Guildmates are asked for what is missing when the page opens, not at every refresh
 	holder:HookScript("OnShow", function() Logs.Ask() end)
@@ -3568,4 +3607,6 @@ ns.logsPage = { State = function() return state end, Report = Report, Current = 
 	Reasons = function(...) return Reasons(...) end, KillNotes = function(...) return KillNotes(...) end,
 	Lists = function() return { meter = meter, avoid = avoidMeter, spells = spells, players = players, enemies = enemyList, deaths = deathList, summary = summary, card = card, recap = recap } end,
 	Strip = function() return strip, sideChips end, ViewChips = function() return viewChips end,
-	Fights = function() return fights, watch end, Title = function() return title, titleNote end }
+	Fights = function() return { pick = fightPick, prev = prevFight, next = nextFight, reading = readingText, items = function() return Fights.items end,
+		at = function() return Fights.at end, scroll = Fights.Scroll }, watch end,
+	Title = function() return title, titleNote end, Width = function() return PANE_W end }

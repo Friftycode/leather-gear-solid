@@ -3774,6 +3774,7 @@ do
 	local S = B.ns.SpecName
 	check("spec: a misspelled or short spec is the spec", S("Warlock", "Demonoligy") == "Demonology" and S("Hunter", "Beastmastery") == "Beast Mastery"
 		and S("Paladin", "ret") == "Retribution" and S("Druid", "Resto") == "Restoration" and S(nil, "Demonoligy") == "Demonology")
+	check("spec: a druid can be a feral tank, typed short too", S("Druid", "feral tank") == "Feral Tank" and S("Druid", "feral") == "Feral")
 	check("spec: what is no spec of the class stays as typed", S("Warlock", "Shadow") == "Shadow" and S("Paladin", "Offspec Tank") == "Offspec Tank" and S("Mage", "") == nil)
 	check("spec: a short text that fits two specs stays as typed", S(nil, "Re") == "Re")
 end
@@ -4151,7 +4152,7 @@ do
 	local menu = Menu(A, "Cira Vale")
 	local texts = {}
 	for _, e in ipairs(menu or {}) do texts[#texts + 1] = e.text end
-	check("members tab: the specs to pick are the member's own class's, and No spec", menu ~= nil and table.concat(texts, ",") == "No spec,Balance,Feral,Offspec Tank,Restoration", table.concat(texts, ","))
+	check("members tab: the specs to pick are the member's own class's, and No spec", menu ~= nil and table.concat(texts, ",") == "No spec,Balance,Feral,Feral Tank,Offspec Tank,Restoration", table.concat(texts, ","))
 	check("members tab: a member cannot set a spec", SB.PlayerSpec("Cira Vale", "Feral") == false and B.ns.Share.SpecOf("Cira Vale") == nil)
 	for _, e in ipairs(menu or {}) do if e.text == "Restoration" then e.pick() end end
 	Run(10)
@@ -4184,6 +4185,89 @@ do
 	end
 	check("members tab: No spec clears it everywhere", left == 0 and B.ns.Share.SpecOf("Cira Vale") == nil and A.ns.Share.SpecOf("Cira Vale") == nil)
 	SA.TeamRemove(second) SA.TeamRemove(first) SA.View(nil) Run(10)
+end
+-- Officers, Members: every member as lines to copy, and the filter by guild rank
+do
+	local SA = A.ns.Store
+	local list = (function() A.ns.UI.Open("officermembers") Run(1) return A.ns.officerMembers end)()
+	local function Shown()
+		local out = {}
+		for _, d in ipairs(list.list) do out[#out + 1] = d.name end
+		table.sort(out)
+		return table.concat(out, ",")
+	end
+	local had = SA.Placed()["Cira Vale"]
+	if not had then SA.RaidPlayer(3, "Cira Vale") Run(15) end
+	SA.PlayerSpec("Cira Vale", "Feral") Run(15)
+	local at = SA.Placed()["Cira Vale"]
+	list.export:GetScript("OnClick")(list.export) Run(1)
+	local box = A.ns.UI.copyText
+	local text = box and box.edit:GetText() or ""
+	local lines, members = {}, 0
+	for line in (text .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
+	for _ in pairs(A.ns.roster) do members = members + 1 end
+	check("members export: a box with every member as a line to copy, under a heading line", box ~= nil and box:IsShown() and lines[1] == "name,lvl,rank,raidteam,spec"
+		and #lines == members + 1 and box.title:GetText() == ("All %d members"):format(members), lines[1])
+	local cira = A.ns.roster["Cira Vale"]
+	local want = ('Cira Vale,%d,%s,"%s, Group %d, %s",Feral'):format(cira.level, cira.rank, at.team, math.ceil(at.at / 5), at.role)
+	local found = false
+	for _, line in ipairs(lines) do if line == want then found = true end end
+	check("members export: name, level, rank, the raid team in quotes for its commas, and the spec", found, want)
+	check("members export: by rank, the guild master first", lines[2] ~= nil and lines[2]:find("^Dunn Harrow,") ~= nil, lines[2])
+	-- Someone with neither a place nor a spec
+	local bare
+	for name in pairs(A.ns.roster) do
+		if not SA.Placed()[name] and not A.ns.Share.SpecOf(name) and name ~= "Cira Vale" then bare = name end
+	end
+	local bareLine
+	for _, line in ipairs(lines) do if bare and line:find("^" .. bare .. ",") then bareLine = line end end
+	check("members export: a member with no place or spec has empty fields", bare ~= nil and bareLine == ("%s,%d,%s,,"):format(bare, A.ns.roster[bare].level, A.ns.roster[bare].rank),
+		tostring(bareLine))
+	box.edit.handlers.OnTextChanged(box.edit, true)
+	check("members export: typing in the box puts the list back", box.edit:GetText() == text)
+	box:Hide()
+	if not had then SA.RaidPlayer(3, nil) Run(15) end
+	SA.PlayerSpec("Cira Vale", "") Run(15)
+
+	-- The filter's ranks: those the members have, highest first, each with how many
+	local function Menu()
+		local out, root = {}, {}
+		function root:CreateDivider() out[#out + 1] = { kind = "line" } end
+		function root:CreateTitle(text) out[#out + 1] = { kind = "title", text = text } end
+		function root:CreateCheckbox(text, on, pick) out[#out + 1] = { kind = "check", text = text, on = on, pick = pick } end
+		list.ranks.menu(root)
+		return out
+	end
+	local menu = Menu()
+	local names, byName = {}, {}
+	for _, e in ipairs(menu) do
+		if e.kind == "check" then
+			names[#names + 1] = e.text
+			byName[e.text:match("^(.-) %(")] = e
+		end
+	end
+	local rankOf = function(name) return A.ns.roster[name].rank end
+	check("members filter: under a line and a Rank heading, the guild's ranks, highest first, each with how many",
+		menu[1].kind == "line" and menu[2].text == "Rank" and names[1] == rankOf("Dunn Harrow") .. " (1)" and #names >= 3, table.concat(names, ","))
+	byName[rankOf("Cira Vale")].pick() Run(1)
+	check("members filter: a rank picked shows only its members", Shown() == "Cira Vale" and byName[rankOf("Cira Vale")].on(), Shown())
+	byName[rankOf("Brom Ashdown")].pick() Run(1)
+	check("members filter: two ranks show the members of either", Shown() == "Brom Ashdown,Cira Vale", Shown())
+	list.ranks.reset() A.ns.UI.Refresh() Run(1)
+	check("members filter: clearing the filter shows every rank again", Shown():find("Dunn Harrow", 1, true) ~= nil and next(list.ranks.picked) == nil, Shown())
+	list.ranks.picked["A Rank Nobody Has"] = true
+	A.ns.UI.Refresh() Run(1)
+	check("members filter: a rank nobody has any more is let go, not left hiding everyone", list.ranks.picked["A Rank Nobody Has"] == nil and #list.list >= 3, #list.list)
+	-- The shared filter puts such choices after its fixed ones, and its reset clears them too
+	A.env.WowStyle1FilterDropdownMixin = {}
+	local state, extra = { x = false }, { on = true }
+	local f = A.ns.UI.Filter(A.env.CreateFrame("Frame"), { { "x", "X", 10 } }, state, function() end, nil, {
+		menu = function(root) root:CreateCheckbox("Extra", function() return extra.on end, function() extra.on = not extra.on end) end,
+	})
+	local got = {}
+	rawget(f, "menuSetup")(f, { CreateCheckbox = function(_, text) got[#got + 1] = text end })
+	check("filter: choices that change come after the fixed ones", table.concat(got, ",") == "X,Extra", table.concat(got, ","))
+	A.env.WowStyle1FilterDropdownMixin = nil
 end
 -- Every dropdown on every page opened and every choice picked, by an officer and by a member
 do
@@ -4778,7 +4862,7 @@ do
 		end
 		check("why: every death at the end of a wipe has a mark of its own", count == 30 and apart)
 		local label, endText = why.timeline.wipe, why.timeline.to
-		check("why: the wipe label stays clear of the end label", label.points[1] and (label.points[1][1] == "TOPLEFT" or label.points[1][4] <= 552 - 80 - 8))
+		check("why: the wipe label stays clear of the end label", label.points[1] and (label.points[1][1] == "TOPLEFT" or label.points[1][4] <= A.ns.logsPage.Width() - 80 - 8))
 		gA.logs = base
 		-- A single death is told once
 		local lone = Pull(now - 3500, 0, { { name = "Raider5", at = 50, hits = { Hit(0, 18392, 3000, 50) } } })

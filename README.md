@@ -35,6 +35,7 @@ Open it with `/lgs`, the minimap button or a key you set under Settings.
 - Team setup, raid night planning, notices, polls and secret notes on players.
 - Set each member's spec, lock the wishlists and hand out loot from the drop list.
 - Delete a raid log, one pull or its trash for the whole guild.
+- Export the member list for a spreadsheet, and filter it by guild rank.
 - Joins and leaves: who came and went, and for each leaver the raid team, group and role they left from.
 
 ![Raid team](assets/screenshots/05-raid-team.png)

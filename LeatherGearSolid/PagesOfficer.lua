@@ -32,7 +32,7 @@ do
 		["Mage:Arcane"] = "Spell_Holy_MagicalSentry", ["Mage:Fire"] = "Spell_Fire_FlameBolt", ["Mage:Frost"] = "Spell_Frost_FrostBolt02",
 		["Warlock:Affliction"] = "Spell_Shadow_DeathCoil", ["Warlock:Demonology"] = "Spell_Shadow_Metamorphosis",
 		["Warlock:Destruction"] = "Spell_Shadow_RainOfFire",
-		["Druid:Balance"] = "Spell_Nature_StarFall", ["Druid:Feral"] = "Ability_Racial_BearForm",
+		["Druid:Balance"] = "Spell_Nature_StarFall", ["Druid:Feral"] = "Ability_Druid_CatForm", ["Druid:Feral Tank"] = "Ability_Racial_BearForm",
 		["Druid:Offspec Tank"] = "Ability_Racial_BearForm", ["Druid:Restoration"] = "Spell_Nature_HealingTouch",
 	}
 	local COLS, CARD_W, CARD_H, GAP, STEP = 4, 228, 30, 14, 36
@@ -1510,21 +1510,55 @@ end
 do
 	local list, search, foot
 	local toggles = { online = false, cap = false, nospec = false, team = false }
+	-- The guild ranks picked in the filter, by name: none picked shows every rank
+	local ranks = {}
 	local SPEC_W = 170
+
+	-- Team, raid group (five rows each) and role
+	local function Place(at)
+		return at and ("%s, Group %d, %s"):format(at.team or "", math.ceil((tonumber(at.at) or 1) / 5), at.role or "") or ""
+	end
+
+	-- The guild's ranks that have members, highest first, each with how many
+	local function Ranks()
+		local by, out = {}, {}
+		for _, m in pairs(ns.roster) do
+			local rank = m.rank or ""
+			if rank ~= "" then
+				if not by[rank] then
+					by[rank] = { name = rank, index = m.rankIndex or 99, n = 0 }
+					out[#out + 1] = by[rank]
+				end
+				by[rank].n = by[rank].n + 1
+			end
+		end
+		table.sort(out, function(a, b)
+			if a.index ~= b.index then return a.index < b.index end
+			return a.name < b.name
+		end)
+		return out, by
+	end
 
 	local function Refresh()
 		local rows, without, total = {}, 0, 0
 		local find = search:GetText():lower()
 		local placed = Store.Placed()
+		-- A rank picked that nobody has any more, renamed or emptied, would hide everyone
+		local _, have = Ranks()
+		if next(ns.roster) then
+			for rank in pairs(ranks) do
+				if not have[rank] then ranks[rank] = nil end
+			end
+		end
+		local byRank = next(ranks) ~= nil
 		for name, m in pairs(ns.roster) do
 			total = total + 1
 			local spec, class = Share.SpecOf(name), Store.ClassOf(name)
 			if not spec then without = without + 1 end
 			local at = placed[name]
-			-- Team, raid group (five rows each) and role
-			local place = at and ("%s, Group %d, %s"):format(at.team or "", math.ceil((tonumber(at.at) or 1) / 5), at.role or "") or ""
+			local place = Place(at)
 			if (not toggles.online or m.online) and (not toggles.cap or m.level >= ns.LEVEL_CAP)
-				and (not toggles.nospec or not spec) and (not toggles.team or at)
+				and (not toggles.nospec or not spec) and (not toggles.team or at) and (not byRank or ranks[m.rank or ""])
 				and (find == "" or name:lower():find(find, 1, true) or (m.rank or ""):lower():find(find, 1, true)
 					or (class or ""):lower():find(find, 1, true) or (spec or ""):lower():find(find, 1, true)) then
 				rows[#rows + 1] = {
@@ -1540,6 +1574,49 @@ do
 		list:SetData(rows)
 		foot:SetText(("%d shown. %d of %d without a spec."):format(#rows, without, total))
 		for key, chip in pairs(toggles.chips) do UI.Lit(chip, toggles[key]) end
+	end
+
+	-- The filter's ranks, under its other choices
+	local rankFilter = {
+		menu = function(root)
+			local list = Ranks()
+			if not list[1] then return end
+			if root.CreateDivider then root:CreateDivider() end
+			if root.CreateTitle then root:CreateTitle("Rank") end
+			for _, r in ipairs(list) do
+				root:CreateCheckbox(("%s (%d)"):format(r.name, r.n), function() return ranks[r.name] == true end, function()
+					ranks[r.name] = not ranks[r.name] or nil
+					UI.Refresh()
+				end)
+			end
+		end,
+		plain = function() return next(ranks) == nil end,
+		reset = function()
+			for rank in pairs(ranks) do ranks[rank] = nil end
+		end,
+	}
+
+	-- A field as a spreadsheet reads it: quoted when it holds a comma, a quote or a line break
+	local function Field(v)
+		v = tostring(v or "")
+		if v:find('[,"\n]') then v = '"' .. v:gsub('"', '""') .. '"' end
+		return v
+	end
+
+	-- Every member, whatever the filter shows, in the list's order: rank, then name
+	local function Export()
+		local placed, all = Store.Placed(), {}
+		for name, m in pairs(ns.roster) do all[#all + 1] = { name = name, m = m } end
+		table.sort(all, function(a, b)
+			local ra, rb = a.m.rankIndex or 99, b.m.rankIndex or 99
+			if ra ~= rb then return ra < rb end
+			return a.name < b.name
+		end)
+		local lines = { "name,lvl,rank,raidteam,spec" }
+		for _, e in ipairs(all) do
+			lines[#lines + 1] = table.concat({ Field(e.name), Field(e.m.level), Field(e.m.rank), Field(Place(placed[e.name])), Field(Share.SpecOf(e.name)) }, ",")
+		end
+		UI.CopyText(("All %d members"):format(#all), table.concat(lines, "\n"), "Press Ctrl+C to copy, then paste it into a spreadsheet.")
 	end
 
 	-- The specs of the member's class, else of every class
@@ -1560,7 +1637,7 @@ do
 		search:HookScript("OnTextChanged", function() UI.Refresh() end)
 		toggles.chips = {}
 		local choices = { { "nospec", "Without a spec", 104 }, { "team", "In a raid team", 100 }, { "online", "Online only", 90 }, { "cap", "Level " .. ns.LEVEL_CAP, 70 } }
-		local filter = UI.Filter(page, choices, toggles, UI.Refresh)
+		local filter = UI.Filter(page, choices, toggles, UI.Refresh, nil, rankFilter)
 		local after = PAD + 204
 		if filter then
 			filter:SetPoint("LEFT", search, "RIGHT", 8, 0)
@@ -1577,8 +1654,16 @@ do
 				after = after + def[3] + 6
 			end
 		end
+		local export = UI.Button(page, "Export", 74, 22)
+		export:SetPoint("TOPRIGHT", -PAD, -9)
+		export:SetScript("OnClick", Export)
+		UI.Tip(export, "Export", "Every member as lines to copy into a spreadsheet: name, level, rank, raid team and spec.")
+		-- With chips in place of the filter, the count stops short of the button
 		foot = UI.Note(page, "")
 		foot:SetPoint("TOPLEFT", after, -14)
+		foot:SetPoint("RIGHT", export, "LEFT", -10, 0)
+		foot:SetJustifyH("LEFT")
+		foot:SetWordWrap(false)
 
 		list = UI.Table(page, W, H - 38, {
 			{ key = "dot", title = "", w = 14 },
@@ -1637,6 +1722,7 @@ do
 			end,
 		})
 		list:SetPoint("TOPLEFT", 0, -38)
+		list.export, list.ranks = export, { menu = rankFilter.menu, picked = ranks, reset = rankFilter.reset }
 		ns.officerMembers = list
 	end
 
