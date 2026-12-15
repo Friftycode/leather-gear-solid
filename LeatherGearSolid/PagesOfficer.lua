@@ -2511,8 +2511,9 @@ local function SettingRow(page, x, y, width, title, onClick)
 	return { button = button, note = note }
 end
 
--- Any member's wishlist, with the lock, the lock time and the loot rules over it
-do
+-- The lock, the lock time and the loot rules: over any member's wishlist, and under soft reserve over
+-- the guild's reserves. One lock serves both: a guild uses one system at a time.
+local function LockBlock()
 	local rows, when, rules = { lock = {}, at = {}, tie = {}, first = {} }, nil, nil
 	local TOP = 178
 
@@ -2524,13 +2525,16 @@ do
 		if not rows.at.button then return end
 		local g = ns.G()
 		local set, locked = Store.LockAt(), Store.Locked()
+		local sr = Store.System() == "sr"
+		local word = Store.ListWord()
+		rows.lock.name:SetText(sr and "Reserve lock" or "Wishlist lock")
 		if not when or (when ~= set and when <= ns.Now()) then when = set or NextHalfHour() end
 		rows.at.day.text:SetText(date("%a %d %b", when))
 		rows.at.time.text:SetText(date("%H:%M", when))
 		rows.at.button.text:SetText(set == when and "Clear" or "Set lock time")
 		rows.at.button:SetOn(not locked)
 		rows.at.note:SetText(locked and "" or set and ("Locks %s"):format(date("%a %d %b %H:%M", set)) or "No lock time")
-		rows.lock.button.text:SetText(g and g.settings.lock and "Unlock wishlists" or "Lock wishlists")
+		rows.lock.button.text:SetText((g and g.settings.lock and "Unlock " or "Lock ") .. word)
 		local seal = Store.SealInfo()
 		-- Before a lock: whether lists could reach the officers, per the addon's whisper to itself
 		local carried, code = ns.Comm.Whispers()
@@ -2547,11 +2551,26 @@ do
 		elseif g and g.settings.lock then
 			note = "Locked by " .. (g.settings.by or "an officer") .. ". Nobody can change their wishlist until it is unlocked."
 		end
+		if sr then
+			local _, plus = Store.SoftRules()
+			note = locked and ("Locked by %s, %s. Reserves changed after that do not count.%s"):format(g.settings.by or "an officer", date("%d %b %H:%M", Store.LockedSince() or ns.Now()),
+				plus > 0 and " SR+ points are given as you award reserved items." or "")
+				or "Not locked. Members can change their reserves until you lock them."
+		end
 		rows.lock.note:SetText(note)
 		local roll = Store.Opt("tie") ~= "loot"
 		rows.tie.text:SetText(roll and "Same number: /roll 100" or "Same number: least loot")
+		rows.tie:SetShown(Store.System() == "wish")
 		local lines = {}
-		for i, line in ipairs(Store.Rules()) do lines[i] = i .. ". " .. line end
+		if sr then
+			-- The whole rules are on How loot works; here what the settings make of them
+			local n, plus, cap = Store.SoftRules()
+			lines[1] = ("Up to %d reserve%s each, set under Officers, Settings. Reservers in the raid roll for a drop; one alone gets it. A drop nobody here reserved is an open roll."):format(n, n == 1 and "" or "s")
+			lines[2] = plus > 0 and ("SR+: +%d on an item each time a reserver in the raid does not get it%s, added to their roll. The winner's points on it go."):format(plus, cap > 0 and (", up to +" .. cap) or "")
+				or "Plain soft reserve: no SR+ points."
+		else
+			for i, line in ipairs(Store.Rules()) do lines[i] = i .. ". " .. line end
+		end
 		rules:SetText(table.concat(lines, "\n"))
 	end
 
@@ -2565,7 +2584,7 @@ do
 		local button = UI.Button(page, "", 126, 22)
 		button:SetPoint("TOPLEFT", W - 16 - 126, y - 2)
 		button:SetScript("OnClick", onClick)
-		return { button = button, note = note }
+		return { button = button, note = note, name = name }
 	end
 
 	local function Build(page)
@@ -2612,9 +2631,16 @@ do
 		edge:SetWidth(W)
 	end
 
-	ns.Pages[#ns.Pages + 1] = ns.WishPage(true, { height = TOP, build = Build, refresh = Refresh })
-	ns.lockRows = rows
-	ns.lockRules = function() return rules end
+	return { height = TOP, build = Build, refresh = Refresh, rows = rows, rules = function() return rules end }
+end
+
+do
+	local block = LockBlock()
+	local page = ns.WishPage(true, block)
+	page.hide, page.alt = function() return not Store.UsesWishlists() end, "reserves"
+	ns.Pages[#ns.Pages + 1] = page
+	ns.lockRows = block.rows
+	ns.lockRules = block.rules
 end
 
 -- Guild wishlists, team by team. Officers only: a member who saw who wants what could pick
@@ -2791,6 +2817,118 @@ do
 
 	ns.Pages[#ns.Pages + 1] = {
 		key = "guildwish", group = "Officers", nav = "Guild wishlists", title = "Guild wishlists",
+		build = Build, refresh = Refresh, alt = "reserves",
+		hide = function() return not Store.UsesWishlists() end,
+	}
+end
+
+-- Soft reserves, team by team, with the lock over them. Officers set a member's SR+ points by hand here;
+-- awards set them by themselves.
+do
+	local block, list = LockBlock(), nil
+
+	local function Icon(id)
+		local _, _, _, icon = ns.Item(id)
+		return icon
+	end
+
+	local function Refresh()
+		block.refresh()
+		local _, plus = Store.SoftRules()
+		local all, rows, placed = ns.Reserve.All(), {}, {}
+		local function Add(name, sub)
+			local entries = all[name]
+			if not entries then
+				rows[#rows + 1] = { name = name, owner = name, player = name, playerSub = sub, icon = "", item = "", what = "Nothing reserved", pts = "", none = true }
+				return
+			end
+			for k, e in ipairs(entries) do
+				local p = ns.Reserve.Points(name, e.id)
+				rows[#rows + 1] = {
+					name = k == 1 and name or nil, owner = name, player = k == 1 and name or "", playerSub = k == 1 and sub or "", id = e.id, tip = e.id, icon = Icon(e.id), item = ns.ItemText(e.id),
+					what = e.used and "Won: used up" or e.over and "Over the number" or e.after and "Changed after the lock" or e.unsure and "Unconfirmed" or "Counts",
+					pts = plus > 0 and (p > 0 and ("+" .. p) or "0") or "", points = p, off = e.used or e.over or e.after or e.unsure,
+				}
+			end
+		end
+		for _, team in ipairs((Store.Teams())) do
+			local head = { heading = team.name, filled = 0, done = 0 }
+			rows[#rows + 1] = head
+			for at, row in ipairs(team.rows or {}) do
+				if row.p and not placed[row.p] then
+					placed[row.p] = true
+					head.filled = head.filled + 1
+					if all[row.p] then head.done = head.done + 1 end
+					local spec = Store.RowSpec(row)
+					Add(row.p, ("%s  %s"):format(("10 man %d"):format(math.ceil(at / 10)), spec and spec ~= "" and spec or row.r or ""))
+				end
+			end
+			head.headingNote = ("%d of %d reserved"):format(head.done, head.filled)
+		end
+		local others = {}
+		for name in pairs(all) do
+			if not placed[name] then others[#others + 1] = name end
+		end
+		table.sort(others)
+		if #others > 0 then
+			rows[#rows + 1] = { heading = "Not on a team", headingNote = #others == 1 and "1 member" or (#others .. " members") }
+			for _, name in ipairs(others) do
+				local m = ns.roster[name]
+				Add(name, m and m.class or "")
+			end
+		end
+		list.plus = plus
+		list:SetData(rows)
+	end
+
+	local function Step(d, way)
+		local _, plus = Store.SoftRules()
+		if not d or not d.id then return end
+		if not ns.Reserve.SetPoints(d.owner, d.id, math.max(0, d.points + way * math.max(plus, 1))) then ns.Print("Only officers can change SR+ points.") end
+	end
+
+	local function Build(page)
+		block.build(page)
+		list = UI.Table(page, W, H - block.height, {
+			{ key = "cls", w = 16, class = true },
+			{ key = "player", title = "Player", w = 150, sub = true },
+			{ key = "icon", w = 24, icon = true },
+			{ key = "item", title = "Reserve" },
+			{ key = "what", title = "", w = 130, font = "small", color = C.sec },
+			{ key = "pts", title = "SR+", w = 34, align = "RIGHT", font = "rank", color = C.amber },
+			{ key = "edit", title = "", w = 56 },
+		}, 30, {
+			empty = "Nobody has reserved anything yet.",
+			build = function(row)
+				row.less = UI.Button(row, "-", 24, 20)
+				row.less:SetPoint("RIGHT", -40, 0)
+				row.less:SetScript("OnClick", function() Step(row.data, -1) end)
+				row.more = UI.Button(row, "+", 24, 20)
+				row.more:SetPoint("RIGHT", -12, 0)
+				row.more:SetScript("OnClick", function() Step(row.data, 1) end)
+				UI.Tip(row.more, "More SR+ points", "Adds one step of SR+ points to this reserve.")
+				UI.Tip(row.less, "Fewer SR+ points", "Takes one step of SR+ points off this reserve.")
+			end,
+			fill = function(row, d)
+				local editable = list.plus > 0 and d.id ~= nil and not d.heading
+				row.more:SetShown(editable)
+				row.less:SetShown(editable)
+				if editable then row.less:SetOn(d.points > 0) end
+				if d.owner then row.cells.player:SetTextColor(ns.ClassColor(d.owner)) end
+				row:SetAlpha((d.off or d.none) and 0.55 or 1)
+			end,
+			headingFill = function(row)
+				row.more:Hide()
+				row.less:Hide()
+			end,
+		})
+		list:SetPoint("TOPLEFT", 0, -block.height)
+		ns.reserveRows = { list = list, step = Step, lock = block.rows }
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "reserves", group = "Officers", nav = "Soft reserves", title = "Soft reserves", alt = "guildwish",
+		hide = function() return Store.System() ~= "sr" end,
 		build = Build, refresh = Refresh,
 	}
 	ns.Pages[#ns.Pages + 1] = ns.RaidBoard
@@ -3136,6 +3274,34 @@ end
 do
 	local pick, label
 	local chips = {}
+	-- The loot system: a dropdown, or chips where the client has none; and the soft reserve numbers
+	local sysPick, sysNote, sysChips, soft = nil, nil, {}, {}
+	local PLUS, CAPS = { 0, 5, 10, 20 }, { 0, 30, 50, 100 }
+
+	local function SystemName(key)
+		for _, def in ipairs(Store.SYSTEMS) do
+			if def[1] == key then return def[2], def[3] end
+		end
+	end
+
+	-- Soft reserve needs this version to reserve at all, and older officers' addons misread the open roll
+	-- calls: everyone on an older one is asked to update
+	local function Choose(key)
+		if not Store.SetOpt("ls", key ~= "wish" and key or nil) then return ns.Print("Only officers can choose the loot system.") end
+		if (key == "sr" or key == "roll") and ns.VersionDay(ns.VERSION) then
+			local wanted = Store.Opt("mv")
+			if type(wanted) ~= "string" or wanted == "" or ns.VersionOlder(wanted, ns.VERSION) then Store.SetOpt("mv", ns.VERSION) end
+		end
+	end
+
+	-- The next value in a list, from the one set now
+	local function Next(list, now, step)
+		local at = 1
+		for i, v in ipairs(list) do
+			if v == now then at = i end
+		end
+		return list[math.max(1, math.min(#list, at + step))]
+	end
 
 	-- Ranks under the officers: officers always see the raid content
 	local function Ranks()
@@ -3198,6 +3364,24 @@ do
 		local set = Picked()
 		for index, chip in pairs(chips) do UI.Lit(chip, set[index] == true) end
 		if label then label:SetText(Label()) end
+		local system = Store.System()
+		if sysPick then
+			pcall(sysPick.GenerateMenu, sysPick)
+			sysPick:Relabel()
+		end
+		for key, chip in pairs(sysChips) do UI.Lit(chip, key == system) end
+		if sysNote then
+			local _, line = SystemName(system)
+			sysNote:SetText(line .. ((system == "sr" or system == "roll") and " It needs this version or newer: choosing it asked everyone to update." or ""))
+		end
+		local n, plus, cap = Store.SoftRules()
+		for _, row in pairs(soft) do row.name:SetShown(system == "sr") row.step:SetShown(system == "sr") row.note:SetShown(system == "sr") end
+		if soft.n then
+			soft.n.step.text:SetText(n == 1 and "1 item" or (n .. " items"))
+			soft.plus.step.text:SetText(plus > 0 and ("+" .. plus) or "Off")
+			soft.cap.step.text:SetText(plus == 0 and "-" or cap > 0 and ("+" .. cap) or "No cap")
+			soft.cap.step:SetAlpha(plus > 0 and 1 or 0.5)
+		end
 	end
 
 	local function Build(page)
@@ -3242,6 +3426,65 @@ do
 		rule:SetPoint("TOPLEFT", 16, pick and -44 or -84)
 		rule:SetWidth(W - 32)
 		ns.raidersPick = { toggle = Toggle, all = SetAll, label = Label }
+
+		-- The loot system. A change reaches every member's addon as it is made.
+		local y = pick and -56 or -96
+		local head = UI.Text(page, "bold")
+		head:SetPoint("TOPLEFT", 16, y)
+		head:SetText("Loot system")
+		sysNote = UI.Note(page, "")
+		sysNote:SetPoint("TOPLEFT", 16, y - 18)
+		sysNote:SetWidth(W - 32 - 240 - 16)
+		sysPick = UI.Dropdown(page, 240, function(root)
+			for _, def in ipairs(Store.SYSTEMS) do
+				root:CreateRadio(def[2], function() return Store.System() == def[1] end, function()
+					Choose(def[1])
+					return Stay()
+				end)
+			end
+		end, function() return (SystemName(Store.System())) end)
+		local chipsAt = y - 48
+		if sysPick then
+			sysPick:SetPoint("TOPLEFT", W - 16 - 240, y + 4)
+		else
+			local x = 16
+			for _, def in ipairs(Store.SYSTEMS) do
+				local width = math.floor(24 + #def[2] * 6.4)
+				local chip = UI.Button(page, def[2], width, 22, "chip")
+				chip:SetPoint("TOPLEFT", x, chipsAt)
+				chip:SetScript("OnClick", function() Choose(def[1]) end)
+				sysChips[def[1]] = chip
+				x = x + width + 6
+			end
+		end
+
+		-- Soft reserve only
+		local function Row(key, at, title, tip, onStep)
+			local name = UI.Text(page, "body")
+			name:SetPoint("TOPLEFT", 32, at)
+			name:SetText(title)
+			local note = UI.Note(page, tip)
+			note:SetPoint("TOPLEFT", 32, at - 16)
+			note:SetWidth(W - 64 - 160)
+			local step = UI.Stepper(page, 140, onStep)
+			step:SetPoint("TOPLEFT", W - 16 - 140, at + 2)
+			soft[key] = { name = name, note = note, step = step }
+		end
+		local top = sysPick and y - 56 or chipsAt - 36
+		Row("n", top, "Reserves per player", "How many items each member may reserve.", function(step)
+			local n = Store.SoftRules()
+			Store.SetOpt("srn", math.max(1, math.min(4, n + step)))
+		end)
+		Row("plus", top - 44, "SR+ points", "Gained on a reserved item each time it goes to someone else while the reserver is in the raid. Added to their roll.", function(step)
+			local _, plus = Store.SoftRules()
+			Store.SetOpt("srp", Next(PLUS, plus, step))
+		end)
+		Row("cap", top - 88, "Most SR+ points", "The most points one reserve can hold.", function(step)
+			local _, plus, cap = Store.SoftRules()
+			if plus == 0 then return end
+			Store.SetOpt("srx", Next(CAPS, cap, step))
+		end)
+		ns.lootSystem = { choose = Choose, soft = soft, note = sysNote, chips = sysChips }
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
@@ -3303,11 +3546,11 @@ do
 		local left, right = 16, 16 + colW + 28
 		local function Y(i) return -12 - (i - 1) * ROW_H end
 
-		rows.alert = SettingRow(page, left, Y(1), colW, "Notice when a wishlist item drops", function()
+		rows.alert = SettingRow(page, left, Y(1), colW, "Notice when your item drops", function()
 			ns.db.ui.alert = not ns.db.ui.alert
 			UI.Refresh()
 		end)
-		rows.alert.note:SetText("A small notice and a sound when something from your wishlist drops in a raid.")
+		rows.alert.note:SetText("A small notice and a sound when something on your wishlist or reserves drops in a raid.")
 		rows.groups = SettingRow(page, left, Y(2), colW, "Chat line when a guild group forms", function()
 			ns.db.ui.groupNotice = ns.db.ui.groupNotice == false
 			UI.Refresh()

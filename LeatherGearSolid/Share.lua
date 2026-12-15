@@ -21,8 +21,9 @@ local function Define(def)
 end
 
 -- Raid data, which only raiders see: raid nights and signups, specs set for raiders, gear and the raid
--- guide. It goes only between raiders, and a profile reaches anyone else without its raid fields.
-local RAID = { E = true, G = true, R = true, K = true, U = true, Z = true }
+-- guide, soft reserves and their SR+ points. It goes only between raiders, and a profile reaches anyone
+-- else without its raid fields.
+local RAID = { E = true, G = true, R = true, K = true, U = true, Z = true, D = true, F = true }
 local RAID_FIELDS = { "ony", "ow", "oq", "ot", "om", "sv" }
 
 local function Sees(def, name)
@@ -544,7 +545,9 @@ Store.handlers.X = function(g, m, sender)
 				said = false
 			-- Our own records are ours to say. A newer copy from someone else is answered with ours under a
 			-- newer stamp, so a made-up one does not outlive our next login.
-			elseif have and def.owner and def.owner(raw) == ns.Me() and def.owner(have) == ns.Me() and raw.t > have.t then
+			-- A kind the member types in (adopt) takes a newer copy of its own that counts: it was written on
+			-- another computer, and this one's saved copy is the older.
+			elseif have and def.owner and def.owner(raw) == ns.Me() and def.owner(have) == ns.Me() and raw.t > have.t and not (def.adopt and vouched) then
 				-- Capped, or the answer would be too far ahead for anyone to take
 				have.t = math.max(raw.t, math.min(raw.t + 1, ns.Now() + 899))
 				-- Not at every made-up copy, or one member could keep ours going out; the next hello carries it

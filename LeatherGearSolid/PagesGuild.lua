@@ -107,7 +107,10 @@ do
 		if forming > 0 then
 			out[#out + 1] = { text = forming .. (forming == 1 and " guild group is looking for players" or " guild groups are looking for players"), action = "See", page = "groups" }
 		end
-		if raider and #Store.List(me) == 0 then
+		local kind, listed = ns.LootList(me)
+		if raider and kind == "Reserves" and listed == 0 then
+			out[#out + 1] = { text = "You have not reserved any loot", action = "Reserve", page = "reserve" }
+		elseif raider and kind == "Wishlist" and #Store.List(me) == 0 then
 			out[#out + 1] = { text = "Your loot wishlist is empty", action = "Fill in", page = "wish" }
 		end
 		if ns.IsOfficer(me) then
@@ -180,11 +183,20 @@ do
 		local key = Share.OnyxiaText(Share.Profile(me), "Yes", "No")
 		Value(tiles.key, key ~= "" and key or "No")
 		Tone(tiles.key.value, (key == "Yes" or key == "Worn") and C.good or (key == "In bag" or key == "In bank") and C.amber or C.bad)
-		local wished = g and Store.Count(me) or 0
-		Value(tiles.wish, wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty")
-		Tone(tiles.wish.value, wished > 0 and C.text or C.amber)
+		local kind, wished = ns.LootList(me)
+		wished = g and wished or 0
+		tiles.wish.label:SetText(kind or "Loot")
 		local lockAt = Store.LockAt()
-		tiles.wish.sub:SetText(Store.Locked() and (ns.DeliveryText and ns.DeliveryText(true) or "Locked") or lockAt and ("Locks " .. date("%d %b, %H:%M", lockAt)) or "")
+		if not kind then
+			Value(tiles.wish, "Open roll")
+			Tone(tiles.wish.value, C.text)
+			tiles.wish.sub:SetText("No lists to keep")
+		else
+			Value(tiles.wish, wished > 0 and (wished == 1 and "1 item" or wished .. " items") or kind == "Reserves" and "None" or "Empty")
+			Tone(tiles.wish.value, wished > 0 and C.text or C.amber)
+			local locked = Store.Locked() and (kind == "Reserves" and "Locked" or ns.DeliveryText and ns.DeliveryText(true) or "Locked")
+			tiles.wish.sub:SetText(locked or lockAt and ("Locks " .. date("%d %b, %H:%M", lockAt)) or "")
+		end
 
 		local list = Share.Notices()
 		local y, floor = -26, -notices.height
@@ -533,8 +545,8 @@ local function FillCard(card, name)
 		end
 		local came, taken = Share.Attendance(name)
 		if taken > 0 then raid[#raid + 1] = { "Raid nights", came .. " of " .. taken } end
-		local wished = Store.Count(name)
-		raid[#raid + 1] = { "Wishlist", wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty" }
+		local kind, wished = ns.LootList(name)
+		if kind then raid[#raid + 1] = { kind, wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty" } end
 		raid[#raid + 1] = { "Loot received", tostring(Store.GotCount(name)) }
 		if profile then raid[#raid + 1] = { "Onyxia key", Share.OnyxiaText(profile, "Has it", "Not yet") } end
 		Group("Raid and loot", raid)

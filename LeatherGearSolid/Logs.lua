@@ -764,14 +764,20 @@ local function BossDamage(f)
 	end
 end
 
--- A kill's damage on the boss is its full health, for the wipes before and after it
+-- A kill's damage on the boss is its full health, for the wipes before and after it. The newest kill
+-- wins: hotfixes change a boss's health (Forever cut most raid bosses' by 10 to 25% on 10 December 2026),
+-- and kills arrive in no set order.
 local function Learn(g, record)
 	if record.k ~= 1 or record.e == 0 then return end
 	local damage = BossDamage(record)
 	if not damage or damage <= 0 then return end
 	g.logMax = g.logMax or {}
-	g.logMax[record.e] = math.floor(damage)
+	g.logMaxAt = type(g.logMaxAt) == "table" and g.logMaxAt or {}
+	local at = tonumber(record.a) or 0
+	if g.logMax[record.e] and (g.logMaxAt[record.e] or 0) > at then return end
+	g.logMax[record.e], g.logMaxAt[record.e] = math.floor(damage), at
 end
+Logs.Learn = Learn
 
 -- A raid or a boss under its name in this client's language, once this client has been there
 function Logs.ZoneName(f)

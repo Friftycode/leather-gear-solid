@@ -1550,8 +1550,10 @@ local GUIDE_FIELDS = { { "ab" }, { "tk", "tanks" }, { "hl", "healers" }, { "dp",
 local function Escape(text)
 	return (text:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%1"))
 end
-local function GuideLine(boss, word)
+-- enc: the fight's encounter id, as four Hyjal fights are named otherwise than their boss
+local function GuideLine(boss, word, enc)
 	if not ns.Guide or not boss or type(word) ~= "string" or #word < 4 then return nil end
+	boss = ns.Guide.BossName(enc, boss)
 	local low = word:lower()
 	local forms = {}
 	for _, form in ipairs({ low, low .. "s", low .. "es" }) do forms[#forms + 1] = "%f[%w]" .. Escape(form) .. "%f[%W]" end
@@ -1696,7 +1698,7 @@ function Reasons(raid, f, sum)
 				base = ("Melee killed %d of the first %d, %d of them from %s"):format(by[top], early, most, from)
 			end
 		end
-		local detail = GuideLine(f.n, word)
+		local detail = GuideLine(f.n, word, f.e)
 		if not detail and type(top) == "number" and not melee then
 			for _, t in ipairs(sum.taken) do
 				if t.id == top then detail = ("It did %s damage to the raid in this pull."):format(Big(t.amount)) end
@@ -1758,7 +1760,7 @@ function Reasons(raid, f, sum)
 			for i = 1, math.min(3, #keys) do parts[#parts + 1] = KeyName(keys[i]) .. " " .. counted[keys[i]] end
 			title = ("%d died within %s at %s%s."):format(burst, within, Clock(at), parts[1] and (": " .. table.concat(parts, ", ")) or "")
 		end
-		local r = Add(85, key and icon or ICONS.again, title, GuideLine(f.n, word) or "One moment took a big part of the raid. Point at the marks above.", type(key) == "number" and key or nil)
+		local r = Add(85, key and icon or ICONS.again, title, GuideLine(f.n, word, f.e) or "One moment took a big part of the raid. Point at the marks above.", type(key) == "number" and key or nil)
 		r.kind, r.key, r.count, r.when = "burst", key, key and counted[key] or 0, ("within %s at %s"):format(within, Clock(at))
 	end
 	-- Big hits, or slow deaths with time to save them
@@ -1804,7 +1806,7 @@ function Reasons(raid, f, sum)
 				or ("%d of the first %d died to %s, %s."):format(n, early, spells, side.where)
 			local _, sideIcon = Spell(firstId)
 			local r = Add(60 + 35 * n / math.max(early, 1), sideIcon, title,
-				GuideLine(f.n, side.word) or "")
+				GuideLine(f.n, side.word, f.e) or "")
 			r.kind, r.spells, r.counts = "side", side.spells, counts
 		end
 	end
@@ -1815,7 +1817,7 @@ function Reasons(raid, f, sum)
 		local _, deathIcon = Cause(hit)
 		Add(50, deathIcon, ("First death: %s %s %s at %s%s."):format(ClassText(sum.names[p] or "?", sum.classes[p]), not finish and OneShot(hit) and "one-shot by" or "died to", HitText(hit), Clock(first.at),
 			finish and (", finished by " .. Cause(finish)) or ""),
-			GuideLine(f.n, GuideWord(hit, f.n)) or (hit.hp and ("From %d%% health%s."):format(hit.hp, hit.over > 0 and (", " .. Commas(hit.over) .. " overkill") or "") or ""), type(hit.spell) == "number" and hit.spell > 0 and hit.spell or nil)
+			GuideLine(f.n, GuideWord(hit, f.n), f.e) or (hit.hp and ("From %d%% health%s."):format(hit.hp, hit.over > 0 and (", " .. Commas(hit.over) .. " overkill") or "") or ""), type(hit.spell) == "number" and hit.spell > 0 and hit.spell or nil)
 	end
 	-- Healers lost early
 	local healers = {}
@@ -1887,7 +1889,7 @@ function Reasons(raid, f, sum)
 	-- Every pull stopped in the same phase
 	local wall = Wall(raid, f)
 	if wall then
-		Add(62, ICONS.clock, ("Every pull on %s so far ended in phase %d."):format(Logs.BossName(f), wall), GuideLine(f.n, "phase " .. wall) or "That phase is the one to work on.")
+		Add(62, ICONS.clock, ("Every pull on %s so far ended in phase %d."):format(Logs.BossName(f), wall), GuideLine(f.n, "phase " .. wall, f.e) or "That phase is the one to work on.")
 	end
 	-- Against the pull before
 	local prev = Previous(raid, f)
@@ -1936,7 +1938,7 @@ function KillNotes(raid, f, sum)
 	for i = 1, math.min(2, #order) do
 		local name, icon = KeyName(order[i])
 		local melee = type(order[i]) == "number" and MELEE[order[i]]
-		out[#out + 1] = { icon = icon, title = ("%s killed %d."):format(name, by[order[i]]), detail = not melee and GuideLine(f.n, name) or "", spell = type(order[i]) == "number" and order[i] or nil }
+		out[#out + 1] = { icon = icon, title = ("%s killed %d."):format(name, by[order[i]]), detail = not melee and GuideLine(f.n, name, f.e) or "", spell = type(order[i]) == "number" and order[i] or nil }
 	end
 	return out
 end

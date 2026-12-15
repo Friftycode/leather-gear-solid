@@ -239,6 +239,19 @@ function Store.LockAt()
 	return g and not g.settings.lock and g.settings.lockAt or nil
 end
 
+-- When the lock began, for what was changed after it; nil while open
+function Store.LockedSince()
+	local g = ns.G()
+	if not g or not Closed(g) then return nil end
+	return g.settings.lock == true and g.settings.t or g.settings.lockAt
+end
+
+-- What is locked: the wishlists, or under soft reserve the reserves
+function Store.ListWord(capital)
+	local word = Store.System() == "sr" and "reserves" or "wishlists"
+	return capital and (word:sub(1, 1):upper() .. word:sub(2)) or word
+end
+
 -- Our own list while the lists are open; an officer may change any member's after the lock
 function Store.CanEdit(name)
 	local g, me = ns.G(), ns.Me()
@@ -433,10 +446,12 @@ function Store.AwardNumber(a)
 end
 
 local function BuildGot(g)
-	gotIndex = { g = g, has = {}, count = {}, first = {} }
+	gotIndex = { g = g, has = {}, count = {}, first = {}, at = {} }
 	for _, a in pairs(g.awards) do
 		if not a.x then
-			gotIndex.has[a.to .. "\031" .. a.item] = true
+			local key = a.to .. "\031" .. a.item
+			gotIndex.has[key] = true
+			gotIndex.at[key] = math.max(gotIndex.at[key] or 0, tonumber(a.at) or tonumber(a.t) or 0)
 			gotIndex.count[a.to] = (gotIndex.count[a.to] or 0) + 1
 			if Number(g, a) == 1 then gotIndex.first[a.to] = true end
 		end
@@ -449,6 +464,17 @@ function Store.Got(name, item)
 	if not gotIndex or gotIndex.g ~= g then BuildGot(g) end
 	local twin = ns.TWIN and ns.TWIN[item]
 	return gotIndex.has[name .. "\031" .. item] == true or (twin ~= nil and gotIndex.has[name .. "\031" .. twin] == true)
+end
+
+-- When the player was last given the item, or its twin; nil if never
+function Store.GotAt(name, item)
+	local g = ns.G()
+	if not g then return nil end
+	if not gotIndex or gotIndex.g ~= g then BuildGot(g) end
+	local twin = ns.TWIN and ns.TWIN[item]
+	local a, b = gotIndex.at[name .. "\031" .. item], twin and gotIndex.at[name .. "\031" .. twin]
+	if a and b then return math.max(a, b) end
+	return a or b
 end
 
 function Store.GotCount(name)
@@ -476,10 +502,15 @@ function Store.Prio(name, item)
 end
 
 -- Best claim first: those in the raid, then the lowest number. Raid members tied on the best number roll.
+-- Under soft reserve the reservers instead; with an open roll nobody has a claim, and under the loot
+-- council the wishlists are shown with no winner, as the officers decide.
 function Store.Wanters(item)
 	local g = ns.G()
 	local list = {}
 	if not g then return list end
+	local system = Store.System()
+	if system == "sr" then return ns.Reserve and ns.Reserve.Wanters(item) or list end
+	if system == "roll" then return list end
 	local group, grouped = ns.Group()
 	for name in pairs(Store.Lists()) do
 		local prio = Store.Prio(name, item)
@@ -496,7 +527,7 @@ function Store.Wanters(item)
 		return a.name < b.name
 	end)
 	local first, second = list[1], list[2]
-	if first and first.here then
+	if first and first.here and system ~= "council" then
 		local function Level(c) return c.here and c.prio == first.prio and (not byLoot or c.got == first.got) end
 		first.tie = second ~= nil and Level(second)
 		first.winner = not first.tie
@@ -534,7 +565,7 @@ function Store.Award(item, to, prio)
 	SendAwards({ record })
 	if Prios(g)[record.id] then TellNumbers(g, { record.id }) end
 	ns.Fire("AWARDS")
-	return true
+	return true, record.id
 end
 
 function Store.Undo(id)
@@ -544,6 +575,7 @@ function Store.Undo(id)
 	record.x, record.by = true, me
 	Touch(record)
 	gotIndex = nil
+	if ns.Reserve then ns.Reserve.Undone(id) end
 	SendAwards({ record })
 	ns.Fire("AWARDS")
 end
@@ -657,7 +689,7 @@ function Store.SetLock(lock)
 	local g, me = ns.G(), ns.Me()
 	if not g or not ns.IsOfficer(me) then return false end
 	lock = lock and true or false
-	if not lock and g.settings.lock and IsInRaid and IsInRaid() then return false, "The wishlists stay locked while you are in a raid." end
+	if not lock and g.settings.lock and IsInRaid and IsInRaid() then return false, ("The %s stay locked while you are in a raid."):format(Store.ListWord()) end
 	-- A newer lock is on its way from an officer; locking now would seal the lists anew over it
 	if Store.LockIsOld() then return false, "Another officer has changed the lock since you were last on. It reaches you in a moment: try again then." end
 	local seal = Seal(g)
@@ -1788,8 +1820,12 @@ end
 --   first  true: number 1 is won once. false: after it the next item is number 1 again.
 --   tie    "roll": a tied number is rolled for. "loot": the least loot wins, then a roll.
 --   mv     the lowest version the officers ask everyone to run
+--   ls     the loot system: "wish", "sr" (soft reserve), "roll" (open roll) or "council" (loot council)
+--   srn    soft reserves per player, 1 to 4
+--   srp    SR+: points a reserver gains each time the item goes to someone else; 0 is plain SR
+--   srx    the most SR+ points one reserve can hold; 0 is no cap
 local OPT_KEYS, OPT_TEXT = 24, 160
-local OPT_DEFAULT = { first = true, tie = "roll" }
+local OPT_DEFAULT = { first = true, tie = "roll", ls = "wish", srn = 1, srp = 0, srx = 50 }
 
 local function Opts(g)
 	if type(g.opts) ~= "table" or type(g.opts.v) ~= "table" then g.opts = { t = 0, by = "", v = {} } end
@@ -1841,8 +1877,41 @@ function Store.SetOpt(key, value)
 	return true
 end
 
-function Store.Rules()
-	local lines = {
+-- The loot system and its rules. In a block: the file is at Lua's limit of top-level locals.
+do
+-- An option a newer or changed addon set to something this version cannot use reads as its default
+local SYSTEMS = { wish = true, sr = true, roll = true, council = true }
+Store.SYSTEMS = {
+	{ "wish", "Wishlists", "Each member ranks the items they want. The lowest number in the raid wins." },
+	{ "sr", "Soft reserve", "Each member reserves a few items. Those who reserved a drop roll for it; the rest is an open roll." },
+	{ "roll", "Open roll", "No lists. Everyone in the raid who needs a drop rolls, main spec first." },
+	{ "council", "Loot council", "The officers decide who gets each drop. Wishlists show them who wants what." },
+}
+
+function Store.System()
+	local v = Store.Opt("ls")
+	return SYSTEMS[v] and v or "wish"
+end
+
+local function Whole(v, low, high, default)
+	v = tonumber(v)
+	if not v or v ~= v or v ~= math.floor(v) or v < low or v > high then return default end
+	return v
+end
+
+-- Reserves per player, SR+ points per lost roll and their cap
+function Store.SoftRules()
+	return Whole(Store.Opt("srn"), 1, 4, 1), Whole(Store.Opt("srp"), 0, 100, 0), Whole(Store.Opt("srx"), 0, 1000, 50)
+end
+
+-- Wishlists are made and kept while wishlists or the loot council hand out the loot
+function Store.UsesWishlists()
+	local s = Store.System()
+	return s == "wish" or s == "council"
+end
+
+local function WishRules()
+	return {
 		"A wishlist is its owner's alone. Once the lists are locked, the officers see them too.",
 		"Among the players in the raid, the lowest wishlist number wins the item.",
 		Store.Opt("tie") == "loot" and "On the same number, whoever has received the fewest items wins. Level in that too, those players /roll 100."
@@ -1850,7 +1919,41 @@ function Store.Rules()
 		"An item you receive leaves its number empty. The rest keep their numbers: nothing moves up.",
 		"A number is won once. Empty numbers are filled again when the officers unlock the lists for a new wishlist.",
 	}
-	return lines
+end
+
+function Store.Rules()
+	local system = Store.System()
+	if system == "sr" then
+		local n, plus, cap = Store.SoftRules()
+		local lines = {
+			("Before the raid each member reserves up to %s. Everyone in the raid ranks sees who reserved what."):format(n == 1 and "1 item" or (n .. " items")),
+			"When a reserved item drops, only reservers in the raid may roll for it. A lone reserver gets it without a roll.",
+			"Several reservers /roll 100 and the highest roll wins. A tie rolls again.",
+			"A drop nobody in the raid reserved is an open roll: main spec first, then off spec.",
+			"The officers lock the reserves before the raid, and only they can unlock them. A reserve you win is used up.",
+		}
+		if plus > 0 then
+			lines[#lines + 1] = ("SR+: each time an item you reserved goes to someone else while you are in the raid, you gain +%d on it, added to your next roll on it%s. Win it and the points go. Reserve something else and they wait."):format(plus,
+				cap > 0 and (" (up to +" .. cap .. ")") or "")
+		end
+		return lines
+	elseif system == "roll" then
+		return {
+			"There are no wishlists or reserves. Every drop is rolled for in the raid.",
+			"When a drop is called, everyone in the raid who needs it for their main spec does /roll 100. The highest roll wins.",
+			"On the same roll, those players roll again.",
+			"If nobody needs it for main spec, the officers call an off spec roll.",
+		}
+	elseif system == "council" then
+		return {
+			"The officers decide who gets each drop: they are the loot council.",
+			"Keep your wishlist up to date: it is how the council sees what you want and how much. A wishlist is its owner's alone until the lists are locked, then the officers see it.",
+			"The council weighs the wishlists, attendance, the raid team and the loot each player has received.",
+			"Ask an officer if you think a call was wrong. Each award is in the loot history.",
+		}
+	end
+	return WishRules()
+end
 end
 
 -- Sync

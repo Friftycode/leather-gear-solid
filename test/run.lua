@@ -443,15 +443,20 @@ local sheet = A.ns.Gear.Of("Brom Ashdown")
 check("gear reaches the guild", sheet and sheet.items[1] == 16929 and sheet.items[5] == 16931 and sheet.il == 660)
 check("slots without an enchant are named", sheet and #sheet.miss == 1 and sheet.miss[1] == 15 and A.ns.Gear.SlotNames(sheet.miss) == "Back")
 check("empty slots are counted, off hand and ranged left out", sheet and #A.ns.Gear.Empty(sheet) == 11)
-before = sent
+-- Counted as gear sheets put out, not as all messages: the guild's 15-minute hello may fall in the wait
+local sheets, realPut = 0, B.ns.Share.Put
+B.ns.Share.Put = function(key, ...)
+	if key == "K" then sheets = sheets + 1 end
+	return realPut(key, ...)
+end
 B.ns.Gear.UpdateMe() Run(5)
-check("unchanged gear is not sent again", sent == before)
+check("unchanged gear is not sent again", sheets == 0)
 -- Right after login the game can name a slot's item before it has its link
 B.env.GetInventoryItemID = function(_, slot) return slot == 2 and 19377 or nil end
 worn[1] = "item:16930:0:"
-before = sent
 B.ns.Gear.UpdateMe() Run(3)
-check("gear: a slot whose item has no link yet is a sheet still loading, not an empty slot", sent == before and A.ns.Gear.Of("Brom Ashdown").items[1] == 16929)
+check("gear: a slot whose item has no link yet is a sheet still loading, not an empty slot", sheets == 0 and A.ns.Gear.Of("Brom Ashdown").items[1] == 16929)
+B.ns.Share.Put = realPut
 worn[2] = "item:19377:0:"
 B.ns.Gear.UpdateMe() Run(15)
 check("gear: once the link is there the sheet goes out whole", A.ns.Gear.Of("Brom Ashdown").items[2] == 19377 and A.ns.Gear.Of("Brom Ashdown").items[1] == 16930)
@@ -3907,7 +3912,7 @@ do
 		and Guide.Title(raids[2]) == "Hyjal Summit (20 man, 13 bosses)" and Guide.Title(raids[3]) == "Onyxia's Lair (40 man, 1 boss)")
 	local hyjal = raids[2]
 	check("guide: what the game files hold comes with it: map, creatures, items and spells", hyjal.mi == 2981 and hyjal.b[13].n == "The Wild King"
-		and hyjal.b[13].npc == 250079 and hyjal.b[13].it[1] == 268967 and hyjal.b[13].ab ~= nil and raids[1].b[1].npc == 259867)
+		and hyjal.b[13].npc == 250079 and hyjal.b[13].it[1] == 278477 and hyjal.b[13].ab ~= nil and raids[1].b[1].npc == 259867)
 	check("guide: the raid list is worked out once and kept", Guide.Raids() == raids)
 	local chill = raids[1].b[1]
 	check("guide: Chillhowl's snowball (Snowlder Toss) is told as the hit it is, with a tip to step off it, and no knockback",
@@ -3927,7 +3932,7 @@ do
 		local rows = Guide.Abilities(Guide.Raid("hyjal").b[1].ab)
 		local iconed, chill = 0, Guide.Abilities(raids[1].b[1].ab)
 		for _, r in ipairs(rows) do if r.icon and r.spell then iconed = iconed + 1 end end
-		local allChill = #chill == 6
+		local allChill = #chill == 5
 		for _, r in ipairs(chill) do if not (r.icon and r.spell) then allChill = false end end
 		local slash
 		for _, r in ipairs(rows) do if r.spell == 1250494 then slash = r end end
@@ -3999,13 +4004,13 @@ do
 	end
 	B.ns.UI.Refresh() Run(1)
 	local list = page.loot.list
-	check("guide loot: a tab of its own, its count in the name", page.panes.buttons.loot.text:GetText() == "Loot (18)" and page.loot:IsShown())
+	check("guide loot: a tab of its own, its count in the name", page.panes.buttons.loot.text:GetText() == "Loot (19)" and page.loot:IsShown())
 	local icons, tips = true, true
 	for _, d in ipairs(list) do
 		if not d.icon then icons = false end
 		if d.tip ~= d.id then tips = false end
 	end
-	check("guide loot: all eighteen listed, none hidden behind a count, each with its icon and tooltip", #list == 18 and icons and tips)
+	check("guide loot: all nineteen listed, none hidden behind a count, each with its icon and tooltip", #list == 19 and icons and tips)
 	check("guide loot: sorted by slot, armor first, each with a line saying what it is", list[1].itemSub ~= nil and list[1].itemSub ~= "" and list[#list].id == 278202)
 	check("guide loot: what a priest cannot use says so in red", (function()
 		for _, d in ipairs(list) do if d.id == 278207 then return d.itemSub:find("|cffd05a4a", 1, true) == 1 end end
@@ -4015,10 +4020,10 @@ do
 	page.lootMine:GetScript("OnClick")(page.lootMine) Run(1)
 	local plate = false
 	for _, d in ipairs(page.loot.list) do if d.id == 278207 or d.id == 278202 then plate = true end end
-	check("guide loot: only what my class can use, counted as some of all", not plate and #page.loot.list < 18 and page.lootCount:GetText():find(" of 18", 1, true) ~= nil)
+	check("guide loot: only what my class can use, counted as some of all", not plate and #page.loot.list < 19 and page.lootCount:GetText():find(" of 19", 1, true) ~= nil)
 	page.lootMine:SetChecked(false)
 	page.lootMine:GetScript("OnClick")(page.lootMine) Run(1)
-	check("guide loot: and all again", #page.loot.list == 18)
+	check("guide loot: and all again", #page.loot.list == 19)
 	-- The first row may already be on the list from earlier steps: start from it off the list
 	if page.wished(page.loot.rows[1].data.id) then page.loot.rows[1].wish:GetScript("OnClick")(page.loot.rows[1].wish) Run(1) end
 	local row = page.loot.rows[1]
@@ -4040,25 +4045,31 @@ do
 	B.ns.UI.Refresh() Run(1)
 	check("guide loot: unlocked, the buttons are back", page.loot.rows[1].wish:IsShown())
 	page.loot.rows[1].wish:GetScript("OnClick")(page.loot.rows[1].wish) Run(1)
-	page.pick("hyjal/11") Run(1)
+	page.set("barrow") page.pick("barrow/4") Run(1)
 	check("guide loot: a boss with no known loot says so", #page.loot.list == 0 and page.loot.empty:GetText():find("No loot known", 1, true) ~= nil
 		and page.panes.buttons.loot.text:GetText() == "Loot (0)")
-	-- A drop after a kill is learned with its boss, and the guide lists it under that boss for everyone
+	-- A drop after a kill is learned with its boss, and the guide lists it under that boss for everyone.
+	-- Two items the guild knows by their raid alone, as every seeded Barrow Deeps item now has its boss.
+	local BLADE, LOOP = 300501, 300502
+	for _, c in ipairs({ A, B }) do
+		c.ns.G().catalog[BLADE] = { t = 1, s = "Barrow Deeps" }
+		c.ns.G().catalog[LOOP] = { t = 1, s = "Barrow Deeps" }
+	end
 	A.inRaid = true
 	Event(A, "ENCOUNTER_END", 3001, "Del'lynar Songwood", 0, 10, 1)
-	A.ns.AddDrop(278663) Run(30)
+	A.ns.AddDrop(BLADE) Run(30)
 	A.inRaid = false
-	check("guide loot: a drop after a kill is known with its boss", A.ns.G().catalog[278663].s == "Barrow Deeps, Del'lynar Songwood")
+	check("guide loot: a drop after a kill is known with its boss", A.ns.G().catalog[BLADE].s == "Barrow Deeps, Del'lynar Songwood")
 	A.inRaid = true
 	Event(A, "ENCOUNTER_END", 3002, "Sonya Darkhallow", 0, 10, true)
-	A.ns.AddDrop(278667) Run(5)
+	A.ns.AddDrop(LOOP) Run(5)
 	A.inRaid = false
-	check("guide loot: a kill the game reports as true counts too, as Forever's engine may", A.ns.G().catalog[278667].s == "Barrow Deeps, Sonya Darkhallow", A.ns.G().catalog[278667].s)
-	check("guide loot: the boss reaches a guildmate who knew the item by its raid alone", B.ns.G().catalog[278663].s == "Barrow Deeps, Del'lynar Songwood")
+	check("guide loot: a kill the game reports as true counts too, as Forever's engine may", A.ns.G().catalog[LOOP].s == "Barrow Deeps, Sonya Darkhallow", A.ns.G().catalog[LOOP].s)
+	check("guide loot: the boss reaches a guildmate who knew the item by its raid alone", B.ns.G().catalog[BLADE].s == "Barrow Deeps, Del'lynar Songwood")
 	page.set("barrow") page.pick("barrow/7") Run(1)
-	check("guide loot: and the guide lists it under that boss", #page.loot.list == 1 and page.loot.list[1].id == 278663)
-	A.ns.Store.Learn(278663, "Barrow Deeps", "Sonya Darkhallow") Run(30)
-	check("guide loot: a boss once named is not swapped for another", A.ns.G().catalog[278663].s == "Barrow Deeps, Del'lynar Songwood" and B.ns.G().catalog[278663].s == "Barrow Deeps, Del'lynar Songwood")
+	check("guide loot: and the guide lists it under that boss", #page.loot.list == 1 and page.loot.list[1].id == BLADE)
+	A.ns.Store.Learn(BLADE, "Barrow Deeps", "Sonya Darkhallow") Run(30)
+	check("guide loot: a boss once named is not swapped for another", A.ns.G().catalog[BLADE].s == "Barrow Deeps, Del'lynar Songwood" and B.ns.G().catalog[BLADE].s == "Barrow Deeps, Del'lynar Songwood")
 	page.panes.buttons.tactics:GetScript("OnClick")(page.panes.buttons.tactics) Run(1)
 	-- Who can use what at 60: every class against cloth to plate, shields, relics, each weapon and jewelry
 	local KINDS = {
@@ -5422,5 +5433,6 @@ dofile(ROOT .. "test/roster.lua")
 dofile(ROOT .. "test/safety.lua")
 dofile(ROOT .. "test/roles.lua")
 dofile(ROOT .. "test/refill.lua")
+dofile(ROOT .. "test/lootsystems.lua")
 print("fails", FAILS or 0)
 os.exit((FAILS or 0) == 0 and not ERRORS and 0 or 1)

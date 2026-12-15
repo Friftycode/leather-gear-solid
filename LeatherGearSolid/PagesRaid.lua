@@ -77,7 +77,9 @@ do
 				groupHead = { heading = ("10 man %d"):format(g) .. (half and ("  |cff948a78" .. half.name .. "|r") or ""), filled = 0, size = math.min(10, #places - at + 1) }
 				rows[#rows + 1] = groupHead
 			end
-			local m, wished = row.p and ns.roster[row.p], row.p and Store.Count(row.p) or 0
+			local m = row.p and ns.roster[row.p]
+			local kind, wished = ns.LootList(row.p or "")
+			wished = row.p and wished or 0
 			local online
 			count[row.r][2] = count[row.r][2] + 1
 			if row.p then
@@ -94,12 +96,13 @@ do
 				hint = row.p and not locks and "Saved raids not known: their Leather Gear Solid is older than this one, or not on." or nil,
 				role = row.r, name = row.p, player = row.p or "Open", online = online,
 				lead = row.ld and "Raid lead" or "", spec = Store.RowSpec(row) or "", wanted = ns.WantedText(row),
-				wish = not row.p and "" or wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty",
+				wish = (not row.p or not kind) and "" or wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty",
 			}
 		end
 		for _, d in ipairs(rows) do
 			if d.heading then d.headingNote = ("%d / %d"):format(d.filled, d.size) end
 		end
+		if list.heads.wish then list.heads.wish:SetText(ns.LootList(me) or "") end
 		list:SetData(rows)
 		-- Off-tanks are counted on their own only where the team has such places
 		local off = count["Off-tank"]

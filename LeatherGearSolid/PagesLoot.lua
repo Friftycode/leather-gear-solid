@@ -314,7 +314,216 @@ local function WishPage(officers, extra)
 	}
 end
 
-ns.Pages[#ns.Pages + 1] = WishPage(false)
+do
+	local page = WishPage(false)
+	-- Under soft reserve or an open roll nobody keeps a wishlist; My reserves takes its place
+	page.hide, page.alt = function() return not Store.UsesWishlists() end, "reserve"
+	ns.Pages[#ns.Pages + 1] = page
+end
+
+-- My reserves: under soft reserve, in place of the wishlist. Everyone in the raiding ranks sees every
+-- reserve, as on the soft reserve sites, so the guild's reserves are listed under one's own.
+do
+	local mine, all, known, edit, foot, addButton, raidPick, raidCycle
+	local canChange = false
+	local MINE_H = 26 + 4 * 32 + 6
+
+	local function Add(id)
+		if not id then return end
+		local ok, why = ns.Reserve.Add(id)
+		if not ok and why then ns.Print(why) end
+	end
+
+	-- Each item's reservers that count, the most points first
+	local function ByItem()
+		local out = {}
+		for name, entries in pairs(ns.Reserve.All()) do
+			for _, e in ipairs(entries) do
+				if not (e.used or e.over or e.after) then
+					out[e.id] = out[e.id] or {}
+					local list = out[e.id]
+					list[#list + 1] = { name = name, plus = ns.Reserve.Points(name, e.id), unsure = e.unsure }
+				end
+			end
+		end
+		for _, list in pairs(out) do
+			table.sort(list, function(a, b)
+				if a.plus ~= b.plus then return a.plus > b.plus end
+				return a.name < b.name
+			end)
+		end
+		return out
+	end
+
+	local function Refresh()
+		local me = ns.Me()
+		local n = Store.SoftRules()
+		canChange = ns.Reserve.CanEdit() == true
+		local byItem, rows, reserved = ByItem(), {}, {}
+		local entries = ns.Reserve.Of(me)
+		for _, e in ipairs(entries) do
+			reserved[e.id] = true
+			local others = 0
+			for _, c in ipairs(byItem[e.id] or {}) do
+				if c.name ~= me then others = others + 1 end
+			end
+			local p = ns.Reserve.Points(me, e.id)
+			rows[#rows + 1] = {
+				id = e.id, tip = e.id, icon = Icon(e.id), item = ns.ItemText(e.id), itemSub = ns.ItemSub(e.id),
+				state = e.used and "Won: this reserve is used up" or e.over and ("Over the guild's %d: does not count"):format(n)
+					or e.after and "Changed after the lock: does not count" or e.unsure and "Waiting for your own addon to confirm it"
+					or others == 0 and "Nobody else reserved it" or ("%d other%s reserved it"):format(others, others == 1 and "" or "s"),
+				pts = p > 0 and ("+" .. p) or "", dim = e.used or e.over or e.after,
+			}
+		end
+		mine:SetData(rows)
+
+		local list = {}
+		for id, who in pairs(byItem) do
+			local names = {}
+			for i, c in ipairs(who) do names[i] = c.name .. (c.plus > 0 and (" +" .. c.plus) or "") .. (c.unsure and " (unconfirmed)" or "") end
+			list[#list + 1] = { id = id, tip = id, icon = Icon(id), item = ns.ItemText(id), itemSub = ns.ItemSub(id), who = table.concat(names, ", "),
+				count = #who, name = ns.Item(id) or "" }
+		end
+		table.sort(list, function(a, b)
+			if a.count ~= b.count then return a.count > b.count end
+			return a.name < b.name
+		end)
+		all:SetData(list)
+
+		local at, counted = Store.LockAt(), 0
+		for _, e in ipairs(entries) do
+			if not (e.over or e.after) then counted = counted + 1 end
+		end
+		foot:SetText(("%d of %d reserve%s. %s"):format(math.min(counted, n), n, n == 1 and "" or "s",
+			Store.Locked() and "Locked: only an officer can unlock them." or at and ("They lock " .. date("%a %d %b, %H:%M", at) .. ".")
+			or "Open: change them as you like until the officers lock them."))
+		addButton:SetOn(canChange and #entries < n)
+
+		local g, find = ns.G(), edit:GetText():lower()
+		if ns.ItemID(find) then find = "" end
+		local items, raid = {}, ns.wishRaid()
+		if g then
+			for id, entry in pairs(g.catalog) do
+				local name = ns.Item(id)
+				if not reserved[id] and not reserved[ns.TWIN[id] or 0] and not ns.SEED_GONE[id] and (find == "" or name:lower():find(find, 1, true)) and (not raid or ns.RaidOf(entry.s) == raid) then
+					items[#items + 1] = { id = id, tip = id, icon = Icon(id), item = ns.ItemText(id), itemSub = ns.SourceText(id, entry.s), name = name }
+				end
+			end
+		end
+		table.sort(items, function(a, b) return a.name < b.name end)
+		known.empty:SetText(find ~= "" and "No match." or "Nothing has dropped here yet.")
+		known:SetData(items)
+		if raidPick then
+			pcall(raidPick.GenerateMenu, raidPick)
+			raidPick:Relabel()
+		elseif raidCycle then
+			raidCycle.text:SetText(raid or "All raids")
+		end
+	end
+
+	local function Build(page)
+		local LW = W - SIDE_W
+		mine = UI.Table(page, LW, MINE_H, {
+			{ key = "icon", w = 26, icon = true },
+			{ key = "item", title = "My reserves", sub = true },
+			{ key = "state", title = "", w = 190, font = "small", color = C.sec },
+			{ key = "pts", title = "", w = 34, align = "RIGHT", font = "rank", color = C.amber },
+			{ key = "remove", title = "", w = 24 },
+		}, 32, {
+			own = true,
+			empty = "Nothing reserved. Reserve what you want from the list on the right, or shift-click an item into the box.",
+			build = function(row)
+				row.remove = UI.Button(row, "X", 24, 22, nil)
+				row.remove:SetPoint("RIGHT", -12, 0)
+				row.remove:SetScript("OnClick", function()
+					local ok, why = ns.Reserve.Remove(row.data.id)
+					if not ok and why then ns.Print(why) end
+				end)
+				UI.Tip(row.remove, "Remove the reserve")
+			end,
+			fill = function(row, d)
+				row.remove:SetOn(canChange)
+				row:SetAlpha(d.dim and 0.5 or 1)
+			end,
+		})
+		mine:SetPoint("TOPLEFT")
+		all = UI.Table(page, LW, H - MINE_H - 30, {
+			{ key = "icon", w = 26, icon = true },
+			{ key = "item", title = "Reserved in the guild", sub = true, w = 210 },
+			{ key = "who", title = "Reserved by", font = "small", color = C.sec },
+		}, 32, { empty = "Nobody has reserved anything yet." })
+		all:SetPoint("TOPLEFT", 0, -MINE_H)
+		foot = Note(page, "")
+		foot:SetPoint("BOTTOMLEFT", 12, 7)
+		foot:SetWidth(LW - 24)
+		ns.reserveFoot = foot
+
+		local side = CreateFrame("Frame", nil, page)
+		side:SetPoint("TOPRIGHT")
+		side:SetPoint("BOTTOMRIGHT")
+		side:SetWidth(SIDE_W)
+		UI.Fill(side, { 0, 0, 0, 0.3 })
+		local edge = UI.Line(side)
+		edge:SetWidth(1)
+		edge:SetPoint("TOPLEFT")
+		edge:SetPoint("BOTTOMLEFT")
+		local label = UI.Label(side, "Reserve an item")
+		label:SetPoint("TOPLEFT", 12, -8)
+		edit = UI.Edit(side, SIDE_W - 30, 22, "Shift-click an item, or search")
+		edit:SetPoint("TOPLEFT", 16, -24)
+		edit:HookScript("OnTextChanged", function() UI.Refresh() end)
+		edit:SetScript("OnEnterPressed", function(self) Add(ReadItem(self)) end)
+		addButton = UI.Button(side, "Reserve", SIDE_W - 24, 22, "primary")
+		addButton:SetPoint("TOPLEFT", 12, -50)
+		addButton:SetScript("OnClick", function()
+			local id = ReadItem(edit)
+			if id then Add(id) else ns.Print("Shift-click an item into the box, or type its item number.") end
+		end)
+		raidPick = UI.Dropdown(side, SIDE_W - 24, function(root)
+			for _, choice in ipairs(ns.WISH_RAIDS) do
+				root:CreateRadio(choice, function() return (ns.wishRaid() or "All raids") == choice end, function()
+					ns.db.ui.wishRaid = choice ~= "All raids" and choice or nil
+					UI.Refresh()
+				end)
+			end
+		end, function() return ns.wishRaid() or "All raids" end)
+		if raidPick then
+			raidPick:SetPoint("TOPLEFT", 12, -78)
+		else
+			raidCycle = UI.Button(side, "All raids", SIDE_W - 24, 22, "chip")
+			raidCycle:SetPoint("TOPLEFT", 12, -78)
+			raidCycle:SetScript("OnClick", function()
+				local now, at = ns.wishRaid() or "All raids", 1
+				for i, choice in ipairs(ns.WISH_RAIDS) do if choice == now then at = i end end
+				local nextOne = ns.WISH_RAIDS[at % #ns.WISH_RAIDS + 1]
+				ns.db.ui.wishRaid = nextOne ~= "All raids" and nextOne or nil
+				UI.Refresh()
+			end)
+		end
+		known = UI.Table(side, SIDE_W, H - 106, {
+			{ key = "icon", title = "", w = 24, icon = true },
+			{ key = "item", title = "Known raid loot", sub = true },
+			{ key = "add", title = "", w = 60 },
+		}, 30, {
+			empty = "No match.",
+			build = function(row)
+				row.add = UI.Button(row, "Reserve", 60, 22, "ghost")
+				row.add:SetPoint("RIGHT", -12, 0)
+				row.add:SetScript("OnClick", function() Add(row.data.id) end)
+			end,
+			fill = function(row) row.add:SetOn(canChange) end,
+		})
+		known:SetPoint("TOPLEFT", 0, -106)
+		ns.reservePage = { mine = mine, all = all, known = known, add = Add }
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "reserve", group = "Raids", section = "Loot", title = "My reserves", alt = "wish",
+		hide = function() return Store.System() ~= "sr" end,
+		build = Build, refresh = Refresh,
+	}
+end
 ns.WishPage = WishPage
 
 local function OpenCopies(item) return ns.OpenCopies(item) end
@@ -322,16 +531,20 @@ local function OpenCopies(item) return ns.OpenCopies(item) end
 -- Why one who was not called may not roll
 local function RollReason(item, byName, number)
 	return function(name, round)
+		local s = ns.rolls.sessions[item]
+		if s and s.open then return "was not in the raid when the roll was called" end
 		if round > 1 then return "is not in the reroll" end
 		local c = byName[name]
-		if not c then return Store.Got(name, item) and "already has it" or "does not have it on a wishlist" end
+		local sr = Store.System() == "sr"
+		if not c then return Store.Got(name, item) and "already has it" or sr and "did not reserve it" or "does not have it on a wishlist" end
 		if not c.here then return "is not in the raid" end
-		if number and c.prio ~= number then return ("is on number %d, not %d"):format(c.prio, number) end
-		if Store.Opt("tie") == "loot" then return "has had more loot than those called" end
+		if type(number) == "number" and type(c.prio) == "number" and c.prio ~= number then return ("is on number %d, not %d"):format(c.prio, number) end
+		if not sr and Store.Opt("tie") == "loot" then return "has had more loot than those called" end
 		return "was not called to roll"
 	end
 end
 
+-- Under soft reserve a reserver's SR+ points on the item are added to their roll
 local function Result(item, list)
 	local byName, number = {}, nil
 	for _, d in ipairs(list or Store.Wanters(item)) do
@@ -339,7 +552,30 @@ local function Result(item, list)
 		byName[c.name] = c
 		if (c.tie or c.winner) and not number then number = c.prio end
 	end
-	return ns.RollResult(item, RollReason(item, byName, number), OpenCopies(item))
+	local bonus = Store.System() == "sr" and function(name)
+		local c = byName[name]
+		return c and c.sr and c.plus or 0
+	end or nil
+	return ns.RollResult(item, RollReason(item, byName, number), OpenCopies(item), bonus)
+end
+
+-- Everyone in the raid, for an open roll
+local function Everyone()
+	local group, names = ns.Group(), {}
+	for name in pairs(group) do names[#names + 1] = name end
+	table.sort(names)
+	return names
+end
+
+-- Whether a drop goes to an open roll: no lists, or under soft reserve nobody in the raid reserved it
+local function OpenRoll(list)
+	local system = Store.System()
+	if system == "roll" then return true end
+	if system ~= "sr" then return false end
+	for _, c in ipairs(list) do
+		if c.here then return false end
+	end
+	return true
 end
 
 -- The rolls on a drop as this officer's addon read them: each one called gets what they rolled and
@@ -351,13 +587,15 @@ local function Rolls(picked, list)
 	for _, d in ipairs(list) do rows[d.name] = d end
 	for name, r in pairs(res.rows) do
 		local d = rows[name]
+		-- An open roll calls the whole raid: only those who rolled are shown
+		local shown = not res.openRoll or r.history ~= nil or res.given[name]
 		-- Called, and since given it or not on a list this addon holds: still in the roll
-		if not d then
+		if shown and not d then
 			local m = ns.roster[name]
 			d = { name = name, prio = "", player = name, playerSub = m and m.class or "", c = { here = true }, given = res.given[name] == true }
 			list[#list + 1], rows[name] = d, d
 		end
-		d.why, d.won, d.rolled = r.text, r.won, true
+		if shown then d.why, d.won, d.rolled = r.text, r.won, true end
 	end
 	-- Joined, or came onto the number, after the call
 	for _, d in ipairs(list) do
@@ -397,10 +635,18 @@ local function Board(mode)
 
 	local WHY = raid and { winner = "Winner", tie = "Same number: /roll 100", away = "Not in the raid" }
 		or { winner = "First in line", tie = "Same number", away = "Not in your group" }
+	local SR_WHY = { winner = "The only reserver here", tie = "Reserved: /roll 100", away = "Not in the raid" }
+	local COUNCIL_WHY = { away = "Not in the raid" }
 
 	-- What Announce does next for the picked drop
 	local function Next()
 		local res = picked and Result(picked)
+		-- An open roll waits out its time: there is nobody to remind
+		if res and res.open and res.openRoll then return "wait", "Rolls open", res end
+		if res and res.openRoll and res.none then
+			if res.openRoll == "ms" then return "offspec", "Call an off spec roll", res end
+			return "done", "Nobody rolled", res
+		end
 		if res and res.open then return "remind", "Remind who has not rolled", res end
 		if res and res.tie then return "reroll", "Announce the reroll", res end
 		if res and res.winner then return "winner", "Announce the winner", res end
@@ -437,29 +683,43 @@ local function Board(mode)
 		if not found then picked = rows[1] and rows[1].id end
 		items:SetData(rows)
 
-		local officer = ns.IsOfficer(ns.Me())
+		local officer, system = ns.IsOfficer(ns.Me()), Store.System()
+		local why = system == "sr" and SR_WHY or system == "council" and COUNCIL_WHY or WHY
 		local list, res = {}, nil
 		if picked then
 			for _, c in ipairs(Store.Wanters(picked)) do
 				local m = ns.roster[c.name]
-				list[#list + 1] = { name = c.name, prio = c.prio, player = c.name, playerSub = m and m.class or "",
-					why = WHY[c.winner and "winner" or c.tie and "tie" or (not c.here) and "away" or ""] or "", c = c }
+				local text = why[c.winner and "winner" or c.tie and "tie" or (not c.here) and "away" or ""] or ""
+				if c.tie and c.plus and c.plus > 0 then text = text .. " +" .. c.plus end
+				list[#list + 1] = { name = c.name, prio = c.prio, player = c.name, playerSub = m and m.class or "", why = text, c = c }
 			end
 			if raid then res = Rolls(picked, list) end
 		end
 		-- Who wants a drop is for officers only
 		people.officer = officer
 		people:SetData(officer and list or {})
-		people.empty:SetText(officer and "Nobody is waiting for this item." or "")
+		if people.heads.prio then people.heads.prio:SetText(system == "sr" and "SR" or "Prio") end
+		people.empty:SetText(not officer and "" or system == "roll" and "Open roll: everyone in the raid who needs it rolls. Announce it to call the roll."
+			or system == "sr" and "Nobody reserved this: it is an open roll. Announce it to call the roll."
+			or "Nobody is waiting for this item.")
 		headIcon:SetTexture(picked and Icon(picked) or 134400)
 		head:SetText(picked and ns.ItemText(picked) or "No item picked")
 		local wanted = #Store.Wanters(picked or 0)
-		headSub:SetText(officer and picked and ((wanted == 0 and "Nobody has this on a wishlist." or ("On %d wishlist%s"):format(wanted, wanted == 1 and "" or "s"))
-			.. (res and ("   " .. RollLine(res)) or "")) or "")
+		local what
+		if system == "roll" then
+			what = "Open roll"
+		elseif system == "sr" then
+			what = wanted == 0 and "Nobody reserved this: open roll" or ("Reserved by %d"):format(wanted)
+		else
+			what = (wanted == 0 and "Nobody has this on a wishlist." or ("On %d wishlist%s"):format(wanted, wanted == 1 and "" or "s"))
+				.. (system == "council" and " The loot council decides." or "")
+		end
+		headSub:SetText(officer and picked and (what .. (res and ("   " .. RollLine(res)) or "")) or "")
 		if announce then
 			local _, label = Next()
 			announce.text:SetText(label)
-			announce:SetOn(officer and picked ~= nil and #list > 0 and OpenCopies(picked) > 0)
+			local key = Next()
+			announce:SetOn(officer and picked ~= nil and key ~= "wait" and key ~= "done" and (#list > 0 or OpenRoll(list) or res ~= nil) and OpenCopies(picked) > 0)
 		end
 		if edit then edit:SetShown(officer) edit.label:SetShown(officer) end
 	end
@@ -495,7 +755,14 @@ local function Board(mode)
 		local name, link = ns.Item(picked)
 		link = link or ("|cffa335ee|Hitem:%d::::::::::::|h[%s]|h|r"):format(picked, name)
 		local more = link .. " also /roll 100: "
-		if key == "remind" then
+		if key == "wait" or key == "done" then
+			return
+		elseif key == "offspec" then
+			local names = Everyone()
+			if #names == 0 then return ns.Print("Nobody is in your raid to roll.") end
+			ns.StartRolls(picked, names).open = "os"
+			Send({ ("%s is an open roll for off spec: /roll 100 within %d seconds if you can use it."):format(link, ns.ROLL_TIME) })
+		elseif key == "remind" then
 			local names = {}
 			for _, n in ipairs(res.called) do
 				if res.rows[n] and res.rows[n].waiting then names[#names + 1] = n end
@@ -506,10 +773,23 @@ local function Board(mode)
 			ns.CallRolls(picked, res.tie, ns.Me(), true)
 			Send(Lines(("%s tie on %d. /roll 100 again within %d seconds: "):format(link, res.top, ns.ROLL_TIME), more, res.tie))
 		elseif key == "winner" then
-			Send({ ("%s goes to %s (rolled %d)"):format(link, res.winner, res.top) })
+			Send({ ("%s goes to %s (rolled %s)"):format(link, res.winner, res.said or res.top) })
 		else
 			local list = Store.Wanters(picked)
 			local first = list[1]
+			if Store.System() == "council" then
+				Send({ link .. ": the loot council decides. Whisper an officer if you want it." })
+				UI.Refresh()
+				return
+			end
+			if OpenRoll(list) then
+				local names = Everyone()
+				if #names == 0 then return ns.Print("Nobody is in your raid to roll.") end
+				ns.StartRolls(picked, names).open = "ms"
+				Send({ ("%s is an open roll: /roll 100 within %d seconds if you need it for your main spec."):format(link, ns.ROLL_TIME) })
+				UI.Refresh()
+				return
+			end
 			if not first or not first.here then return ns.Print("Nobody in the raid has this on a wishlist.") end
 			if first.tie then
 				local names = {}
@@ -517,7 +797,19 @@ local function Board(mode)
 					if c.tie then names[#names + 1] = c.name end
 				end
 				ns.StartRolls(picked, names)
-				Send(Lines(("%s /roll 100 within %d seconds: "):format(link, ns.ROLL_TIME), more, names))
+				-- Points are added by the officers' addons: the line says who has some, so nobody is surprised
+				local said = {}
+				for k, n in ipairs(names) do said[k] = n end
+				if first.sr then
+					for _, c in ipairs(list) do
+						if c.tie and c.plus > 0 then
+							for k, n in ipairs(said) do
+								if n == c.name then said[k] = ("%s (+%d)"):format(n, c.plus) end
+							end
+						end
+					end
+				end
+				Send(Lines(("%s %s/roll 100 within %d seconds: "):format(link, first.sr and "reserved, " or "", ns.ROLL_TIME), more, said))
 			else
 				Send({ link .. " goes to " .. first.name })
 			end
@@ -537,8 +829,12 @@ local function Board(mode)
 		if OpenCopies(picked) == 0 then warn = (warn and (warn .. " ") or "") .. "Every copy of this drop is given out already." end
 		local item = picked
 		local function Do()
-			local ok, why = Store.Award(item, d.name, d.prio ~= "" and d.prio or 0)
+			-- Who reserved it before the award: afterwards the winner's reserve is used up
+			local before = Store.System() == "sr" and Store.Wanters(item) or nil
+			-- A wishlist number only: under soft reserve the column holds "SR" or SR+ points
+			local ok, why = Store.Award(item, d.name, type(d.prio) == "number" and d.prio or 0)
 			if not ok then ns.Print(why) return end
+			if before then ns.Reserve.Awarded(item, d.name, why, before) end
 			ns.SyncDrops()
 			ns.Print(("%s goes to %s."):format(ns.ItemText(item), d.name))
 			UI.Refresh()
@@ -698,7 +994,7 @@ do
 					row.undo = UI.Button(row, "Undo", 56, 20)
 					row.undo:SetPoint("RIGHT", -12, 0)
 					row.undo:SetScript("OnClick", function() Store.Undo(row.data.id) end)
-					UI.Tip(row.undo, "Undo this award", "The item goes back on the player's wishlist.")
+					UI.Tip(row.undo, "Undo this award", "Takes the award out of the history. The wishlist number or reserve it used counts again, and SR+ points go back to what they were.")
 				end,
 				fill = function(row, d)
 					row.cells.to:SetTextColor(ns.ClassColor(d.to))
@@ -715,7 +1011,7 @@ end
 -- The officers' rules shown on one made-up raid, with the guild's current settings
 
 do
-	local rules, lock, lists, drops
+	local rules, lock, lists, drops, intro, example
 	local PAD = 16
 	local GOLD, GREY, END = "|cffffd100", "|cff948a78", "|r"
 	-- An item's number is the place it was put in
@@ -742,16 +1038,85 @@ do
 		return table.concat(lines, "\n")
 	end
 
+	-- Soft reserve: the same four players reserve instead, one item each or two
+	local RESERVES = { { "Cloak", "Ring" }, { "Ring", "Boots" }, { "Ring" }, { "Cloak" } }
+
+	local function SoftDrops(n, plus)
+		-- With one reserve each, Aldra's is the Cloak alone
+		local who, losers = n >= 2 and "Aldra, Borin and Cela" or "Borin and Cela", n >= 2 and "Aldra and Cela each gain" or "Cela gains"
+		local ring = plus > 0 and ("%s reserved it, so they /roll 100. Borin wins. %s +%d on the Ring for the next one."):format(who, losers, plus)
+			or ("%s reserved it, so they /roll 100. Borin wins."):format(who)
+		local out = {
+			{ "Night 1: the Cloak drops.", "Aldra and Dorn reserved it, but Dorn is not in the raid: Aldra gets it without a roll." },
+			{ "The Ring drops.", ring },
+			n >= 2 and { "The Boots drop.", "Only Borin reserved them, so Borin gets them as well." }
+				or { "The Boots drop.", "Nobody reserved them: open roll. Cela needs them for her main spec, rolls alone and gets them." },
+			{ "Night 2: another Cloak drops.", "Dorn is in the raid now and is the only one with a reserve on it that counts: Aldra's is used up. Dorn gets it." },
+		}
+		local lines = {}
+		for i, drop in ipairs(out) do lines[i] = GOLD .. i .. ". " .. drop[1] .. END .. " " .. drop[2] end
+		return table.concat(lines, "\n")
+	end
+
+	local OTHER = {
+		roll = { "Nobody keeps a list. Each drop is rolled for in the raid.",
+			{ { "Night 1: the Cloak drops.", "Aldra and Dorn need it for their main spec and /roll 100. Dorn rolls higher and wins." },
+				{ "The Boots drop.", "Nobody needs them for main spec. The officers call off spec: Cela rolls alone and gets them." } } },
+		council = { "Four players have made their wishlists. The council reads them, with attendance and the loot each one has received.",
+			{ { "Night 1: the Cloak drops.", "Aldra has it as number 1. Dorn does too, but he is not in the raid, so the council gives it to Aldra." },
+				{ "The Ring drops.", "Cela has it as number 1 and has received nothing yet: it goes to her." },
+				{ "Night 2: another Cloak drops.", "Dorn is in the raid and has come to every raid night since: he gets it." } } },
+	}
+
+	local function Lines(list)
+		local lines = {}
+		for i, drop in ipairs(list) do lines[i] = GOLD .. i .. ". " .. drop[1] .. END .. " " .. drop[2] end
+		return table.concat(lines, "\n")
+	end
+
 	local function Refresh()
 		local lines = {}
 		for i, line in ipairs(Store.Rules()) do lines[i] = i .. ". " .. line end
 		rules:SetText(table.concat(lines, "\n"))
-		local at = Store.LockAt()
-		local state = Store.Locked() and "The wishlists are locked now: only an officer can change one."
-			or at and ("The wishlists lock " .. date("%a %d %b, %H:%M", at) .. ". Until then you change your own as you like.")
-			or "The wishlists are open: you change your own as you like until the officers lock them."
-		lock:SetText(("A wishlist holds up to %d items. %s"):format(ns.MAX_WISH, state))
-		drops:SetText(Drops(Store.Opt("tie") == "loot"))
+		local system, at = Store.System(), Store.LockAt()
+		local word = Store.ListWord()
+		local state = Store.Locked() and (system == "sr" and "The reserves are locked now: only an officer can unlock them." or ("The %s are locked now: only an officer can change one."):format(word))
+			or at and (("The %s lock "):format(word) .. date("%a %d %b, %H:%M", at) .. ". Until then you change your own as you like.")
+			or ("The %s are open: you change your own as you like until the officers lock them."):format(word)
+		if system == "sr" then
+			local n, plus = Store.SoftRules()
+			lock:SetText(("You reserve up to %d item%s on My reserves. %s"):format(n, n == 1 and "" or "s", state))
+			intro:SetText(n >= 2 and "Four players have made their reserves." or "Four players have reserved one item each.")
+			for i, card in ipairs(lists) do
+				local items = {}
+				for k, item in ipairs(RESERVES[i]) do
+					if k <= n then items[#items + 1] = GREY .. "SR" .. END .. " " .. item end
+				end
+				card.body:SetText(table.concat(items, "\n"))
+				card.card:Show()
+			end
+			drops:SetText(SoftDrops(n, plus))
+		elseif OTHER[system] then
+			lock:SetText(system == "roll" and "There is nothing to lock." or ("A wishlist holds up to %d items. %s"):format(ns.MAX_WISH, state))
+			intro:SetText(OTHER[system][1])
+			for i, card in ipairs(lists) do
+				card.body:SetText(card.wish)
+				card.card:SetShown(system ~= "roll")
+			end
+			drops:SetText(Lines(OTHER[system][2]))
+		else
+			lock:SetText(("A wishlist holds up to %d items. %s"):format(ns.MAX_WISH, state))
+			intro:SetText("Four players have made their wishlists. The number is the place each item was put in.")
+			for _, card in ipairs(lists) do
+				card.body:SetText(card.wish)
+				card.card:Show()
+			end
+			drops:SetText(Drops(Store.Opt("tie") == "loot"))
+		end
+		-- Longer rules push the example down, rather than run into it
+		local high = 28 + (tonumber((rules:GetStringHeight())) or 0) + 10 + (tonumber((lock:GetStringHeight())) or 0)
+		example:ClearAllPoints()
+		example:SetPoint("TOPLEFT", PAD, -12 - math.max(158, math.ceil(high) + 12))
 	end
 
 	local function Build(page)
@@ -768,9 +1133,9 @@ do
 		lock:SetPoint("TOPLEFT", rules, "BOTTOMLEFT", 0, -10)
 		lock:SetWidth(inner)
 
-		local example = UI.Section(page, "An example", inner, 290)
+		example = UI.Section(page, "An example", inner, 290)
 		example:SetPoint("TOPLEFT", PAD, -170)
-		local intro = Note(example, "Four players have made their wishlists. The number is the place each item was put in.")
+		intro = Note(example, "Four players have made their wishlists. The number is the place each item was put in.")
 		intro:SetPoint("TOPLEFT", 0, -26)
 		intro:SetWidth(inner)
 		local colW = math.floor((inner - 3 * 10) / 4)
@@ -794,7 +1159,7 @@ do
 				note:SetPoint("BOTTOMLEFT", 10, 8)
 				note:SetWidth(colW - 20)
 			end
-			lists[i] = { name = name, body = body }
+			lists[i] = { name = name, body = body, card = card, wish = table.concat(items, "\n") }
 		end
 		drops = UI.Text(example, "body", C.sec)
 		drops:SetPoint("TOPLEFT", 0, -136)
@@ -802,7 +1167,7 @@ do
 		drops:SetJustifyH("LEFT")
 		drops:SetJustifyV("TOP")
 		drops:SetSpacing(6)
-		ns.lootRules = { rules = rules, lock = lock, drops = drops, lists = lists }
+		ns.lootRules = { rules = rules, lock = lock, drops = drops, lists = lists, intro = intro }
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
@@ -1084,20 +1449,34 @@ do
 			return type(class) == "string" and class or nil
 		end
 
+		-- The list the guild's loot system keeps: the wishlist, the reserves, or none under an open roll
+		local function SoftReserve() return Store.System() == "sr" end
+		local function CanWish()
+			if SoftReserve() then return ns.Reserve.CanEdit() == true end
+			return Store.UsesWishlists() and Store.CanEdit(nil) and true or false
+		end
+
 		local function OnWish(id)
 			local twin = ns.TWIN[id]
-			for _, have in ipairs(Store.List(ns.Me())) do
+			for _, have in ipairs(SoftReserve() and ns.Reserve.Mine() or Store.UsesWishlists() and Store.List(ns.Me()) or {}) do
 				if have == id or have == twin then return true end
 			end
 			return false
 		end
 
 		local function ToggleWish(id)
+			local sr = SoftReserve()
 			if OnWish(id) then
-				Store.Remove(id)
-				if ns.TWIN[id] then Store.Remove(ns.TWIN[id]) end
+				if sr then
+					ns.Reserve.Remove(id)
+					if ns.TWIN[id] then ns.Reserve.Remove(ns.TWIN[id]) end
+				else
+					Store.Remove(id)
+					if ns.TWIN[id] then Store.Remove(ns.TWIN[id]) end
+				end
 			else
-				local ok, why = Store.Add(id)
+				local ok, why
+				if sr then ok, why = ns.Reserve.Add(id) else ok, why = Store.Add(id) end
 				if not ok and why then ns.Print(why) end
 			end
 			UI.Refresh()
@@ -1193,7 +1572,7 @@ do
 
 				-- Loot: items with a version per faction (Head of Onyxia) are listed once
 				local class, only = MyClass(), Ui().usable == true
-				local canWish = Store.CanEdit(nil) and true or false
+				local canWish = CanWish()
 				local items, named, shown = {}, {}, 0
 				for _, id in ipairs(Guide.Loot(raid, picked)) do
 					local name, link, quality, icon = ns.Item(id)
@@ -1205,7 +1584,7 @@ do
 							items[#items + 1] = { id = id, tip = id, link = link, icon = icon, name = name, order = SLOT_ORDER[select(3, Instant(id)) or ""] or (Token(id) and 30 or 40),
 								item = (wished and "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t " or "") .. ns.ItemText(id),
 								itemSub = usable == false and ("|cffd05a4a" .. line .. "|r") or line, wished = wished,
-								tipLines = { canWish and "|cff948a78Shift-click: link in chat.  Ctrl-click: try on.  Alt-click: wishlist.|r"
+								tipLines = { canWish and ("|cff948a78Shift-click: link in chat.  Ctrl-click: try on.  Alt-click: %s.|r"):format(SoftReserve() and "reserve" or "wishlist")
 									or "|cff948a78Shift-click: link in chat.  Ctrl-click: try on.|r" } }
 						end
 						shown = shown + 1
@@ -1415,13 +1794,13 @@ do
 				end,
 				fill = function(row, d)
 					-- Gone while the lists are locked: the check beside the name still shows what is on it
-					row.wish:SetText(d.wished and "Remove" or "Wish")
-					row.wish:SetShown(Store.CanEdit(nil) and true or false)
+					row.wish:SetText(d.wished and "Remove" or SoftReserve() and "Reserve" or "Wish")
+					row.wish:SetShown(CanWish())
 				end,
 				onClick = function(d)
 					local link = d.link or select(2, ns.Item(d.id)) or ("item:" .. d.id)
 					if IsAltKeyDown and IsAltKeyDown() then
-						if Store.CanEdit(nil) then ToggleWish(d.id) end
+						if CanWish() then ToggleWish(d.id) end
 						return
 					end
 					if HandleModifiedItemClick then pcall(HandleModifiedItemClick, link) end

@@ -49,10 +49,14 @@ local function GuideName(npc, name)
 end
 
 for _, event in ipairs({ "ENCOUNTER_END", "BOSS_KILL" }) do
-	ns.On(event, function(_, name, _, _, success)
+	ns.On(event, function(encounter, name, _, _, success)
 		-- Forever's engine may say true where older clients say 1
 		if event == "ENCOUNTER_END" and success ~= 1 and success ~= true then return end
-		if type(name) == "string" and name ~= "" and not ns.IsSecret(name) then lastKill = { n = GuideName(nil, name), t = ns.Now() } end
+		if ns.IsSecret(encounter) then encounter = nil end
+		if type(name) == "string" and name ~= "" and not ns.IsSecret(name) then
+			-- Four Hyjal fights are named otherwise than their boss ("Priestess of the Eclipse")
+			lastKill = { n = GuideName(nil, ns.Guide and ns.Guide.BossName(encounter, name) or name), t = ns.Now() }
+		end
 	end)
 end
 
@@ -387,11 +391,18 @@ local function HeardCall(text, sender)
 	if not id or not rest or not rest:find("/roll 100", 1, true) then return end
 	local names = {}
 	for part in (rest:match(":%s*(.-)%s*$") or ""):gmatch("[^,]+") do
-		part = part:match("^%s*(.-)%s*$")
+		-- A reserver's SR+ points follow the name: "Alda Stonefield (+20)"
+		part = part:match("^%s*(.-)%s*$"):gsub("%s*%(%+%d+%)$", "")
 		if part ~= "" then names[#names + 1] = part end
 	end
 	local s = ns.rolls.sessions[id]
-	if rest:find(" again", 1, true) and s then
+	-- An open roll names nobody: everyone in the raid may roll
+	if rest:find("is an open roll", 1, true) then
+		names = {}
+		for name in pairs(ns.Group()) do names[#names + 1] = name end
+		table.sort(names)
+		ns.CallRolls(id, names, sender, false).open = rest:find("off spec", 1, true) and "os" or "ms"
+	elseif rest:find(" again", 1, true) and s then
 		ns.CallRolls(id, names, sender, true)
 	elseif rest:find("^%s*also ") and s then
 		ns.AddToRolls(id, names)
@@ -427,14 +438,24 @@ end
 -- copies: how many of it are still to give; at 0 nobody more wins. Returns nil before any call, else
 -- { wrong = { { name, why } }, rows = { [name] = { text, won, tie, waiting } }, winner, tie = { names },
 -- top, open, left (seconds), none, round, called = { names }, unread, extra }
-function ns.RollResult(item, reason, copies)
+-- bonus: optional, a player's SR+ points, added to each of their rolls
+function ns.RollResult(item, reason, copies, bonus)
 	local s = ns.rolls.sessions[item]
 	if not s or #s.rounds == 0 then return nil end
+	local function Plus(n)
+		local p = bonus and bonus(n) or 0
+		return type(p) == "number" and p > 0 and p or 0
+	end
+	-- "57", or with points "57 +20 = 77"
+	local function Said(n, raw)
+		local p = Plus(n)
+		return p > 0 and ("%s +%d = %d"):format(raw, p, raw + p) or tostring(raw)
+	end
 	local now, last = ns.Now(), #s.rounds
-	local out = { wrong = {}, rows = {}, round = last, unread = s.unread, extra = s.extra, given = s.given, by = s.by }
+	local out = { wrong = {}, rows = {}, round = last, unread = s.unread, extra = s.extra, given = s.given, by = s.by, plus = bonus ~= nil or nil, openRoll = s.open }
 	local history = {}
 	for k, round in ipairs(s.rounds) do
-		local first = {}
+		local first, raw = {}, {}
 		for _, r in ipairs(s.rolls) do
 			if r.round == k then
 				local why
@@ -451,8 +472,8 @@ function ns.RollResult(item, reason, copies)
 				elseif r.late then
 					why = ("Rolled %d after the time was up"):format(r.roll)
 				else
-					first[r.name] = r.roll
-					history[r.name] = history[r.name] and (history[r.name] .. ", then " .. r.roll) or tostring(r.roll)
+					first[r.name], raw[r.name] = r.roll + Plus(r.name), r.roll
+					history[r.name] = history[r.name] and (history[r.name] .. ", then " .. Said(r.name, r.roll)) or Said(r.name, r.roll)
 				end
 				if why then out.wrong[#out.wrong + 1] = { name = r.name, why = why } end
 			end
@@ -472,7 +493,7 @@ function ns.RollResult(item, reason, copies)
 			local closed = now > round.ends + LEEWAY or waiting == 0
 			out.called, out.open, out.left, out.top = round.names, not closed, math.max(0, round.ends - now), top
 			if closed and copies ~= 0 then
-				if #tops == 1 then out.winner = tops[1] elseif #tops > 1 then out.tie = tops end
+				if #tops == 1 then out.winner, out.said = tops[1], Said(tops[1], raw[tops[1]]) elseif #tops > 1 then out.tie = tops end
 				out.none = top == nil
 			end
 			for _, n in ipairs(round.names) do
@@ -592,7 +613,15 @@ end
 
 ns.Listen("DROP", function(id)
 	if not ns.db.ui.alert or not ns.UI or not ns.IsRaider(ns.Me()) then return end
-	local mine = Store.Prio(ns.Me(), id)
+	local system = Store.System()
+	if system == "sr" then
+		for _, c in ipairs(ns.Reserve.Wanters(id)) do
+			if c.name == ns.Me() then
+				return ShowToast("You reserved this", ns.ItemText(id) .. (c.plus > 0 and ("  |cfff2b35e+" .. c.plus .. "|r") or ""))
+			end
+		end
+	end
+	local mine = Store.UsesWishlists() and Store.Prio(ns.Me(), id)
 	if mine then
 		ShowToast("On your wishlist", ("%s  |cfff2b35enumber %d|r"):format(ns.ItemText(id), mine))
 	elseif ns.IsOfficer(ns.Me()) then
@@ -603,10 +632,336 @@ ns.Listen("DROP", function(id)
 	end
 end)
 
--- Wishlist lines on item tooltips
+-- Soft reserves
+-- Under the soft reserve system each member reserves a few items. The reserves are the member's own
+-- record, sent by their own addon as the gear sheet is, and go to the raiding ranks: as on the usual
+-- soft reserve sites, everyone may see who reserved what. SR+ points are the officers' records, made by
+-- the awarding officer's addon, so a member's addon cannot give itself any.
+do
+	local Share = ns.Share
+	local Reserve = {}
+	ns.Reserve = Reserve
+	local MAX, MAX_POINTS = 4, 1000
+
+	local function ItemId(v)
+		v = tonumber(v)
+		if not v or v ~= v or v < 1 or v > 2147483647 or v ~= math.floor(v) then return nil end
+		return v
+	end
+
+	-- i: the items in the order reserved; s: when each was reserved, for what was won since
+	Share.Define({
+		key = "D", field = "reserves", signal = "RESERVES", owner = function(r) return r.id end, own = true, vouch = true, adopt = true, fits = Share.Mine,
+		live = function(_, r) return not ns.rosterReady or ns.roster[r.id] ~= nil end,
+		clean = function(_, r)
+			if not Share.Member(r.id) or type(r.i) ~= "table" then return nil end
+			local items, since, seen = {}, {}, {}
+			local t = tonumber(r.t) or 0
+			for k = 1, MAX do
+				local id = ItemId(r.i[k])
+				if not id then break end
+				if not seen[id] then
+					seen[id] = true
+					items[#items + 1] = id
+					local at = type(r.s) == "table" and tonumber(r.s[k]) or nil
+					since[#items] = (at and at == at and at > 0) and math.min(math.floor(at), t) or t
+				end
+			end
+			return { i = items, s = since }
+		end,
+	})
+
+	-- SR+ points of one member on one item, under "Name/item". a: the award that set them, pv: the
+	-- points before it, so undoing the award puts them back.
+	Share.Define({
+		key = "F", field = "plus", signal = "RESERVES", officer = true,
+		live = function(_, r) return not ns.rosterReady or ns.roster[r.n] ~= nil end,
+		clean = function(_, r, sender)
+			if not Share.Named(r.by) or not Share.Said(r.by, sender) or not Share.Named(r.n) then return nil end
+			local item, p = ItemId(r.i), tonumber(r.p)
+			if not item or r.id ~= r.n .. "/" .. item or not p or p ~= p then return nil end
+			local pv = tonumber(r.pv)
+			return { by = Store.Name(r.by), n = Store.Name(r.n), i = item, p = math.max(0, math.min(MAX_POINTS, math.floor(p))),
+				a = type(r.a) == "string" and #r.a <= 90 and r.a or nil, pv = pv and pv == pv and math.max(0, math.min(MAX_POINTS, math.floor(pv))) or nil }
+		end,
+	})
+
+	local function Listed(name)
+		return not ns.rosterReady or ns.roster[name] ~= nil
+	end
+
+	-- A member's reserves as their own addon said them, and whether that copy is only passed on
+	function Reserve.Record(name)
+		return Share.ShownOne("D", name)
+	end
+
+	-- Under the lock each addon keeps every member's reserves as they stood when the lock began, and goes
+	-- by those: a record stamped later counts for nothing. Kept rather than judged by stamps alone, as a
+	-- member's own addon stamps its record anew whenever a guildmate passes on a made-up copy, and a changed
+	-- addon could stamp a new reserve as made before the lock. A timed lock that an officer's addon then
+	-- sets is the same lock, so it keeps its first start.
+	local LOCK_GAP = 86400
+	local function Frozen(g)
+		local since = Store.LockedSince()
+		if not since or not ns.IsRaider(ns.Me()) then
+			g.srFrozen = nil
+			return nil, since
+		end
+		local f = g.srFrozen
+		if type(f) ~= "table" or not (f.since == since or (f.since < since and since - f.since < LOCK_GAP)) then
+			f = { since = since, r = {} }
+			g.srFrozen = f
+		end
+		for name, r in pairs(g.reserves or {}) do
+			if not f.r[name] and r.t <= f.since then f.r[name] = { i = r.i, s = r.s, t = r.t } end
+		end
+		return f.r, f.since
+	end
+	ns.Listen("RESERVES", function() local g = ns.G() if g then Frozen(g) end end)
+	ns.Listen("SETTINGS", function() local g = ns.G() if g then Frozen(g) end end)
+	-- A timed lock begins with no message: look for it
+	ns.On("PLAYER_LOGIN", function()
+		C_Timer.NewTicker(15, function() local g = ns.G() if g then Frozen(g) end end)
+	end)
+
+	local function Stamp(r, k)
+		return r.s and r.s[k] or r.t
+	end
+
+	-- What counts of a member's reserves: the first ones up to the guild's number, and under the lock
+	-- only those held from before it
+	local function Counting(r, name)
+		local g = ns.G()
+		local n = Store.SoftRules()
+		if not r or r.unsure or not g then return {} end
+		local frozen, since = Frozen(g)
+		if since then
+			r = frozen and frozen[name]
+			if not r then return {} end
+		end
+		local out = {}
+		for k = 1, math.min(n, #r.i) do out[k] = { id = r.i[k], at = Stamp(r, k) } end
+		return out
+	end
+
+	-- What a member reserved, with what stops each one counting: { id, at, used, over, after }
+	function Reserve.Of(name)
+		local r, out = Reserve.Record(name), {}
+		if not r then return out end
+		local n = Store.SoftRules()
+		local g = ns.G()
+		local frozen, since = Frozen(g)
+		local held = frozen and frozen[name]
+		for k, id in ipairs(r.i) do
+			local at = Stamp(r, k)
+			local got = Store.GotAt(name, id)
+			-- Under the lock: changed after it, unless this very reserve was held from before
+			local after
+			if since and not r.unsure then
+				after = true
+				for j, kept in ipairs(held and held.i or {}) do
+					if kept == id and j <= n then after = nil end
+				end
+			end
+			out[k] = { id = id, at = at, used = got ~= nil and got >= at or nil, over = k > n or nil, after = after, unsure = r.unsure }
+		end
+		return out
+	end
+
+	function Reserve.Mine()
+		local out = {}
+		for k, entry in ipairs(Reserve.Of(ns.Me())) do out[k] = entry.id end
+		return out
+	end
+
+	function Reserve.Points(name, item)
+		local g = ns.G()
+		local r = g and g.plus and g.plus[name .. "/" .. item]
+		local twin = ns.TWIN and ns.TWIN[item]
+		if (not r or r.p == 0) and twin then r = g and g.plus and g.plus[name .. "/" .. twin] end
+		local _, plus, cap = Store.SoftRules()
+		if not r or plus == 0 then return 0 end
+		return cap > 0 and math.min(cap, r.p) or r.p
+	end
+
+	-- Who may roll for the item: the reservers in the raid, the most SR+ points first. One gets it;
+	-- several roll, each with their points added.
+	function Reserve.Wanters(item)
+		local g, list = ns.G(), {}
+		if not g then return list end
+		local group, grouped = ns.Group()
+		local twin = ns.TWIN and ns.TWIN[item]
+		for name, r in pairs(g.reserves or {}) do
+			if Listed(name) then
+				for _, entry in ipairs(Counting(r, name)) do
+					if entry.id == item or (twin and entry.id == twin) then
+						local got = Store.GotAt(name, entry.id)
+						if not (got and got >= entry.at) then
+							local plus = Reserve.Points(name, entry.id)
+							list[#list + 1] = { name = name, prio = plus > 0 and ("+" .. plus) or "SR", plus = plus, sr = true,
+								got = Store.GotCount(name), here = (not grouped) or group[name] == true }
+						end
+						break
+					end
+				end
+			end
+		end
+		table.sort(list, function(a, b)
+			if a.here ~= b.here then return a.here end
+			if a.plus ~= b.plus then return a.plus > b.plus end
+			return a.name < b.name
+		end)
+		local here = 0
+		for _, c in ipairs(list) do
+			if c.here then here = here + 1 end
+		end
+		for _, c in ipairs(list) do
+			if c.here then
+				c.winner = here == 1 or nil
+				c.tie = here > 1 or nil
+			end
+		end
+		return list
+	end
+
+	-- Every member's reserves that the page may show: { name = { entries } }
+	function Reserve.All()
+		local out = {}
+		for name in pairs(Share.Shown("D")) do
+			if Listed(name) then
+				local entries = Reserve.Of(name)
+				if #entries > 0 then out[name] = entries end
+			end
+		end
+		return out
+	end
+
+	function Reserve.CanEdit()
+		local g = ns.G()
+		if not g then return false, "You are not in a guild." end
+		if Store.System() ~= "sr" then return false, "The guild does not use soft reserves." end
+		if Store.Locked() then return false, "Reserves are locked by an officer." end
+		return true
+	end
+
+	local function Save(items, since)
+		local me = ns.Me()
+		return Share.Put("D", me, { i = items, s = since }) ~= nil
+	end
+
+	function Reserve.Add(id)
+		local ok, why = Reserve.CanEdit()
+		if not ok then return false, why end
+		id = ItemId(id)
+		if not id then return false, "That is no item." end
+		local n = Store.SoftRules()
+		local r = Reserve.Record(ns.Me())
+		local items, since = {}, {}
+		for k, have in ipairs(r and r.i or {}) do
+			if have == id or (ns.TWIN and ns.TWIN[id] == have) then return false, "You have reserved that already." end
+			items[k], since[k] = have, r.s and r.s[k] or r.t
+		end
+		if #items >= n then return false, ("You can reserve %d item%s. Remove one first."):format(n, n == 1 and "" or "s") end
+		items[#items + 1], since[#items + 1] = id, ns.Now()
+		return Save(items, since)
+	end
+
+	function Reserve.Remove(id)
+		local ok, why = Reserve.CanEdit()
+		if not ok then return false, why end
+		local r = Reserve.Record(ns.Me())
+		if not r then return false end
+		local items, since, found = {}, {}, false
+		for k, have in ipairs(r.i) do
+			if have == id then
+				found = true
+			else
+				items[#items + 1], since[#items + 1] = have, r.s and r.s[k] or r.t
+			end
+		end
+		return found and Save(items, since)
+	end
+
+	-- After an award of a reserved item: SR+ points for each reserver in the raid who did not get it,
+	-- and none left for the one who did. Only the awarding officer's addon writes them.
+	function Reserve.Awarded(item, to, awardId, wanters)
+		local g, me = ns.G(), ns.Me()
+		local _, plus, cap = Store.SoftRules()
+		if not g or not ns.IsOfficer(me) or Store.System() ~= "sr" or plus == 0 then return end
+		-- Only those truly in the raid: out of a group every reserver reads as here
+		local group, grouped = ns.Group()
+		if not grouped then return end
+		for _, c in ipairs(wanters or {}) do
+			if c.sr and group[c.name] then
+				local id = c.name .. "/" .. item
+				local have = g.plus and g.plus[id]
+				local was = have and have.p or 0
+				local p = c.name == to and 0 or (cap > 0 and math.min(cap, was + plus) or math.min(MAX_POINTS, was + plus))
+				if p ~= was then Share.Put("F", id, { by = me, n = c.name, i = item, p = p, a = awardId, pv = was }) end
+			end
+		end
+	end
+
+	-- An award undone: the points it changed go back to what they were
+	function Reserve.Undone(awardId)
+		local g, me = ns.G(), ns.Me()
+		if not g or not ns.IsOfficer(me) then return end
+		for id, r in pairs(g.plus or {}) do
+			if r.a == awardId and r.pv then Share.Put("F", id, { by = me, n = r.n, i = r.i, p = r.pv }) end
+		end
+	end
+
+	-- Reserves that count now, for the pages that show a number
+	function Reserve.Count(name)
+		local n = 0
+		for _, e in ipairs(Reserve.Of(name)) do
+			if not (e.over or e.after or e.unsure) then n = n + 1 end
+		end
+		return n
+	end
+
+	-- A member's loot list under the guild's system, as a page shows it: label and count. nil under an
+	-- open roll, where nobody keeps one.
+	function ns.LootList(name)
+		local system = Store.System()
+		if system == "roll" then return nil end
+		if system == "sr" then return "Reserves", Reserve.Count(name) end
+		return "Wishlist", Store.Count(name)
+	end
+
+	-- An officer's own change to one member's points on one item
+	function Reserve.SetPoints(name, item, p)
+		local g, me = ns.G(), ns.Me()
+		item, p = ItemId(item), tonumber(p)
+		if not g or not ns.IsOfficer(me) or not item or not p or type(name) ~= "string" then return false end
+		p = math.max(0, math.min(MAX_POINTS, math.floor(p)))
+		local id = name .. "/" .. item
+		local have = g.plus and g.plus[id]
+		if (have and have.p or 0) == p then return true end
+		return Share.Put("F", id, { by = me, n = name, i = item, p = p }) ~= nil
+	end
+end
+
+-- Wishlist and reserve lines on item tooltips
 
 local function AddLines(tooltip, id)
 	if not id or not ns.G() or not ns.IsRaider(ns.Me()) then return end
+	if Store.System() == "sr" then
+		-- Reserves are open to every raider, as on the soft reserve sites
+		local wanters = ns.Reserve.Wanters(id)
+		if #wanters == 0 then return end
+		tooltip:AddLine(" ")
+		tooltip:AddLine("Leather Gear Solid soft reserves", 0.31, 0.82, 0.71)
+		for i = 1, math.min(#wanters, 6) do
+			local c = wanters[i]
+			local r, g, b = ns.ClassColor(c.name)
+			tooltip:AddDoubleLine(c.name, c.plus > 0 and ("reserved, +" .. c.plus) or "reserved", r, g, b, 0.95, 0.70, 0.37)
+		end
+		if #wanters > 6 then tooltip:AddLine(("and %d more"):format(#wanters - 6), 0.55, 0.60, 0.64) end
+		tooltip:Show()
+		return
+	end
+	if Store.System() == "roll" then return end
 	-- Privacy: officers see every wanter; a member sees only their own entry
 	local wanters = Store.Wanters(id)
 	if not ns.IsOfficer(ns.Me()) then

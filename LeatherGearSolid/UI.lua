@@ -1368,12 +1368,17 @@ local function PageIndex(key)
 	end
 end
 
+-- A page of a loot system the guild does not use is left out of the list
+local function Hidden(page)
+	return page.hide ~= nil and page.hide() == true
+end
+
 local function TabPage(tab)
 	local last = ns.db.ui.sub and ns.db.ui.sub[tab]
 	local index = last and PageIndex(last)
-	if index and ns.Pages[index].group == tab then return last end
+	if index and ns.Pages[index].group == tab and not Hidden(ns.Pages[index]) then return last end
 	for _, page in ipairs(ns.Pages) do
-		if page.group == tab then return page.key end
+		if page.group == tab and not Hidden(page) then return page.key end
 	end
 end
 
@@ -1385,6 +1390,13 @@ local function Refresh()
 	if ns.Pages[current].group == "Raids" and not raider then
 		current = 1
 		ns.db.ui.page = ns.Pages[1].key
+	end
+	-- The officers changed the loot system: its own page in its place, else the tab's first
+	if Hidden(ns.Pages[current]) then
+		local was = ns.Pages[current]
+		local key = was.alt and PageIndex(was.alt) and not Hidden(ns.Pages[PageIndex(was.alt)]) and was.alt or TabPage(was.group)
+		current = key and PageIndex(key) or 1
+		ns.db.ui.page = ns.Pages[current].key
 	end
 	local page = ns.Pages[current]
 	local group = page.group or SETTINGS
@@ -1421,7 +1433,7 @@ local function Refresh()
 		return head.part
 	end
 	for _, sub in ipairs(frame.subs) do
-		local mine = sub.page.group ~= nil and sub.page.group == page.group
+		local mine = sub.page.group ~= nil and sub.page.group == page.group and not Hidden(sub.page)
 		if mine and (sub.page.section or group) ~= part then
 			part = sub.page.section or group
 			if heads > 0 then y = y - 6 end
@@ -1471,9 +1483,16 @@ local function Refresh()
 	frame.guild:SetText(type(guild) == "string" and not ns.IsSecret(guild) and members > 0
 		and ("%s   %d members, %d online"):format(guild, members, here) or "")
 	local seal, lockAt = ns.Store.SealInfo(), ns.Store.LockAt()
-	frame.lock:SetShown(g ~= nil and raider and (ns.Store.Locked() or lockAt ~= nil))
-	frame.lock:SetText(seal and ("Wishlists locked by %s, %s   seal %s"):format(seal.by or "an officer", date("%H:%M", seal.at), seal.code)
-		or ns.Store.Locked() and "Wishlists are locked" or lockAt and ("Wishlists lock " .. date("%a %d %b, %H:%M", lockAt)) or "")
+	local system = ns.Store.System()
+	frame.lock:SetShown(g ~= nil and raider and system ~= "roll" and (ns.Store.Locked() or lockAt ~= nil))
+	if system == "sr" then
+		local s = g and g.settings
+		frame.lock:SetText(ns.Store.Locked() and (s and s.lock and ("Reserves locked by %s, %s"):format(s.by or "an officer", date("%H:%M", s.t or 0)) or "Reserves are locked")
+			or lockAt and ("Reserves lock " .. date("%a %d %b, %H:%M", lockAt)) or "")
+	else
+		frame.lock:SetText(seal and ("Wishlists locked by %s, %s   seal %s"):format(seal.by or "an officer", date("%H:%M", seal.at), seal.code)
+			or ns.Store.Locked() and "Wishlists are locked" or lockAt and ("Wishlists lock " .. date("%a %d %b, %H:%M", lockAt)) or "")
+	end
 	local holder = frame.pages[current]
 	if page.refresh and holder.built and not holder.broken then page.refresh() end
 end
@@ -1762,7 +1781,7 @@ function UI.KeyName(key)
 	return (Down(IsAltKeyDown) and "ALT-" or "") .. (Down(IsControlKeyDown) and "CTRL-" or "") .. (Down(IsShiftKeyDown) and "SHIFT-" or "") .. key
 end
 
-for _, signal in ipairs({ "GUIDE", "OPTIONS", "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW", "LOGS", "ROSTERLOG" }) do
+for _, signal in ipairs({ "GUIDE", "OPTIONS", "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW", "LOGS", "ROSTERLOG", "RESERVES" }) do
 	ns.Listen(signal, UI.Refresh)
 end
 ns.Listen("INFLOW", function()
@@ -2046,7 +2065,14 @@ do
 		if not at or at <= now or at - now > SOON then return end
 		local me, when = ns.Me(), date("%a %d %b, %H:%M", at)
 		if not ns.IsRaider(me) then return end
-		local n = Store.Count(me)
+		local kind, n = ns.LootList(me)
+		if not kind then return end
+		if kind == "Reserves" then
+			if n == 0 and Store.Placed()[me] then
+				Alerts.Push("r:" .. at .. ":" .. Day(), "You have not reserved any loot", ("The reserves lock on %s. After that only an officer can unlock them.\nOpen Raids, My reserves."):format(when))
+			end
+			return
+		end
 		if n == 0 then
 			if Store.Placed()[me] then
 				Alerts.Push("l:" .. at .. ":" .. Day(), "Your wishlist is empty", ("The wishlists lock on %s. After that only an officer can change yours.\nOpen Raids, My wishlist."):format(when))
@@ -2057,6 +2083,8 @@ do
 	end
 
 	local function Delivery()
+		-- Only wishlists are handed to the officers; reserves are seen by all
+		if not Store.UsesWishlists() then return end
 		local state = Store.Delivery()
 		if not state then return end
 		local g = ns.G()
