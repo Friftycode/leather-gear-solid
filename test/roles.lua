@@ -128,16 +128,42 @@ check("roles: a new note never reaches the former officer", G(Of).notes == nil o
 check("roles: the guild master still has every note", G(Gm).notes["Tove Dal"] ~= nil and G(Gm).notes["Rut Berg"] ~= nil)
 
 -- Leaving the raid ranks: raid data goes, our own stays
+Of.ns.Share.Put("P", "Oda Lund", { p = { { "Mining", 250 } }, ony = true, ow = 0 })
+Me.ns.Share.Put("P", "Mats Ek", { p = { { "Herbalism", 120 } } })
+Run(20)
+check("roles: a raider has another raider's key on their profile", G(Ra).profiles["Oda Lund"] and G(Ra).profiles["Oda Lund"].ony == true
+	and G(Ra).profiles["Mats Ek"] ~= nil)
+check("roles: a member keeps note of a profile it got without raid fields", G(Me).bare and G(Me).bare["Oda Lund"] ~= nil and G(Me).bare["Mats Ek"] == nil)
 G(Ra).logs = { ["x1"] = { id = "x1", a = 1 } }
 Rank("Rut Berg", 2)
 check("roles: a raider moved to Member drops raid nights, specs, awards and teams", Count(G(Ra).events) == 0 and Count(G(Ra).raiders) == 0
 	and Count(G(Ra).awards) == 0 and not (G(Ra).teams and (G(Ra).teams.t or 0) > 0))
 check("roles: and the raid logs and what the guild learned of loot", next(G(Ra).logs or {}) == nil and G(Ra).catalog[99002] == nil)
-check("roles: and others' profiles lose their raid fields, while its own keeps the key", G(Ra).profiles["Rut Berg"].ony == true)
+check("roles: and others' profiles lose their raid fields, while its own keeps the key", G(Ra).profiles["Rut Berg"].ony == true
+	and G(Ra).profiles["Oda Lund"].ony == nil and G(Ra).profiles["Oda Lund"].p[1][1] == "Mining")
+check("roles: only profiles that lost a field are noted", G(Ra).bare and G(Ra).bare["Oda Lund"] ~= nil and G(Ra).bare["Mats Ek"] == nil
+	and G(Ra).bare["Rut Berg"] == nil)
+local asks = 0
+do
+	local plain = Ra.ns.Comm.Send
+	Ra.ns.Comm.Send = function(m, ...)
+		if type(m) == "table" and m.k == "Q" and type(m.xo) == "table" and m.xo.P then asks = asks + 1 end
+		return plain(m, ...)
+	end
+end
+Run(300)
+check("roles: while a member it asks nobody for them", asks == 0 and G(Ra).profiles["Oda Lund"].ony == nil)
 check("roles: and others' sealed hashes, while its own list and hash stay", G(Ra).seal.h["Oda Lund"] == nil and G(Ra).seal.h["Rut Berg"] ~= nil
 	and G(Ra).seal.part == true and #G(Ra).wish["Rut Berg"].items == 1)
 Rank("Rut Berg", 3)
-Run(960)
+Run(40)
+check("roles: back in the raid ranks, the key on others' profiles is asked for and comes back", asks >= 1 and G(Ra).profiles["Oda Lund"].ony == true
+	and G(Ra).profiles["Oda Lund"].ow == 0 and G(Ra).profiles["Oda Lund"].p[1][1] == "Mining")
+check("roles: with nothing left to ask", next(G(Ra).bare or {}) == nil)
+local asked = asks
+Run(920)
+check("roles: and it asks no more", asks == asked)
+check("roles: a member still holds the profile without the key", G(Me).profiles["Oda Lund"].ony == nil)
 check("roles: back in the raid ranks, the raid data comes back at the next hello", G(Ra).events[night] ~= nil and Count(G(Ra).awards) == 1)
 check("roles: and the seal comes back whole", G(Ra).seal.h["Oda Lund"] ~= nil and not G(Ra).seal.part)
 

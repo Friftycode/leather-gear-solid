@@ -2966,7 +2966,8 @@ do
 	end
 
 	-- g may be a guild this account has left
-	function Store.Forget(g, role)
+	-- prev: the account's role before this check, as last noted; nil if never noted
+	function Store.Forget(g, role, prev)
 		local mine = type(g.mine) == "table" and g.mine or {}
 		local changed = false
 		if role < 2 then
@@ -3007,7 +3008,7 @@ do
 				end
 			end
 		end
-		ns.Fire("FORGET", g, role)
+		ns.Fire("FORGET", g, role, prev)
 		if changed and g == ns.G() then
 			for _, signal in ipairs({ "NOTES", "PROFILES", "WISH", "AWARDS", "CATALOG", "RAID", "SETTINGS" }) do ns.Fire(signal) end
 		end
@@ -3018,15 +3019,16 @@ do
 	local function Left(me, keep)
 		for _, other in pairs(ns.db and ns.db.guilds or {}) do
 			if other ~= keep and type(other) == "table" and type(other.mine) == "table" and other.mine[me] then
-				local best, known = 0, true
+				local best, known, prev = 0, true, nil
 				for name in pairs(other.mine) do
 					local role = type(other.roles) == "table" and other.roles[name] or nil
+					if type(role) == "number" and (not prev or role > prev) then prev = role end
 					if name ~= me then
 						if role == nil then known = false else best = math.max(best, role) end
 					end
 				end
 				-- Forgotten while still ours, so our own list and records stay
-				if known then Store.Forget(other, best) end
+				if known then Store.Forget(other, best, prev) end
 				other.mine[me] = nil
 				if type(other.roles) == "table" then other.roles[me] = nil end
 				if next(other.mine) == nil then other.raidSaid = nil end
@@ -3040,11 +3042,16 @@ do
 		local role = Store.AccountRole(g)
 		if role == nil then return end
 		g.roles = type(g.roles) == "table" and g.roles or {}
+		local prev
+		for name in pairs(Mine(g)) do
+			local was = g.roles[name]
+			if type(was) == "number" and (not prev or was > prev) then prev = was end
+		end
 		for name in pairs(Mine(g)) do
 			local m = ns.roster[name]
 			g.roles[name] = m and (ns.IsOfficer(name) and 2 or ns.IsRaider(name) and 1 or 0) or nil
 		end
-		Store.Forget(g, role)
+		Store.Forget(g, role, prev)
 		Left(ns.Me(), g)
 	end
 

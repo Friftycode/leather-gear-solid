@@ -33,6 +33,13 @@ local function NoRaidFields(r)
 	for _, field in ipairs(RAID_FIELDS) do r[field] = nil end
 end
 
+local function HasRaid(r)
+	for _, field in ipairs(RAID_FIELDS) do
+		if r[field] ~= nil then return true end
+	end
+	return false
+end
+
 local function Records(g, def)
 	g[def.field] = g[def.field] or {}
 	return g[def.field]
@@ -104,6 +111,8 @@ local function Wire(def, r)
 	copy.got, copy.asks, copy.asked = nil, nil, nil
 	if bare then NoRaidFields(copy) end
 	if counts and ns.IsOfficer(ns.Me()) then copy.v = true elseif not counts then copy.u = true end
+	-- wh: an officer's profile held whole, with any raid fields it has
+	if counts and def.key == "P" and ns.IsOfficer(ns.Me()) and not (type(g.bare) == "table" and g.bare[r.id]) then copy.wh = true end
 	return copy
 end
 
@@ -317,6 +326,63 @@ local function Confirm(def)
 	end)
 end
 
+-- Profiles kept without their raid fields while the account had no raider. A hello compares only counts
+-- and stamps, which still match, so once the account raids again each is asked by id of its member or
+-- an officer. Asked again past the half hour a guildmate waits before answering the same asker twice,
+-- and given up after a while: the mark stays, asked no more, so the same copy does not mark it again.
+local REFILL_SINCE, REFILL_SOON, REFILL_ASKS, REFILL_MAX = "2026.12.11.41", 1900, 3, 8
+local function Bare(g)
+	g.bare = type(g.bare) == "table" and g.bare or {}
+	return g.bare
+end
+local refilling = false
+local function Refill(wait)
+	if refilling then return end
+	refilling = true
+	ns.After(wait or 8 + math.random() * 8, function()
+		refilling = false
+		local g, def = ns.G(), kinds.P
+		if not g or type(g.bare) ~= "table" or not next(g.bare) or not ns.IsRaider(ns.Me()) or (Store.AccountRole(g) or 0) < 1 then return end
+		local officerOn = false
+		for name in pairs(g.peers or {}) do
+			if ns.IsOfficer(name) and CanSay(g, name) then
+				officerOn = true
+				break
+			end
+		end
+		local records, list, now, wall = Records(g, def), {}, GetTime(), ns.Now()
+		for id, e in pairs(g.bare) do
+			local r = records[id]
+			if type(e) ~= "table" or not r then
+				g.bare[id] = nil
+			elseif (e.asks or 0) < REFILL_MAX then
+				local last = asked["P" .. id]
+				local gap = (e.asks or 0) < REFILL_ASKS and REFILL_SOON or CONFIRM_LATER
+				if not (last and last > now - CONFIRM_QUIET) and not (e.asked and wall - e.asked < gap)
+					and def.live(g, r) and (officerOn or CanSay(g, id)) then
+					list[#list + 1] = id
+				end
+			end
+		end
+		if #list == 0 then return end
+		table.sort(list, function(a, b)
+			local x, y = g.bare[a].asks or 0, g.bare[b].asks or 0
+			if x ~= y then return x < y end
+			return a < b
+		end)
+		local ids = {}
+		for i = 1, math.min(#list, CONFIRM_IDS) do
+			local e = g.bare[list[i]]
+			e.asks, e.asked = (e.asks or 0) + 1, wall
+			Asked("P" .. list[i], now)
+			ids[i] = list[i]
+		end
+		Comm.Send({ k = "Q", xo = { P = ids } }, 2)
+		-- Spaced out, as each guildmate answers one asker only so many a minute
+		if #list > CONFIRM_IDS then Refill(25 + math.random() * 10) end
+	end)
+end
+
 Store.helloParts[#Store.helloParts + 1] = function(g, message)
 	message.x = {}
 	local me = ns.Me()
@@ -349,6 +415,12 @@ Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask, sender)
 	-- Older versions send no x
 	if type(m.x) ~= "table" then return end
 	local officer, fromOfficer = ns.IsOfficer(ns.Me()), ns.IsOfficer(sender)
+	if type(g.bare) == "table" and next(g.bare) and (fromOfficer or g.bare[sender]) then
+		-- Its member is on and always answers: one more ask, if given up, at the slow pace
+		local e = g.bare[sender]
+		if type(e) == "table" and (e.asks or 0) >= REFILL_MAX then e.asks = REFILL_MAX - 1 end
+		Refill()
+	end
 	for _, def in ipairs(order) do
 		-- A version older than this kind says nothing of it. Skipped, or it would be sent every record
 		-- of it at every hello. So is raid data where either side is no raider.
@@ -441,7 +513,9 @@ Store.queryHandlers[#Store.queryHandlers + 1] = function(g, m, sender)
 					Asked(key .. id, now)
 					if unsure[id] then unsure[id].asked = ns.Now() end
 					local r = records[id]
-					if r and (officer or def.owner(r) == me) and (not def.live or def.live(g, r)) and budget.n < 3 * CONFIRM_IDS
+					-- Not with a profile we hold without its raid fields: it would pass for the whole one
+					local bare = key == "P" and type(g.bare) == "table" and g.bare[id]
+					if r and not bare and (officer or def.owner(r) == me) and (not def.live or def.live(g, r)) and budget.n < 3 * CONFIRM_IDS
 						and Store.Again("*", "xr" .. key .. id, 0) and Store.Again(sender, "xo" .. key .. id, 0) then
 						budget.n = budget.n + 1
 						list[#list + 1] = r
@@ -477,13 +551,26 @@ Store.handlers.X = function(g, m, sender)
 				if Store.Again("*", "xr" .. def.key .. raw.id, 0) and Store.Again(sender, "xo" .. def.key .. raw.id, 0) then Send(def, { have }) end
 			elseif not have or have.t < raw.t then
 				local record = vouched and def.clean(g, raw, sender) or nil
-				if record and strip and def.owner(raw) ~= ns.Me() then NoRaidFields(record) end
+				if record and strip and def.owner(raw) ~= ns.Me() then
+					local peer = g.peers and g.peers[sender]
+					if HasRaid(record) then
+						Bare(g)[raw.id] = {}
+					elseif sender == def.owner(raw) or raw.wh == true then
+						if type(g.bare) == "table" then g.bare[raw.id] = nil end
+					elseif peer and peer.v ~= "?" and not ns.VersionOlder(peer.v, REFILL_SINCE) then
+						-- From an officer holding it without the fields: may have had some
+						Bare(g)[raw.id] = {}
+					end
+					NoRaidFields(record)
+				end
 				if record and def.waits and not def.live(g, raw) and Waiting(g, def, def.owner(raw), raw.id) >= WAITING then record = nil end
 				said = record ~= nil
 				if record then
 					record.id, record.t = raw.id, raw.t
 					records[raw.id] = record
 					changed = true
+					-- A newer profile is asked for afresh, unless it is whole (below)
+					if def.key == "P" and not strip and type(g.bare) == "table" and g.bare[raw.id] then g.bare[raw.id] = {} end
 				elseif Keeps(def) then
 					-- From a guildmate: kept as unconfirmed, and marked heard so the next one need not send it
 					local unsure = Unsure(g, def)
@@ -510,6 +597,9 @@ Store.handlers.X = function(g, m, sender)
 					record.id, record.t = raw.id, raw.t
 					records[raw.id] = record
 					changed = true
+				elseif record and def.fuller(record, have) then
+					-- Ours is fuller: not heard, so ours still goes out to whoever asked
+					said = false
 				end
 			end
 			-- Confirmed: the unconfirmed copy is no longer needed
@@ -521,6 +611,17 @@ Store.handlers.X = function(g, m, sender)
 			-- they still send the counted one
 			if said and def.vouch and not vouched and records[raw.id] and (ns.IsOfficer(ns.Me()) or def.owner(raw) == ns.Me()) then said = false end
 			if said and def.key == "P" and ns.IsRaider(ns.Me()) and not ns.IsRaider(sender) then said = false end
+			-- Whole: from its member, from an officer that says it holds it whole, or with raid fields. A
+			-- copy from an officer on this version that does not say so may lack them, and is asked for.
+			local held = records[raw.id]
+			if def.key == "P" and not strip and vouched and held and held.t == raw.t and def.owner(raw) ~= ns.Me() then
+				local peer = g.peers and g.peers[sender]
+				if sender == def.owner(raw) or raw.wh == true or HasRaid(held) then
+					if type(g.bare) == "table" then g.bare[raw.id] = nil end
+				elseif peer and peer.v ~= "?" and not ns.VersionOlder(peer.v, REFILL_SINCE) and not (type(g.bare) == "table" and g.bare[raw.id]) then
+					Bare(g)[raw.id] = {}
+				end
+			end
 			if said then Store.Heard("X" .. def.key, raw.id, raw.t) end
 		end
 	end
@@ -591,9 +692,23 @@ local function Mine(r)
 	return Named(r.id)
 end
 
-ns.Listen("FORGET", function(g, role)
-	if role >= 1 then return end
+ns.Listen("FORGET", function(g, role, prev)
 	local mine = type(g.mine) == "table" and g.mine or {}
+	-- 2026.12.11.40 stripped profiles while the account had no raider, and marked none. It is the version
+	-- that began noting roles, so where roles were noted the first run after it marks every profile
+	-- without raid fields; a whole answer clears those that never had any.
+	if not g.bareDone then
+		g.bareDone = true
+		if prev ~= nil then
+			for id, r in pairs(type(g.profiles) == "table" and g.profiles or {}) do
+				if not mine[id] and type(r) == "table" and not HasRaid(r) then Bare(g)[id] = Bare(g)[id] or {} end
+			end
+		end
+	end
+	if role >= 1 then
+		if g == ns.G() and type(g.bare) == "table" and next(g.bare) then Refill() end
+		return
+	end
 	for _, def in ipairs(order) do
 		local field = g[def.field]
 		local changed = false
@@ -609,13 +724,15 @@ ns.Listen("FORGET", function(g, role)
 				changed = true
 			end
 		elseif def.key == "P" then
-			for _, list in ipairs({ type(field) == "table" and field or {}, g.maybe and g.maybe.P or {} }) do
+			-- Unconfirmed copies need no mark: they are asked for whole anyway
+			for which, list in ipairs({ type(field) == "table" and field or {}, g.maybe and g.maybe.P or {} }) do
 				for id, r in pairs(list) do
 					if not mine[id] then
 						for _, name in ipairs(RAID_FIELDS) do
 							if r[name] ~= nil then
 								r[name] = nil
 								changed = true
+								if which == 1 then Bare(g)[id] = {} end
 							end
 						end
 					end
