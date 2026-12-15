@@ -307,6 +307,26 @@ do
 	g.logMax[4999], g.logMaxAt[4999] = nil, nil
 end
 
+-- Who changed the raid teams: each addon keeps the changes it saw, with the officer who made them
+do
+	local SG, SOf = Gm.ns.Store, Of.ns.Store
+	if #SG.Teams() == 0 then SG.TeamAdd(20) Run(10) end
+	SG.Teams() SOf.Teams()
+	local id = SOf.TeamAdd(20) Run(10)
+	local log = SG.TeamLog()
+	check("teams: another officer's addon notes who added a team", log[1] and log[1].by == "Oda Lund" and log[1].w:find("^added ") ~= nil, log[1] and log[1].w)
+	SOf.TeamName(id, "Alt run") Run(10)
+	check("teams: and who renamed it", SG.TeamLog()[1].w:find("renamed .* to Alt run") ~= nil, SG.TeamLog()[1].w)
+	SOf.TeamMain(id) Run(10)
+	check("teams: and who made it the main team", SG.TeamLog()[1].w == "made Alt run the main team", SG.TeamLog()[1].w)
+	local first = SOf.Teams()[1].id ~= id and SOf.Teams()[1].id or SOf.Teams()[2].id
+	SOf.TeamMain(first) Run(5)
+	SOf.TeamRemove(id) Run(10)
+	check("teams: and who removed it", SG.TeamLog()[1].by == "Oda Lund" and SG.TeamLog()[1].w:find("removed Alt run", 1, true) ~= nil, SG.TeamLog()[1].w)
+	Gm.ns.UI.Open("team") Run(1)
+	check("teams: the raid team page names the last change", Gm.ns.teamChanges:IsShown() and Gm.ns.teamChanges.text.text:find("Oda Lund removed Alt run", 1, true) ~= nil, Gm.ns.teamChanges.text.text)
+end
+
 check("loot: no lua errors", not ERRORS)
 if not FROM_RUN then
 	print("lootsystems fails", FAILS or 0)

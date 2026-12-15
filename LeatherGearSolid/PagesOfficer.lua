@@ -706,7 +706,7 @@ end
 -- Click a place, then the guild member to put in it.
 
 do
-	local slots, members, card, teamEdit, count, search, mainChip, removeTeam, pick, addPlace, clearTeam
+	local slots, members, card, teamEdit, count, search, mainChip, removeTeam, pick, addPlace, clearTeam, changes
 	local roleButtons, classChips, teamChips, addChips = {}, {}, {}, {}
 	local picked, loaded
 	-- What the panel still shows for an empty row
@@ -909,6 +909,10 @@ do
 		if not picked and #places > 0 then picked = 1 end
 		slots:SetData(rows)
 		count:SetText(signed .. " of " .. #places .. " filled")
+		-- The last team change this addon saw arrive, and who made it; the rest in the tooltip
+		local log = Store.TeamLog()
+		changes.text:SetText(log[1] and ("%s %s, %s"):format(log[1].by or "An officer", log[1].w, date("%a %H:%M", log[1].t or 0)) or "")
+		changes:SetShown(log[1] ~= nil)
 		-- Forty places is the most: a forty is its two teams
 		addPlace:SetOn(raid ~= nil and not forty and #places < 40)
 		clearTeam:SetShown(raid ~= nil)
@@ -1163,6 +1167,26 @@ do
 
 		count = UI.Text(page, "small", C.muted)
 		count:SetPoint("TOPLEFT", PAD, -14 - TOP)
+		changes = CreateFrame("Button", nil, page)
+		changes:SetSize(SLOT_W - PAD - 90, 16)
+		changes:SetPoint("TOPLEFT", PAD + 90, -12 - TOP)
+		changes.text = UI.Text(changes, "small", C.muted)
+		changes.text:SetPoint("RIGHT")
+		changes.text:SetWidth(SLOT_W - PAD - 96)
+		changes.text:SetJustifyH("RIGHT")
+		changes.text:SetWordWrap(false)
+		changes:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText("Team changes", 1, 1, 1)
+			GameTooltip:AddLine("As this addon saw them arrive, newest first.", C.sec[1], C.sec[2], C.sec[3], true)
+			for i, e in ipairs(Store.TeamLog()) do
+				if i > 15 then break end
+				GameTooltip:AddDoubleLine(("%s %s"):format(e.by or "An officer", e.w), date("%a %d %b %H:%M", e.t or 0), 1, 0.82, 0, C.muted[1], C.muted[2], C.muted[3])
+			end
+			GameTooltip:Show()
+		end)
+		changes:SetScript("OnLeave", GameTooltip_Hide)
+		ns.teamChanges = changes
 		slots = UI.Table(page, SLOT_W, H - 38 - 34 - TOP, {
 			{ key = "n", title = "#", w = 16, align = "RIGHT", color = C.muted },
 			{ key = "role", title = "Role", w = 58 },

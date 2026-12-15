@@ -1214,6 +1214,62 @@ local function SendRaid(g)
 	if g.teams and g.teams.t > 0 then Comm.Send(TeamsMessage(g)) end
 end
 
+-- Who changed the teams, as this addon saw each change arrive: kept on this computer alone, so officers
+-- can see who added, removed or renamed a team. Place changes by one officer close together are one line.
+do
+	local LOG_MAX, SAME = 40, 600
+	local function Shape(teams)
+		local out = {}
+		for _, team in ipairs(teams.list) do
+			local rows = {}
+			for i, row in ipairs(team.rows or {}) do rows[i] = tostring(row.r) .. "=" .. tostring(row.p or "") end
+			out[#out + 1] = { id = team.id, n = team.name, r = table.concat(rows, ";") }
+		end
+		return { main = teams.main, list = out }
+	end
+
+	function Store.NoteTeams(g)
+		local teams = g and g.teams
+		if not teams then return end
+		local now, was = Shape(teams), g.teamSeen
+		g.teamSeen = now
+		if type(was) ~= "table" or type(was.list) ~= "table" then return end
+		local old, names, what = {}, {}, {}
+		for _, t in ipairs(was.list) do old[t.id] = t end
+		local placesOnly = true
+		for _, t in ipairs(now.list) do
+			names[t.id] = t.n
+			local o = old[t.id]
+			if not o then
+				what[#what + 1], placesOnly = "added " .. t.n, false
+			else
+				if o.n ~= t.n then what[#what + 1], placesOnly = ("renamed %s to %s"):format(o.n, t.n), false end
+				if o.r ~= t.r then what[#what + 1] = "changed places in " .. t.n end
+				old[t.id] = nil
+			end
+		end
+		local gone = {}
+		for _, o in pairs(old) do gone[#gone + 1] = o.n end
+		table.sort(gone)
+		for _, n in ipairs(gone) do what[#what + 1], placesOnly = "removed " .. n, false end
+		if was.main ~= now.main and names[now.main] then what[#what + 1], placesOnly = "made " .. names[now.main] .. " the main team", false end
+		if #what == 0 then return end
+		g.teamLog = type(g.teamLog) == "table" and g.teamLog or {}
+		local line, top = table.concat(what, ", "), g.teamLog[1]
+		if placesOnly and top and top.by == teams.by and top.w == line and (teams.t or 0) - (top.t or 0) < SAME then
+			top.t = teams.t
+		else
+			table.insert(g.teamLog, 1, { t = teams.t, by = teams.by, w = line })
+			while #g.teamLog > LOG_MAX do table.remove(g.teamLog) end
+		end
+	end
+
+	function Store.TeamLog()
+		local g = ns.G()
+		return g and type(g.teamLog) == "table" and g.teamLog or {}
+	end
+end
+
 -- Debounced so several clicks leave as one message. The teams and g.raid share one stamp.
 local function Commit(g)
 	local teams = g.teams
@@ -1224,6 +1280,7 @@ local function Commit(g)
 	Touch(teams)
 	g.raid = nil
 	Reconcile(g)
+	Store.NoteTeams(g)
 	ns.Debounce("raid", 1.5, function() SendRaid(g) end)
 	ns.Fire("RAID")
 end
@@ -2611,6 +2668,7 @@ local function OnTeams(g, m, sender)
 	if not TeamOf(g.teams, g.teams.main) then g.teams.main = list[1].id end
 	KeepView(g)
 	Reconcile(g)
+	Store.NoteTeams(g)
 	ns.Fire("RAID")
 end
 
@@ -2660,6 +2718,7 @@ local function Leavers()
 	teams.t = math.max(teams.t, g.raid and g.raid.t or 0) + 1
 	g.raid = nil
 	Reconcile(g)
+	Store.NoteTeams(g)
 	ns.Debounce("raid", 1.5, function() SendRaid(g) end)
 	ns.Fire("RAID")
 end
