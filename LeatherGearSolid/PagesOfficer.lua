@@ -1845,6 +1845,10 @@ do
 			{ key = "friendsText", title = "Friends", w = FRIENDS_W },
 		}, 26, {
 			own = true, empty = "Nobody matches. The guild list may still be loading.",
+			-- The same menu as on the raid team page: a secret note or a follow-up for this member
+			onClick = function(d, button)
+				if button == "RightButton" and d.name then PlayerNotes.Open(list, d.name) end
+			end,
 			build = function(row)
 				row.dot = UI.Dot(row, 12)
 				row.crown = UI.Crown(row, "player")

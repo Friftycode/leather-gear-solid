@@ -4305,6 +4305,35 @@ do
 		table.sort(out)
 		return table.concat(out, ",")
 	end
+	-- A right-click on a member: the secret note and follow-up menu of the raid team page
+	do
+		local menuFn
+		local saved = A.env.MenuUtil
+		A.env.MenuUtil = { CreateContextMenu = function(_, fn) menuFn = fn end }
+		local row
+		for _, r in ipairs(list.rows) do if r:IsShown() and r.data and r.data.name == "Edda Marsh" then row = r end end
+		row = row or list.rows[1]
+		local who = row.data.name
+		row.handlers.OnClick(row, "RightButton") Run(1)
+		local entries, root = {}, {}
+		function root:CreateTitle(t) entries[#entries + 1] = { text = t } end
+		function root:CreateButton(t, fn) entries[#entries + 1] = { text = t, fn = fn } end
+		if menuFn then menuFn(list, root) end
+		check("members: a right-click offers the secret note and a follow-up", entries[1] and entries[1].text == who
+			and entries[2] and entries[2].text:find("ecret note", 1, true) ~= nil and entries[3] and entries[3].text:find("ollow", 1, true) ~= nil, entries[2] and entries[2].text)
+		local had = SA.FollowUp(who)
+		if entries[3] and not had then
+			entries[3].fn()
+			local box = A.ns.UI.writeNote
+			if box then box.edit:SetText("Ask about the key") box.edit.handlers.OnEnterPressed(box.edit) Run(10) end
+			check("members: and the follow-up is written from there", SA.FollowUp(who) and SA.FollowUp(who).x == "Ask about the key")
+			SA.SetFollowUp(who, "") Run(10)
+		end
+		menuFn = nil
+		row.handlers.OnClick(row, "LeftButton") Run(1)
+		check("members: a left-click opens no menu", menuFn == nil)
+		A.env.MenuUtil = saved
+	end
 	local had = SA.Placed()["Cira Vale"]
 	if not had then SA.RaidPlayer(3, "Cira Vale") Run(15) end
 	SA.PlayerSpec("Cira Vale", "Feral") Run(15)
