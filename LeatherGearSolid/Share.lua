@@ -20,6 +20,19 @@ local function Define(def)
 	order[#order + 1] = def
 end
 
+-- Raid data, which only raiders see: raid nights and signups, specs set for raiders, gear and the raid
+-- guide. It goes only between raiders, and a profile reaches anyone else without its raid fields.
+local RAID = { E = true, G = true, R = true, K = true, U = true, Z = true }
+local RAID_FIELDS = { "ony", "ow", "oq", "ot", "om", "sv" }
+
+local function Sees(def, name)
+	return not RAID[def.key] or ns.IsRaider(name)
+end
+
+local function NoRaidFields(r)
+	for _, field in ipairs(RAID_FIELDS) do r[field] = nil end
+end
+
 local function Records(g, def)
 	g[def.field] = g[def.field] or {}
 	return g[def.field]
@@ -84,11 +97,13 @@ local function Wire(def, r)
 	if not def.vouch then return r end
 	local g = ns.G()
 	local counts = g ~= nil and Records(g, def)[r.id] == r
-	if counts and not ns.IsOfficer(ns.Me()) then return r end
+	local bare = def.key == "P" and def.owner(r) ~= ns.Me() and not ns.IsRaider(ns.Me())
+	if counts and not ns.IsOfficer(ns.Me()) and not bare then return r end
 	local copy = {}
 	for k, v in pairs(r) do copy[k] = v end
 	copy.got, copy.asks, copy.asked = nil, nil, nil
-	if counts then copy.v = true else copy.u = true end
+	if bare then NoRaidFields(copy) end
+	if counts and ns.IsOfficer(ns.Me()) then copy.v = true elseif not counts then copy.u = true end
 	return copy
 end
 
@@ -112,6 +127,17 @@ local function Tidy(g, def)
 	if def.waits then
 		for id, r in pairs(records) do
 			if r.t < now - 2 * DAY and not def.live(g, r) then records[id] = nil end
+		end
+	-- Past their time nobody sees them, so nobody keeps them
+	elseif def.expires then
+		for id, r in pairs(records) do
+			if not def.live(g, r) then records[id] = nil end
+		end
+	end
+	-- Removed ones saved by older versions still carry what they said
+	if def.tomb then
+		for _, r in pairs(records) do
+			if r.x then def.tomb(r) end
 		end
 	end
 end
@@ -293,9 +319,12 @@ end
 
 Store.helloParts[#Store.helloParts + 1] = function(g, message)
 	message.x = {}
+	local me = ns.Me()
 	for _, def in ipairs(order) do
-		Tidy(g, def)
-		if def.vouch then
+		-- Left out, as an older version leaves out a kind it does not know: nobody sends it any
+		if not Sees(def, me) then
+		elseif def.vouch then
+			Tidy(g, def)
 			-- x: digest of all held copies, which is what older versions compare, so they send nothing
 			-- when it matches. xc: digest of the counted ones.
 			message.x[def.key] = { Digest(Held(g, def)) }
@@ -304,6 +333,7 @@ Store.helloParts[#Store.helloParts + 1] = function(g, message)
 			-- Someone online now may confirm what we were passed while away
 			if next(Unsure(g, def)) then ns.After(20, function() Confirm(def) end) end
 		else
+			Tidy(g, def)
 			local n, newest = Digest(Live(g, def))
 			message.x[def.key] = { n, newest }
 			-- xh: members also send a digest with unconfirmed copies, for other members
@@ -321,9 +351,9 @@ Store.helloHandlers[#Store.helloHandlers + 1] = function(g, m, ask, sender)
 	local officer, fromOfficer = ns.IsOfficer(ns.Me()), ns.IsOfficer(sender)
 	for _, def in ipairs(order) do
 		-- A version older than this kind says nothing of it. Skipped, or it would be sent every record
-		-- of it at every hello.
-		local theirs = type(m.x[def.key]) == "table" and m.x[def.key]
-		local held = theirs and type(m.xh) == "table" and type(m.xh[def.key]) == "table" and m.xh[def.key]
+		-- of it at every hello. So is raid data where either side is no raider.
+		local theirs = Sees(def, ns.Me()) and Sees(def, sender) and type(m.x[def.key]) == "table" and m.x[def.key]
+		local held = theirs and type(m.xh) == "table" and type(m.xh[def.key]) == "table" and m.xh[def.key] or nil
 		local need, give
 		if theirs and def.vouch then
 			-- Compare all held copies, counted or not
@@ -381,10 +411,11 @@ end
 local confirmFor = {}
 
 Store.queryHandlers[#Store.queryHandlers + 1] = function(g, m, sender)
+	local me = ns.Me()
 	for key, since in pairs(type(m.x) == "table" and m.x or {}) do
 		local def = kinds[key]
 		local ok, upto
-		if def and type(since) == "number" then ok, upto = Store.Again(sender, "x" .. key, since) end
+		if def and type(since) == "number" and Sees(def, me) and Sees(def, sender) then ok, upto = Store.Again(sender, "x" .. key, since) end
 		if ok then
 			Offer(g, def, since, upto)
 		end
@@ -399,7 +430,7 @@ Store.queryHandlers[#Store.queryHandlers + 1] = function(g, m, sender)
 	end
 	for key, ids in pairs(m.xo) do
 		local def = kinds[key]
-		if def and def.vouch and type(ids) == "table" then
+		if def and def.vouch and type(ids) == "table" and Sees(def, me) and Sees(def, sender) then
 			local records, unsure, list, n = Records(g, def), Unsure(g, def), {}, 0
 			for _, id in pairs(ids) do
 				n = n + 1
@@ -424,8 +455,10 @@ end
 
 Store.handlers.X = function(g, m, sender)
 	local def = kinds[m.c]
-	if not def or type(m.r) ~= "table" then return end
+	if not def or type(m.r) ~= "table" or not Sees(def, ns.Me()) then return end
 	local records, changed = Records(g, def), false
+	-- Saved per account: a member alt of a raider keeps the fields, but passes none on (Wire)
+	local strip = def.key == "P" and Store.AccountRole(g) == 0
 	for _, raw in pairs(m.r) do
 		-- A time far in the future could never be replaced
 		if type(raw) == "table" and type(raw.id) == "string" and #raw.id <= 90 and type(raw.t) == "number" and raw.t < ns.Now() + 900 then
@@ -444,6 +477,7 @@ Store.handlers.X = function(g, m, sender)
 				if Store.Again("*", "xr" .. def.key .. raw.id, 0) and Store.Again(sender, "xo" .. def.key .. raw.id, 0) then Send(def, { have }) end
 			elseif not have or have.t < raw.t then
 				local record = vouched and def.clean(g, raw, sender) or nil
+				if record and strip and def.owner(raw) ~= ns.Me() then NoRaidFields(record) end
 				if record and def.waits and not def.live(g, raw) and Waiting(g, def, def.owner(raw), raw.id) >= WAITING then record = nil end
 				said = record ~= nil
 				if record then
@@ -458,6 +492,7 @@ Store.handlers.X = function(g, m, sender)
 					passing = true
 					record = (not maybe or maybe.t < raw.t) and (maybe or n < (def.vouch and VOUCH_MAX or UNSURE_MAX)) and def.clean(g, raw, sender) or nil
 					passing = false
+					if record and strip then NoRaidFields(record) end
 					if record then
 						-- A changed signup or vote needs confirming afresh; a changed officer record keeps its
 						-- ask count
@@ -468,7 +503,7 @@ Store.handlers.X = function(g, m, sender)
 					end
 					said = record ~= nil or maybe ~= nil
 				end
-			elseif def.fuller and have.t == raw.t and vouched then
+			elseif def.fuller and have.t == raw.t and vouched and not strip then
 				-- Same record, but an older version dropped the fields it does not know
 				local record = def.clean(g, raw, sender)
 				if record and def.fuller(have, record) then
@@ -485,6 +520,7 @@ Store.handlers.X = function(g, m, sender)
 			-- An uncounted copy is not marked heard by officers holding a counted one or by its member, so
 			-- they still send the counted one
 			if said and def.vouch and not vouched and records[raw.id] and (ns.IsOfficer(ns.Me()) or def.owner(raw) == ns.Me()) then said = false end
+			if said and def.key == "P" and ns.IsRaider(ns.Me()) and not ns.IsRaider(sender) then said = false end
 			if said then Store.Heard("X" .. def.key, raw.id, raw.t) end
 		end
 	end
@@ -555,18 +591,56 @@ local function Mine(r)
 	return Named(r.id)
 end
 
+ns.Listen("FORGET", function(g, role)
+	if role >= 1 then return end
+	local mine = type(g.mine) == "table" and g.mine or {}
+	for _, def in ipairs(order) do
+		local field = g[def.field]
+		local changed = false
+		if RAID[def.key] then
+			for id, r in pairs(type(field) == "table" and field or {}) do
+				if not (def.owner and mine[def.owner(r)]) then
+					field[id] = nil
+					changed = true
+				end
+			end
+			if g.maybe and g.maybe[def.key] and next(g.maybe[def.key]) then
+				g.maybe[def.key] = nil
+				changed = true
+			end
+		elseif def.key == "P" then
+			for _, list in ipairs({ type(field) == "table" and field or {}, g.maybe and g.maybe.P or {} }) do
+				for id, r in pairs(list) do
+					if not mine[id] then
+						for _, name in ipairs(RAID_FIELDS) do
+							if r[name] ~= nil then
+								r[name] = nil
+								changed = true
+							end
+						end
+					end
+				end
+			end
+		end
+		if changed and g == ns.G() then ns.Fire(def.signal) end
+	end
+end)
+
 Share.Define, Share.Put, Share.Text, Share.Member, Share.Named, Share.Said, Share.Mine = Define, Put, Text, Member, Named, Said, Mine
 
 -- Notices
 
 -- al: an alert, which every member's addon shows once in a box
 Define({
-	key = "N", field = "notices", signal = "NOTICES", officer = true,
+	key = "N", field = "notices", signal = "NOTICES", officer = true, expires = true,
+	tomb = function(r) r.title, r.text, r.al = "Notice", "", nil end,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
 	-- Older versions pass a notice on without al
 	fuller = function(have, record) return have.al == nil and record.al ~= nil end,
 	clean = function(_, r, sender)
 		if not Said(r.by, sender) or not When(r.at) then return nil end
+		-- Removed: nobody sees it, so it keeps nothing it said
+		if r.x == true then return { by = Store.Name(r.by), at = r.at, title = "Notice", text = "", x = true } end
 		return { by = Store.Name(r.by), at = r.at, title = Text(r.title, 60) or "Notice", text = Text(r.text, 400, true) or "", x = r.x == true or nil, al = r.al == true or nil }
 	end,
 })
@@ -607,7 +681,7 @@ function Share.RemoveNotice(id)
 	local g, me = ns.G(), ns.Me()
 	local r = g and g.notices and g.notices[id]
 	if not r or not ns.IsOfficer(me) then return false end
-	return Put("N", id, { by = me, at = r.at, title = r.title, text = "", x = true }) ~= nil
+	return Put("N", id, { by = me, at = r.at, title = "Notice", text = "", x = true }) ~= nil
 end
 
 -- Raiders
@@ -615,7 +689,7 @@ end
 -- Class is kept only for names outside the guild; the game knows guild members' classes.
 
 Define({
-	key = "R", field = "raiders", signal = "RAID", officer = true,
+	key = "R", field = "raiders", signal = "RAID", officer = true, expires = true,
 	live = function(_, r) return r.t > ns.Now() - 180 * DAY end,
 	clean = function(_, r, sender)
 		if not Said(r.by, sender) or not Named(r.id) then return nil end
@@ -666,10 +740,12 @@ local function CleanNames(list)
 end
 
 Define({
-	key = "E", field = "events", signal = "EVENTS", officer = true,
+	key = "E", field = "events", signal = "EVENTS", officer = true, expires = true,
+	tomb = function(r) r.name, r.note, r.came, r.to, r.ns = "Raid", nil, nil, nil, nil end,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 30 * DAY end,
 	clean = function(_, r, sender)
 		if not Said(r.by, sender) or not When(r.at) then return nil end
+		if r.x == true then return { by = Store.Name(r.by), at = r.at, name = "Raid", x = true } end
 		-- to: when it ends, the same night. ns: no sign-ups, the guild signs up elsewhere
 		local to = type(r.to) == "number" and r.to > r.at and r.to <= r.at + 12 * 3600 and r.to or nil
 		return { by = Store.Name(r.by), at = r.at, to = to, ns = r.ns == true or nil, name = Text(r.name, 40) or "Raid", note = Text(r.note, 200), came = CleanNames(r.came), x = r.x == true or nil }
@@ -729,7 +805,7 @@ function Share.RemoveEvent(id)
 	local g, me = ns.G(), ns.Me()
 	local r = g and g.events and g.events[id]
 	if not r or not ns.IsOfficer(me) then return false end
-	return Put("E", id, { by = me, at = r.at, name = r.name, x = true }) ~= nil
+	return Put("E", id, { by = me, at = r.at, name = "Raid", x = true }) ~= nil
 end
 
 -- Everyone in the raid group now counts as attending
@@ -781,10 +857,12 @@ end
 -- Officers ask; each member has one vote, changeable until the poll ends.
 
 Define({
-	key = "V", field = "polls", signal = "POLLS", officer = true,
+	key = "V", field = "polls", signal = "POLLS", officer = true, expires = true,
+	tomb = function(r) r.q, r.o = "Poll", {} end,
 	live = function(_, r) return (r.at or 0) > ns.Now() - 60 * DAY end,
 	clean = function(_, r, sender)
 		if not Said(r.by, sender) or not When(r.at) or not When(r.ends) then return nil end
+		if r.x == true then return { by = Store.Name(r.by), at = r.at, ends = r.ends, q = "Poll", o = {}, x = true } end
 		local options = {}
 		if type(r.o) == "table" then
 			for i = 1, 5 do
@@ -855,7 +933,7 @@ function Share.RemovePoll(id)
 	local g, me = ns.G(), ns.Me()
 	local r = g and g.polls and g.polls[id]
 	if not r or not ns.IsOfficer(me) then return false end
-	return Put("V", id, { by = me, at = r.at, ends = r.ends, q = r.q, o = {}, x = true }) ~= nil
+	return Put("V", id, { by = me, at = r.at, ends = r.ends, q = "Poll", o = {}, x = true }) ~= nil
 end
 
 function Share.Vote(id, choice)
@@ -965,8 +1043,13 @@ Define({
 		local worn = r.ony == true and (r.ow == 1 or r.ow == 0 or r.ow == 2) and r.ow or nil
 		return { p = skills, main = Text(r.main, 48), ony = r.ony == true or nil, ow = worn, oq = done, ot = total, om = mask, sv = Share.CleanLocks(r.sv) }
 	end,
-	-- Older versions pass the profile on without sv
-	fuller = function(have, rec) return have.sv == nil and rec.sv ~= nil end,
+	-- Older versions pass the profile on without sv; a non-raider kept it without any raid field
+	fuller = function(have, rec)
+		for _, field in ipairs(RAID_FIELDS) do
+			if have[field] == nil and rec[field] ~= nil then return true end
+		end
+		return false
+	end,
 })
 
 -- Classic lists professions as skill lines; folded headers are opened to read them, then folded again

@@ -64,25 +64,32 @@ local function SourceNpc(slot)
 	return (kind == "Creature" or kind == "Vehicle") and tonumber(npc) or nil
 end
 
+-- The Raid drops list is the officers'; a raider's client only needs to tell one drop from the next, and
+-- keeps that in memory alone
+local heard = {}
+
 function ns.AddDrop(id, byHand, npc, copies)
+	local officer = ns.IsOfficer(ns.Me())
+	if not officer and not ns.IsRaider(ns.Me()) then return end
+	local list = officer and ns.drops or heard
 	local now = ns.Now()
 	-- The same drop is seen in the loot window, its roll and the loot line: counted once, unless the
 	-- window holds more than one of it. One added by hand is always another.
 	if not byHand then
 		local recent = 0
-		for _, d in ipairs(ns.drops) do
+		for _, d in ipairs(list) do
 			if d.item == id and now - d.t < SAME_DROP then recent = recent + 1 end
 		end
 		if recent >= (copies or 1) then return end
 	end
 	-- A new copy of an item whose earlier copies are all given is rolled for anew
-	if ns.OpenCopies(id) == 0 and ns.rolls.sessions[id] then
+	if officer and ns.OpenCopies(id) == 0 and ns.rolls.sessions[id] then
 		ns.rolls.sessions[id] = nil
 		if ns.rolls.active == id then ns.rolls.active = nil end
 	end
 	local place = GetInstanceInfo and GetInstanceInfo() or ""
-	table.insert(ns.drops, 1, { item = id, t = now })
-	if #ns.drops > 60 then table.remove(ns.drops) end
+	table.insert(list, 1, { item = id, t = now })
+	if #list > 60 then table.remove(list) end
 	local boss = npc and GuideName(npc)
 	if not boss and lastKill and now - lastKill.t < BOSS_LOOT then boss = lastKill.n end
 	if byHand or place == "" then
@@ -142,7 +149,7 @@ end
 -- that dropped before it as given, and one undone opens it again. So every officer's Raid drops agree.
 function ns.SyncDrops()
 	local g = ns.G()
-	if not g then return end
+	if not g or not ns.drops[1] then return end
 	local used, changed = {}, false
 	for _, d in ipairs(ns.drops) do
 		local a = d.award and g.awards[d.award]
@@ -396,7 +403,7 @@ local function HeardCall(text, sender)
 end
 
 local function Said(text, sender, raid)
-	if type(text) ~= "string" or type(sender) ~= "string" or ns.IsSecret(text) or ns.IsSecret(sender) or not ns.G() then return end
+	if type(text) ~= "string" or type(sender) ~= "string" or ns.IsSecret(text) or ns.IsSecret(sender) or not ns.G() or not ns.IsOfficer(ns.Me()) then return end
 	sender = ns.Short(sender)
 	if raid then HeardCall(text, sender) end
 	local item = ns.rolls.active
@@ -507,7 +514,7 @@ local function Owner()
 end
 
 function ns.SaveLoot()
-	if not ns.db then return end
+	if not ns.db or not ns.IsOfficer(ns.Me()) then return end
 	ns.db.loot = { at = ns.Now(), who = Owner(), drops = ns.drops, sessions = ns.rolls.sessions, active = ns.rolls.active }
 end
 
@@ -520,6 +527,25 @@ function ns.LoadLoot()
 	end
 end
 ns.Listen("READY", ns.LoadLoot)
+
+-- A client that is no longer an officer's keeps no drops or rolls, here or saved for this guild
+ns.Listen("FORGET", function(g, role)
+	if (role ~= 0 and role ~= 1) or type(g) ~= "table" then return end
+	local saved = ns.db and ns.db.loot
+	if type(saved) == "table" then
+		local mine = false
+		for name, other in pairs(ns.db.guilds or {}) do
+			if other == g and type(saved.who) == "string" and saved.who:sub(-#name - 1) == "\031" .. name then mine = true end
+		end
+		if mine then ns.db.loot = nil end
+	end
+	if role == 0 and g == ns.G() then wipe(heard) end
+	if g ~= ns.G() or (not ns.drops[1] and not next(ns.rolls.sessions) and ns.rolls.active == nil) then return end
+	wipe(ns.drops)
+	wipe(ns.rolls.sessions)
+	ns.rolls.active = nil
+	if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
+end)
 
 -- While a roll is open the page counts down and shows the end the moment it comes
 if C_Timer and C_Timer.NewTicker then
@@ -565,7 +591,7 @@ local function ShowToast(title, line)
 end
 
 ns.Listen("DROP", function(id)
-	if not ns.db.ui.alert or not ns.UI then return end
+	if not ns.db.ui.alert or not ns.UI or not ns.IsRaider(ns.Me()) then return end
 	local mine = Store.Prio(ns.Me(), id)
 	if mine then
 		ShowToast("On your wishlist", ("%s  |cfff2b35enumber %d|r"):format(ns.ItemText(id), mine))
@@ -580,7 +606,7 @@ end)
 -- Wishlist lines on item tooltips
 
 local function AddLines(tooltip, id)
-	if not id or not ns.G() then return end
+	if not id or not ns.G() or not ns.IsRaider(ns.Me()) then return end
 	-- Privacy: officers see every wanter; a member sees only their own entry
 	local wanters = Store.Wanters(id)
 	if not ns.IsOfficer(ns.Me()) then

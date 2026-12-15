@@ -2,7 +2,7 @@
 
 One window for a raiding guild on WoW: Forever: the raid team, raid nights, loot by wishlist, professions and the guild bank. Guildmates who run the addon share everything with each other automatically.
 
-Open it with /lgs, the minimap button or a key you choose under Settings. Only your own guild sees its data.
+Open it with /lgs, the minimap button or a key you choose under Settings. Only your own guild sees its data, and each member's addon only takes in what that member can see: officers' notes stay with the officers, raid data with the raiding ranks. Lose a rank and its data is removed from your addon.
 
 ## Raids
 

@@ -159,10 +159,11 @@ end
 
 -- Group members whose addon records and shares logs, ourselves included
 local function Records(name)
-	if name == ns.Me() then return true end
+	if name == ns.Me() then return ns.IsRaider(name) end
 	local m, g = ns.roster[name], ns.G()
 	local peer = g and g.peers and g.peers[name]
 	return m ~= nil and m.online == true and peer ~= nil and ns.VersionDay(peer.v) ~= nil and not ns.VersionOlder(peer.v, ns.LOGS_SINCE)
+		and ns.IsRaider(name)
 end
 
 local function Recorders()
@@ -813,7 +814,7 @@ function Logs.Phase(e, left)
 end
 
 local function Keep(g, record)
-	if IsGone(g, record) then return false end
+	if IsGone(g, record) or not ns.IsRaider(ns.Me()) then return false end
 	g.logs[record.id] = record
 	Learn(g, record)
 	Prune(g)
@@ -897,7 +898,7 @@ function Logs.Waiting()
 end
 
 local function Send(g, record)
-	if not Queue(1, Message({ k = "GF", f = record })) then return end
+	if not ns.IsRaider(ns.Me()) or not Queue(1, Message({ k = "GF", f = record })) then return end
 	g.logShared[record.id] = true
 	heardAt[record.id] = GetTime()
 end
@@ -937,6 +938,7 @@ local function Blocked()
 	return (lock and lock()) or (type(IsEncounterInProgress) == "function" and IsEncounterInProgress()) or false
 end
 local function Offer(g, record, sharer, rank)
+	if not ns.IsRaider(ns.Me()) then return end
 	if (sharer or Logs.Sharer()) == ns.Me() then return Send(g, record) end
 	local function Check()
 		local now = G()
@@ -987,7 +989,7 @@ end
 
 -- The open visit's trash ids are saved, so a logout, a reload or a crash in the raid still sends them
 local function SaveVisit()
-	if not visit or not trash or not trash.id then return end
+	if not visit or not trash or not trash.id or not ns.IsRaider(ns.Me()) then return end
 	local v = ns.db.logVisit
 	if type(v) ~= "table" or v.key ~= visit then
 		v = { key = visit, ids = {} }
@@ -1119,7 +1121,7 @@ local function Bosses(status)
 end
 
 ns.On("ENCOUNTER_START", function(id, name, difficulty, size)
-	if not InRaidZone() or ns.IsSecret(id) or ns.IsSecret(name) or not Logs.GuildRaid() then return end
+	if not InRaidZone() or ns.IsSecret(id) or ns.IsSecret(name) or not Logs.GuildRaid() or not ns.IsRaider(ns.Me()) then return end
 	local zone, _, _, map = Zone()
 	local sharer = Logs.Sharer()
 	local guids = Members()
@@ -1168,7 +1170,7 @@ end)
 -- Trash: pulls outside a boss fight, added into one record per visit
 local pullAt
 ns.On("PLAYER_REGEN_DISABLED", function()
-	if fight or not InRaidZone() or not Logs.GuildRaid() then return end
+	if fight or not InRaidZone() or not Logs.GuildRaid() or not ns.IsRaider(ns.Me()) then return end
 	if not trash then
 		local zone, _, _, map = Zone()
 		trash = Empty({ e = 0, n = "Trash", a = ns.Now(), z = zone or "?", m = map, l = 0, np = 0 })
@@ -1793,7 +1795,7 @@ local function Apply(g, marks)
 	-- The visit going on lost its trash: the next pull starts a record of its own
 	if trash and trash.id and g.logGone[trash.id] then trash = nil end
 	version = version + 1
-	ns.Fire(LOGS)
+	ns.Fire("LOGS")
 end
 
 -- In parts that fit one message; the players' names take the room
@@ -1878,6 +1880,7 @@ end
 local ASK_EVERY, ANSWER_MAX, ASKED_AGAIN = 600, 8, 120
 local askedAt
 function Logs.Ask()
+	if not ns.IsRaider(ns.Me()) then return end
 	local g = G()
 	if not g or (askedAt and GetTime() - askedAt < ASK_EVERY) then return end
 	askedAt = GetTime()
@@ -1901,7 +1904,7 @@ end
 -- skip what they hear meanwhile.
 local lastAsk = {}
 local function Answer(g, m, sender)
-	if type(m.h) ~= "string" or #m.h > 20000 then return end
+	if type(m.h) ~= "string" or #m.h > 20000 or not ns.IsRaider(sender) then return end
 	local now = GetTime()
 	if lastAsk[sender] and now - lastAsk[sender] < ASKED_AGAIN then return end
 	lastAsk[sender] = now
@@ -2065,7 +2068,7 @@ ns.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
 			partial[name] = nil
 		end
 	end
-	if not whole then return end
+	if not whole or not ns.IsRaider(ns.Me()) then return end
 	local g = G()
 	if not g or (ns.rosterReady and not ns.roster[name]) then return end
 	local m = Comm.Decode(whole)
@@ -2406,7 +2409,27 @@ function Logs.Here(r)
 	return r.z == zone
 end
 function Logs.Receive(raw, sender)
+	if not ns.IsRaider(ns.Me()) then return end
 	local g = G()
 	if g then Receive(g, raw, sender) end
 end
 function Logs.Seen() return seen end
+
+-- Raid logs belong to the Raids tab: a client that can no longer see it keeps none of them
+ns.Listen("FORGET", function(g, role)
+	if role ~= 0 or type(g) ~= "table" then return end
+	local here = g == ns.G()
+	local held = next(g.logs or {}) or next(g.logGone or {}) or next(g.logShared or {}) or next(g.logMax or {})
+	if held == nil and not (here and (ns.db.logVisit or trash or fight or jobs[1] or queues[1][1] or queues[2][1] or sending)) then return end
+	g.logs, g.logGone, g.logShared, g.logMax = nil, nil, nil, nil
+	if here then
+		ns.db.logVisit = nil
+		fight, trash, pullAt, sending = nil, nil, nil, nil
+		wipe(jobs)
+		wipe(queues[1])
+		wipe(queues[2])
+	end
+	opened, openedN, raidsCache = {}, 0, nil
+	version = version + 1
+	ns.Fire("LOGS")
+end)

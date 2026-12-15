@@ -2,7 +2,7 @@
 
 A guild addon for WoW: Forever. It puts the raid team, raid nights with sign-ups and a wishlist loot system in one window, along with the guild's members, professions and bank.
 
-Everything is shared over your guild's addon channel, so only guildmates who run the addon see it.
+Everything is shared over your guild's addon channel, so only guildmates who run the addon see it. Each member's addon only takes in what that member can see: officers' notes go only between officers, and raid nights, teams, loot history, gear and raid logs only between the raiding ranks. A member who loses a rank has that rank's data removed from their addon.
 
 ![Home page](assets/screenshots/01-home.png)
 

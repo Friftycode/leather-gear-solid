@@ -521,7 +521,8 @@ local function FillCard(card, name)
 	local skills = {}
 	for _, entry in ipairs(Share.ProfessionsOf(name)) do skills[#skills + 1] = { entry[1], entry[2] and tostring(entry[2]) or "" } end
 	Group("Professions", skills)
-	if g then
+	-- Raid data, which only raiders hold
+	if g and ns.IsRaider(ns.Me()) then
 		local raid = {}
 		local slot, row = TeamSlot(g, name)
 		local spec = Share.SpecOf(name)

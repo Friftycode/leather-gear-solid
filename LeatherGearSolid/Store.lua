@@ -107,14 +107,6 @@ local function Mine(g)
 	return g.mine
 end
 
--- True if any character of this account is an officer
-local function OfficerHere(g)
-	for name in pairs(Mine(g)) do
-		if ns.IsOfficer(name) then return true end
-	end
-	return false
-end
-
 -- Locked by an officer, or past the time an officer set for it
 local function Closed(g)
 	local at = g.settings.lockAt
@@ -580,7 +572,7 @@ Store.Bossless = Bossless
 
 function Store.Learn(item, source, boss)
 	local g = ns.G()
-	if not g then return end
+	if not g or not ns.IsRaider(ns.Me()) then return end
 	local have = g.catalog[item]
 	if have then
 		if not boss or not Bossless(have.s) then return end
@@ -680,7 +672,7 @@ function Store.SetLock(lock)
 	else
 		seal.on, seal.h, seal.l = false, nil, nil
 	end
-	seal.by, seal.eby, seal.at = me, nil, ns.Now()
+	seal.by, seal.eby, seal.at, seal.part = me, nil, ns.Now(), nil
 	Touch(seal)
 	g.settings.lock, g.settings.by, g.settings.lockAt, g.settings.lt = lock, me, nil, true
 	Touch(g.settings)
@@ -1763,7 +1755,7 @@ end
 -- import
 _G.LeatherGearSolidTeamsForRecruiter = function()
 	local g = ns.G()
-	if not g or not g.teams or (g.teams.t or 0) == 0 then return nil end
+	if not g or not ns.IsRaider(ns.Me()) or not g.teams or (g.teams.t or 0) == 0 then return nil end
 	local teams, list = g.teams, {}
 	-- Teams saved by older versions, without fromRecruiter, count as the Recruiter's
 	if teams.fromRecruiter == nil then teams.fromRecruiter = teams.t end
@@ -1947,6 +1939,20 @@ function Store.Hello(fresh)
 	-- Members also count unconfirmed awards, to compare among themselves. Officers compare confirmed ones
 	-- only, so made-up awards cannot keep an officer from handing over.
 	if not ns.IsOfficer(ns.Me()) then message.hn, message.ht = Digest(AwardsHeld(g)) end
+	-- A non-raider holds no raid data. Raiders on this version leave its hello out of those compares; older
+	-- ones are given back what a raider last said, or they would send everything at each hello. Kept with
+	-- the guild, as the login hello goes out before any raider's.
+	if not ns.IsRaider(ns.Me()) then
+		local said = type(g.raidSaid) == "table" and g.raidSaid or {}
+		w = {}
+		for name, t in pairs(type(said.w) == "table" and said.w or {}) do w[name] = t end
+		local own = g.wish[ns.Me()]
+		if own and own.t > 0 then w[ns.Me()] = own.t end
+		message.w, message.an, message.at, message.cn, message.ct, message.r, message.tm = w, said.an, said.at, said.cn, said.ct, said.r, nil
+		message.hn, message.ht = said.hn, said.ht
+	end
+	-- A seal held here in part, from while we did not raid, is asked for whole
+	if ns.IsRaider(ns.Me()) and g.seal and g.seal.part then message.ss = 0 end
 	if SealOn(g) then
 		-- la: an officer confirmed it holds our list under this seal.
 		-- nl: our list is sealed but not held here.
@@ -2075,7 +2081,7 @@ end
 
 local function OfferSeal(g)
 	Offer("Z", function()
-		if Seal(g).t == 0 or not ns.IsOfficer(ns.Me()) then return {} end
+		if Seal(g).t == 0 or g.seal.part or not ns.IsOfficer(ns.Me()) then return {} end
 		return { { id = "seal", t = g.seal.t } }
 	end, function() return g.seal.t > 0 and SealMessage(g) end, 1)
 end
@@ -2097,9 +2103,9 @@ end
 
 local function OfferTeams(g)
 	Offer("T", function()
-		if g.teams.t == 0 or not Store.Trusted(g.teams.by, ns.Me()) then return {} end
+		if not g.teams or g.teams.t == 0 or not Store.Trusted(g.teams.by, ns.Me()) then return {} end
 		return { { id = "teams", t = g.teams.t } }
-	end, function() return g.teams.t > 0 and TeamsMessage(g) end, 1)
+	end, function() return g.teams and g.teams.t > 0 and TeamsMessage(g) end, 1)
 end
 
 local function Compare(theirN, theirT, records)
@@ -2115,19 +2121,27 @@ local function OnHello(g, m, sender)
 	g.peers[sender] = { v = (tostring(m.v or "?"):gsub("[^%w%.%-]", "")):sub(1, 16), t = ns.Now() }
 	ns.HeardVersion(g.peers[sender].v, sender)
 	local theirs = type(m.w) == "table" and m.w or {}
+	-- Raid data goes only between raiders: wishlists, awards, the catalog and the teams
+	local raider, fromRaider = ns.IsRaider(ns.Me()), ns.IsRaider(sender)
+	local both = raider and fromRaider
+	if fromRaider and raider == false then
+		g.raidSaid = { w = theirs, an = m.an, at = m.at, hn = m.hn, ht = m.ht, cn = m.cn, ct = m.ct, r = m.r }
+	end
 	local want = {}
 	for name, t in pairs(theirs) do
 		local mine = g.wish[name]
-		if type(name) == "string" and type(t) == "number" and Listed(name) and (not mine or mine.t < t) then want[#want + 1] = name end
+		if type(name) == "string" and type(t) == "number" and Listed(name) and (not mine or mine.t < t) and (both or (raider and name == sender)) then want[#want + 1] = name end
 	end
-	for name, w in pairs(Store.Wishers()) do
+	for name, w in pairs(both and Store.Wishers() or {}) do
 		if w.t > 0 and (tonumber(theirs[name]) or 0) < w.t and Store.MaySayWish(g, name) and Again(sender, "w" .. name) then OfferWish(g, name) end
 	end
 	local ask = { k = "Q" }
 	if #want > 0 then ask.w = want end
 	local officer, fromOfficer = ns.IsOfficer(ns.Me()), ns.IsOfficer(sender)
 	local needAwards, giveAwards
-	if officer or fromOfficer then
+	if not both then
+		needAwards, giveAwards = nil, nil
+	elseif officer or fromOfficer then
 		needAwards, giveAwards = Compare(m.an, m.at, g.awards)
 		-- Officers take no awards from members
 		if officer and not fromOfficer then needAwards = nil end
@@ -2147,12 +2161,14 @@ local function OnHello(g, m, sender)
 		end
 		if oldest and (not needAwards or oldest - 1 < needAwards) then needAwards = oldest - 1 end
 	end
+	if not both then needAwards = nil end
 	ask.a = needAwards
 	if giveAwards then
 		local ok, upto = Again(sender, "a", giveAwards)
 		if ok then OfferAwards(g, giveAwards, upto) end
 	end
-	local needCatalog, giveCatalog = Compare(m.cn, m.ct, g.catalog)
+	local needCatalog, giveCatalog
+	if both then needCatalog, giveCatalog = Compare(m.cn, m.ct, g.catalog) end
 	ask.c = needCatalog
 	if giveCatalog then
 		local ok, upto = Again(sender, "c", giveCatalog)
@@ -2173,9 +2189,11 @@ local function OnHello(g, m, sender)
 	if lock > g.settings.t or (ranks and ranks > rt and ns.IsOfficer(sender)) then ask.s = true end
 	if (lock < g.settings.t or (ranks and ranks < rt and ns.IsOfficer(ns.Me()))) and Again(sender, "s") then OfferSettings(g) end
 	local r, mine = tonumber(m.r) or 0, g.raid and g.raid.t or 0
-	if r > mine then ask.r = true elseif r < mine and Again(sender, "r") then OfferRaid(g) end
+	if not both then
+		r = mine
+	elseif r > mine then ask.r = true elseif r < mine and Again(sender, "r") then OfferRaid(g) end
 	-- Versions from before teams send no tm
-	local tm, teams = tonumber(m.tm), Teams(g)
+	local tm, teams = both and tonumber(m.tm) or nil, Teams(g)
 	if tm and tm > teams.t then ask.tm = true elseif tm and tm < teams.t and Again(sender, "tm") then OfferTeams(g) end
 	-- Versions from before the seal send no ss
 	local sl = tonumber(m.ss)
@@ -2208,6 +2226,14 @@ local function OnHello(g, m, sender)
 end
 
 local function OnQuery(g, m, sender)
+	-- Raid data is asked for and answered only between raiders
+	if not (ns.IsRaider(ns.Me()) and ns.IsRaider(sender)) then
+		local own
+		for _, name in pairs(ns.IsRaider(sender) and type(m.w) == "table" and m.w or {}) do
+			if name == ns.Me() then own = { name } end
+		end
+		m = { w = own, s = m.s, ss = m.ss, o = m.o, x = m.x, xo = m.xo }
+	end
 	if type(m.w) == "table" then
 		for _, name in pairs(m.w) do
 			if type(name) == "string" and g.wish[name] and Listed(name) and Store.MaySayWish(g, name) and Again(sender, "w" .. name) then OfferWish(g, name) end
@@ -2249,6 +2275,8 @@ local online, LATE = ns.Now(), 10
 local function OnWish(g, m, sender)
 	local name, t = m.n, m.t
 	if type(name) ~= "string" or not Sane(t) or #name > 48 then return end
+	-- Others' lists are raid data
+	if name ~= ns.Me() and not ns.IsRaider(ns.Me()) then return end
 	if ns.rosterReady and not ns.roster[name] then return end
 	-- Only a hash is taken; a plain list, as older addons sent it, is neither read nor kept
 	local h = type(m.h) == "string" and #m.h == 32 and not m.h:find("%X") and m.h or nil
@@ -2293,7 +2321,7 @@ local function unsureCount(unsure)
 end
 
 local function OnAwards(g, m, sender)
-	if type(m.r) ~= "table" then return end
+	if type(m.r) ~= "table" or not ns.IsRaider(ns.Me()) then return end
 	local changed
 	for _, r in pairs(m.r) do
 		if type(r) == "table" and type(r.id) == "string" and Sane(r.t) and type(r.item) == "number"
@@ -2340,7 +2368,7 @@ end
 local CATALOG_MAX, CATALOG_OFFICERS = 1500, 3000
 
 local function OnCatalog(g, m, sender)
-	if type(m.r) ~= "table" then return end
+	if type(m.r) ~= "table" or not ns.IsRaider(ns.Me()) then return end
 	local n, changed = Digest(g.catalog), false
 	local room = ns.IsOfficer(sender) and CATALOG_OFFICERS or CATALOG_MAX
 	for _, r in pairs(m.r) do
@@ -2413,18 +2441,22 @@ local function OnSeal(g, m, sender)
 	if not Sane(m.t) or m.t <= 0 or not Store.Trusted(m.by, sender) then return end
 	Heard("Z", "seal", m.t)
 	local seal, by = Seal(g), Name(m.by)
-	-- Same-second tie between officers: the name sorting last wins everywhere
-	if m.t < seal.t or (m.t == seal.t and by <= (seal.by or "")) then return end
+	-- Same-second tie between officers: the name sorting last wins everywhere. A seal held in part is taken
+	-- whole at the same stamp.
+	local whole = seal.part and m.t == seal.t and by >= (seal.by or "") and ns.IsRaider(ns.Me())
+	if not whole and (m.t < seal.t or (m.t == seal.t and by <= (seal.by or ""))) then return end
 	local on = m.on == true
-	local hashes = {}
+	-- Saved per account: a member alt of a raider takes the whole seal
+	local hashes, mine, part = {}, Mine(g), Store.AccountRole(g) == 0 or nil
 	if on then
 		for name, h in pairs(type(m.h) == "table" and m.h or {}) do
-			if type(name) == "string" and #name <= 48 and type(h) == "string" and #h == 32 and not h:find("%X") then hashes[name] = h end
+			-- Others' hashes are raid data
+			if type(name) == "string" and #name <= 48 and type(h) == "string" and #h == 32 and not h:find("%X") and (not part or mine[name]) then hashes[name] = h end
 		end
 	end
 	-- Resealing: lists shown under the old seal are checked again under the new one
 	local before = on and SealOn(g) and g.shown or nil
-	g.seal = { t = m.t, by = by, on = on, at = tonumber(m.at) or m.t, h = on and hashes or nil }
+	g.seal = { t = m.t, by = by, on = on, at = tonumber(m.at) or m.t, h = on and hashes or nil, part = part }
 	g.shown, g.late = nil, nil
 	if on then CarryOver(g, before) end
 	Reveal(g)
@@ -2451,7 +2483,7 @@ local function OnOpts(g, m, sender)
 end
 
 local function OnRaid(g, m, sender)
-	if not Sane(m.t) or not Store.Trusted(m.by, sender) then return end
+	if not Sane(m.t) or not Store.Trusted(m.by, sender) or not ns.IsRaider(ns.Me()) then return end
 	Heard("R", "raid", m.t)
 	if m.t <= (g.raid and g.raid.t or 0) then return end
 	g.raid = { t = m.t, by = Name(m.by), name = Trim(m.n, 40) or "Raid", rows = CleanRows(m.rows) }
@@ -2460,7 +2492,7 @@ local function OnRaid(g, m, sender)
 end
 
 local function OnTeams(g, m, sender)
-	if not Sane(m.t) or not Store.Trusted(m.by, sender) then return end
+	if not Sane(m.t) or not Store.Trusted(m.by, sender) or not ns.IsRaider(ns.Me()) then return end
 	Heard("T", "teams", m.t)
 	local teams = Teams(g)
 	-- Same-second tie between officers: the name sorting last wins everywhere, theirs included
@@ -2906,13 +2938,128 @@ function KeepOwn(g)
 		end
 	end
 	for _, a in pairs(g.unsure or {}) do a.p = nil end
-	-- Without an officer at this computer drop shown lists and numbers, but only once roster and ranks are
-	-- fully known: a guess right after login would throw away an officer's data.
-	local none = ns.rosterWhole and ns.RankKnown() and not OfficerHere(g)
-	if not SealOn(g) or none then g.shown, g.late = nil, nil end
-	if none then g.prio, g.notes = nil, nil end
+	if not SealOn(g) then g.shown, g.late = nil, nil end
+	Store.CheckRoles()
 end
 Store.KeepOwn = KeepOwn
+
+-- What a role saw is dropped when the account no longer holds it: officer data with the last officer,
+-- raid data with the last raider. Settled only on a full roster and known ranks, as a guess right after
+-- login would throw away an officer's data. Per account, as the saved data is: a member alt of an
+-- officer keeps it, but says and takes no officer or raid data itself.
+do
+	-- 2 officer, 1 raider, 0 neither; nil while not known
+	function Store.AccountRole(g)
+		if not ns.rosterWhole or not ns.RankKnown() then return nil end
+		local best = 0
+		for name in pairs(Mine(g)) do
+			if ns.roster[name] then
+				if ns.IsOfficer(name) then return 2 end
+				if ns.IsRaider(name) then best = 1 end
+			end
+		end
+		return best
+	end
+
+	local function Empty(t)
+		return type(t) ~= "table" or next(t) == nil
+	end
+
+	-- g may be a guild this account has left
+	function Store.Forget(g, role)
+		local mine = type(g.mine) == "table" and g.mine or {}
+		local changed = false
+		if role < 2 then
+			if not Empty(g.notes) or not Empty(g.prio) or g.shown or g.late or g.recruiter or (g.seal and g.seal.eby) then
+				g.notes, g.prio, g.shown, g.late, g.recruiter = nil, nil, nil, nil, nil
+				if g.seal then g.seal.eby = nil end
+				changed = true
+			end
+		end
+		if role < 1 then
+			if not Empty(g.awards) or not Empty(g.unsure) or g.raid or (g.teams and (g.teams.t or 0) > 0) then
+				g.awards, g.unsure, g.raid, g.teams = {}, nil, nil, nil
+				gotIndex = nil
+				changed = true
+			end
+			-- The seed shipped with the addon stays; what the guild learned goes. A seed item the guild added a
+			-- boss to goes too, so the seed is laid again.
+			for item, r in pairs(g.catalog or {}) do
+				if r.t ~= 1 then
+					g.catalog[item] = nil
+					g.seeded = 0
+					changed = true
+				end
+			end
+			if g.seal and g.seal.h then
+				for name in pairs(g.seal.h) do
+					if not mine[name] then
+						g.seal.h[name] = nil
+						g.seal.part = true
+						changed = true
+					end
+				end
+			end
+			for name in pairs(g.wish or {}) do
+				if not mine[name] then
+					g.wish[name] = nil
+					changed = true
+				end
+			end
+		end
+		ns.Fire("FORGET", g, role)
+		if changed and g == ns.G() then
+			for _, signal in ipairs({ "NOTES", "PROFILES", "WISH", "AWARDS", "CATALOG", "RAID", "SETTINGS" }) do ns.Fire(signal) end
+		end
+	end
+
+	-- Characters that left a guild leave its data; the last one out takes the roles' data with it.
+	-- A character with no role noted yet keeps the data, as it may hold a role there.
+	local function Left(me, keep)
+		for _, other in pairs(ns.db and ns.db.guilds or {}) do
+			if other ~= keep and type(other) == "table" and type(other.mine) == "table" and other.mine[me] then
+				local best, known = 0, true
+				for name in pairs(other.mine) do
+					local role = type(other.roles) == "table" and other.roles[name] or nil
+					if name ~= me then
+						if role == nil then known = false else best = math.max(best, role) end
+					end
+				end
+				-- Forgotten while still ours, so our own list and records stay
+				if known then Store.Forget(other, best) end
+				other.mine[me] = nil
+				if type(other.roles) == "table" then other.roles[me] = nil end
+				if next(other.mine) == nil then other.raidSaid = nil end
+			end
+		end
+	end
+
+	function Store.CheckRoles()
+		local g = ns.G()
+		if not g then return end
+		local role = Store.AccountRole(g)
+		if role == nil then return end
+		g.roles = type(g.roles) == "table" and g.roles or {}
+		for name in pairs(Mine(g)) do
+			local m = ns.roster[name]
+			g.roles[name] = m and (ns.IsOfficer(name) and 2 or ns.IsRaider(name) and 1 or 0) or nil
+		end
+		Store.Forget(g, role)
+		Left(ns.Me(), g)
+	end
+
+	-- Out of any guild: checked twice, apart, as the game can say so for a moment while loading
+	function Store.CheckGuildless()
+		if not ns.db or IsInGuild() then return end
+		ns.After(10, function()
+			if not IsInGuild() then Left(ns.Me(), nil) end
+		end)
+	end
+
+	for _, signal in ipairs({ "ROSTER", "SETTINGS", "OPTIONS" }) do
+		ns.Listen(signal, function() ns.Debounce("checkroles", 3, Store.CheckRoles) end)
+	end
+end
 
 -- Wishlist numbers of awards
 -- An award's number never goes to the guild: officers share it among themselves like the lists, and
@@ -3241,6 +3388,7 @@ end
 
 -- to: the officer who asked, answered by whisper when others read the officers' channel
 local function SendNotes(g, since, to)
+	if not ns.IsOfficer(ns.Me()) or (to and not ns.IsOfficer(to)) then return end
 	local list = {}
 	for name, n in pairs(Notes(g)) do
 		if since == 0 or n.t > since then list[#list + 1] = { n = name, t = n.t, by = n.by, x = n.t > 0 and n.text or nil, f = n.fr or {}, u = Follow.Out(n.fu) } end
@@ -3348,6 +3496,7 @@ ns.On("PLAYER_ENTERING_WORLD", function()
 	end)
 	C_Timer.NewTicker(900, function() Store.Hello() end)
 	C_Timer.NewTicker(15, Store.AutoLock)
+	ns.After(60, Store.CheckGuildless)
 end)
 
 -- A character that had no guild at its first hello, or changed guild, would wait 15 minutes for the next.
@@ -3357,6 +3506,7 @@ local joining
 local function Joined()
 	if not IsInGuild() then
 		saidTo, joining = nil, nil
+		Store.CheckGuildless()
 		return
 	end
 	local g = ns.G()

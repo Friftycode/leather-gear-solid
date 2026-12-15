@@ -105,9 +105,11 @@ for id = 300001, 300030 do SD.Add(id) end
 Run(30)
 check("a list of thirty is told as one short hash", SB.Count("Cira Vale") == 30 and #SB.List("Cira Vale") == 0)
 -- Drops and UI
-B.inRaid = true
+B.inRaid, A.inRaid = true, true
 Event(B, "CHAT_MSG_LOOT", "Someone receives loot: |cffa335ee|Hitem:18813::::::::60:::::|h[Ring of Binding]|h|r.")
-check("drop tracked", B.ns.drops[1] and B.ns.drops[1].item == 18813)
+Event(A, "CHAT_MSG_LOOT", "Someone receives loot: |cffa335ee|Hitem:18813::::::::60:::::|h[Ring of Binding]|h|r.")
+A.inRaid = false
+check("drop tracked on an officer's Raid drops page, and a member keeps no such list", A.ns.drops[1] and A.ns.drops[1].item == 18813 and #B.ns.drops == 0)
 for _, c in ipairs({ B, D }) do
 	c.ns.UI.Open("wish")
 	for _, p in ipairs(c.ns.Pages) do c.ns.UI.Open(p.key) Run(1) end
@@ -815,15 +817,15 @@ check("a character with one main profession still shares cooking and fishing", (
 	return text:find("Tailoring 300", 1, true) ~= nil and text:find("Fishing 120", 1, true) ~= nil and text:find("Cooking 200", 1, true) ~= nil
 end)())
 check("a drop's quality is read from its link, and an unknown one is not taken for epic", (function()
-	M.inRaid = true
-	local before = #M.ns.drops
-	Event(M, "CHAT_MSG_LOOT", "You receive loot: |cnIQ2:|Hitem:55001::::::::60:::::|h[Green Thing]|h|r.")
-	Event(M, "CHAT_MSG_LOOT", "You receive loot: |Hitem:55002::::::::60:::::|h[Unknown Thing]|h.")
-	local quiet = #M.ns.drops == before
-	Event(M, "CHAT_MSG_LOOT", "You receive loot: |cnIQ4:|Hitem:55003::::::::60:::::|h[Epic Thing]|h|r.")
-	Event(M, "CHAT_MSG_LOOT", "You receive loot: |cffa335ee|Hitem:55004::::::::60:::::|h[Old Epic Thing]|h|r.")
-	M.inRaid = false
-	return quiet and #M.ns.drops == before + 2 and M.ns.drops[2].item == 55003 and M.ns.drops[1].item == 55004
+	O.inRaid = true
+	local before = #O.ns.drops
+	Event(O, "CHAT_MSG_LOOT", "You receive loot: |cnIQ2:|Hitem:55001::::::::60:::::|h[Green Thing]|h|r.")
+	Event(O, "CHAT_MSG_LOOT", "You receive loot: |Hitem:55002::::::::60:::::|h[Unknown Thing]|h.")
+	local quiet = #O.ns.drops == before
+	Event(O, "CHAT_MSG_LOOT", "You receive loot: |cnIQ4:|Hitem:55003::::::::60:::::|h[Epic Thing]|h|r.")
+	Event(O, "CHAT_MSG_LOOT", "You receive loot: |cffa335ee|Hitem:55004::::::::60:::::|h[Old Epic Thing]|h|r.")
+	O.inRaid = false
+	return quiet and #O.ns.drops == before + 2 and O.ns.drops[2].item == 55003 and O.ns.drops[1].item == 55004
 end)())
 check("what a former officer did reaches a newcomer through an officer, and through nobody else", (function()
 	local now = G.env.GetServerTime()
@@ -5418,5 +5420,6 @@ dofile(ROOT .. "test/logspage.lua")
 dofile(ROOT .. "test/combatlog.lua")
 dofile(ROOT .. "test/roster.lua")
 dofile(ROOT .. "test/safety.lua")
+dofile(ROOT .. "test/roles.lua")
 print("fails", FAILS or 0)
 os.exit((FAILS or 0) == 0 and not ERRORS and 0 or 1)

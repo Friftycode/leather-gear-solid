@@ -23,8 +23,12 @@ local WATCHED = 120
 local GROUP = 5
 local KINDS = { join = true, left = true, kick = true, rename = true }
 
+-- Until the ranks are read, the officer check falls back to a guess, which must not note or pass on any of this
 local function Officer()
-	return ns.G() ~= nil and ns.IsOfficer(ns.Me())
+	if ns.G() == nil or not ns.IsOfficer(ns.Me()) then return false end
+	-- Every rank reading officer chat is settled too: the officers are then the default ranks
+	local _, state = ns.AutoOfficerRank()
+	return ns.RankKnown() or state == "all"
 end
 
 local function Log(g)
@@ -527,6 +531,17 @@ function Roster.List()
 	if not g then return {} end
 	return Log(g)
 end
+
+-- A client that is no longer an officer's keeps none of the log, nor what it was noting it from
+ns.Listen("FORGET", function(g, role)
+	if type(g) ~= "table" or (role ~= 0 and role ~= 1) then return end
+	local held = g.rosterLog ~= nil or g.rosterPlaces ~= nil or g.rosterSeen ~= nil or g.rosterScan ~= nil
+	g.rosterLog, g.rosterPlaces, g.rosterSeen, g.rosterScan = nil, nil, nil, nil
+	if g == ns.G() then
+		seenPlaced, watching, since, firstAsk, outbox = {}, nil, nil, false, {}
+	end
+	if held then ns.Fire("ROSTERLOG") end
+end)
 
 -- Tests reach these
 Roster.Pattern, Roster.Remember, Roster.Placed, Roster.Note = Pattern, Remember, Placed, Note

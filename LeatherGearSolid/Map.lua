@@ -55,6 +55,14 @@ function Map.Places()
 end
 
 ns.Store.handlers.L = function(_, m, sender)
+	-- With the map turned off nobody's place is kept, nor what was heard before
+	if not Map.Enabled() then
+		if next(places) then
+			wipe(places)
+			Map.Draw()
+		end
+		return
+	end
 	if m.x then
 		places[sender] = nil
 	elseif type(m.m) == "number" and type(m.a) == "number" and type(m.b) == "number" and m.a >= 0 and m.a <= 10000 and m.b >= 0 and m.b <= 10000 then
