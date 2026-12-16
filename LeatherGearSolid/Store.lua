@@ -608,12 +608,12 @@ function Store.Learn(item, source, boss)
 	local have = g.catalog[item]
 	if have then
 		if not boss or not Bossless(have.s) then return end
-		local s = Store.Trim(have.s .. ", " .. boss, 40)
+		local s = Store.Trim(ns.FixSource and ns.FixSource(have.s .. ", " .. boss) or (have.s .. ", " .. boss), 40)
 		if not s or s == have.s then return end
 		-- Newer, so the guild's catalogs ask for it and take the boss
 		have.s, have.t = s, math.max(ns.Now(), have.t + 1)
 	else
-		g.catalog[item] = { t = ns.Now(), s = Store.Trim(boss and (source .. ", " .. boss) or source, 40) or "" }
+		g.catalog[item] = { t = ns.Now(), s = Store.Trim(ns.FixSource and ns.FixSource(boss and (source .. ", " .. boss) or source) or boss and (source .. ", " .. boss) or source, 40) or "" }
 	end
 	newCatalog[#newCatalog + 1] = { i = item, t = g.catalog[item].t, s = g.catalog[item].s }
 	ns.Debounce("catalog", 5, function()
@@ -2540,13 +2540,13 @@ local function OnCatalog(g, m, sender)
 				-- each other forever
 				if r.t > have.t then
 					have.t = r.t
-					local s = Trim(r.s, 40)
+					local s = Trim(ns.FixSource and ns.FixSource(r.s) or r.s, 40)
 					if Bossless(have.s) and s and s:sub(1, #have.s + 2) == have.s .. ", " then
 						have.s, changed = s, true
 					end
 				end
 			elseif n < room then
-				g.catalog[r.i] = { t = r.t, s = Trim(r.s, 40) or "" }
+				g.catalog[r.i] = { t = r.t, s = Trim(ns.FixSource and ns.FixSource(r.s) or r.s, 40) or "" }
 				n, changed = n + 1, true
 			end
 		end

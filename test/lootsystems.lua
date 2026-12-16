@@ -296,6 +296,31 @@ do
 	Of.env.GetInstanceInfo = function() return "Barrow Deeps" end
 end
 
+-- Drops filed under the raid the guide puts their boss in, whatever the client's language or the raid
+-- the last kill was in
+do
+	local Fix = Of.ns.FixSource
+	check("drops: a boss named under another raid goes under its own", Fix("Hyjal Summit, Chillhowl") == "Barrow Deeps, Chillhowl"
+		and Fix("Onyxias Hort, Onyxia") == "Onyxia's Lair, Onyxia" and Fix("Tier 1 token, Onyxia") == "Tier 1 token, Onyxia"
+		and Fix("Hyjal Summit, trash") == "Hyjal Summit, trash" and Fix("Hyjal Summit") == "Hyjal Summit" and Fix("Somewhere, Nobody") == "Somewhere, Nobody")
+	-- A German client in Onyxia's Lair: the game names the place in German, its id is the same
+	Of.env.GetInstanceInfo = function() return "Onyxias Hort", "raid", 9, "", 40, 0, false, 249 end
+	Event(Of, "ENCOUNTER_END", 1084, "Onyxia", 9, 40, 1) Run(1)
+	Of.ns.AddDrop(300888) Run(2)
+	check("drops: a drop in Onyxias Hort is Onyxia's Lair's", Of.ns.G().catalog[300888].s == "Onyxia's Lair, Onyxia", Of.ns.G().catalog[300888].s)
+	-- Chillhowl dies, and minutes later the raid is in Hyjal Summit
+	Of.env.GetInstanceInfo = function() return "Barrow Deeps", "raid", 1, "", 10, 0, false, 3052 end
+	Event(Of, "ENCOUNTER_END", 3491, "Chillhowl", 1, 10, 1) Run(1)
+	Of.env.GetInstanceInfo = function() return "Hyjal Summit", "raid", 1, "", 20, 0, false, 2981 end
+	Of.ns.AddDrop(300889) Run(2)
+	check("drops: a kill in another raid names no boss for a drop", Of.ns.G().catalog[300889].s == "Hyjal Summit", Of.ns.G().catalog[300889].s)
+	-- Learned wrong by an older version: mended at login, its stamp kept
+	Of.ns.G().catalog[300890] = { t = 5, s = "Hyjal Summit, Chillhowl" }
+	Of.ns.Fire("READY")
+	check("drops: one learned wrong before is mended at login, its stamp kept", Of.ns.G().catalog[300890].s == "Barrow Deeps, Chillhowl" and Of.ns.G().catalog[300890].t == 5)
+	Of.env.GetInstanceInfo = function() return "Barrow Deeps" end
+end
+
 -- A boss's full health is the newest kill's: hotfixes change it, and kills arrive in no set order
 do
 	local Logs, g = Of.ns.Logs, Of.ns.G()

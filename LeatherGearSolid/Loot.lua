@@ -48,6 +48,31 @@ local function GuideName(npc, name)
 	return name
 end
 
+-- The raids by the game's instance id, under the names the guide and the loot lists use: a German
+-- client calls Onyxia's Lair "Onyxias Hort"
+local RAIDS = { [3052] = "Barrow Deeps", [2981] = "Hyjal Summit", [249] = "Onyxia's Lair" }
+local function Place()
+	if type(GetInstanceInfo) ~= "function" then return "", nil end
+	local name, _, _, _, _, _, _, map = GetInstanceInfo()
+	map = not ns.IsSecret(map) and tonumber(map) or nil
+	if type(name) ~= "string" or ns.IsSecret(name) then name = "" end
+	return map and RAIDS[map] or name, map
+end
+
+-- A source as the guild keeps it, "Raid, Boss", with the raid the guide puts that boss in. Mends drops
+-- filed under a raid's name in another language, or under a boss killed in another raid minutes before.
+function ns.FixSource(s)
+	if type(s) ~= "string" then return s end
+	local raidName, boss = s:match("^(.-), (.+)$")
+	if not raidName or raidName == "Tier 1 token" or raidName == "Added by hand" or boss == "trash" then return s end
+	for _, raid in ipairs(ns.Guide and ns.Guide.Raids() or {}) do
+		for _, b in ipairs(raid.b) do
+			if b.n == boss then return raid.n == raidName and s or (raid.n .. ", " .. boss) end
+		end
+	end
+	return s
+end
+
 for _, event in ipairs({ "ENCOUNTER_END", "BOSS_KILL" }) do
 	ns.On(event, function(encounter, name, _, _, success)
 		-- Forever's engine may say true where older clients say 1
@@ -55,7 +80,7 @@ for _, event in ipairs({ "ENCOUNTER_END", "BOSS_KILL" }) do
 		if ns.IsSecret(encounter) then encounter = nil end
 		if type(name) == "string" and name ~= "" and not ns.IsSecret(name) then
 			-- Four Hyjal fights are named otherwise than their boss ("Priestess of the Eclipse")
-			lastKill = { n = GuideName(nil, ns.Guide and ns.Guide.BossName(encounter, name) or name), t = ns.Now() }
+			lastKill = { n = GuideName(nil, ns.Guide and ns.Guide.BossName(encounter, name) or name), t = ns.Now(), at = (Place()) }
 		end
 	end)
 end
@@ -91,11 +116,12 @@ function ns.AddDrop(id, byHand, npc, copies)
 		ns.rolls.sessions[id] = nil
 		if ns.rolls.active == id then ns.rolls.active = nil end
 	end
-	local place = GetInstanceInfo and GetInstanceInfo() or ""
+	local place = Place()
 	table.insert(list, 1, { item = id, t = now })
 	if #list > 60 then table.remove(list) end
 	local boss = npc and GuideName(npc)
-	if not boss and lastKill and now - lastKill.t < BOSS_LOOT then boss = lastKill.n end
+	-- The last kill counts only in the raid it was in
+	if not boss and lastKill and now - lastKill.t < BOSS_LOOT and lastKill.at == place then boss = lastKill.n end
 	if byHand or place == "" then
 		Store.Learn(id, "Added by hand")
 	else
@@ -548,6 +574,16 @@ function ns.LoadLoot()
 	end
 end
 ns.Listen("READY", ns.LoadLoot)
+
+-- Drops learned before the fix above, as every guildmate's addon mends them the same way. The stamp is
+-- left as it is, so nothing is sent again for it.
+ns.Listen("READY", function()
+	local g = ns.G()
+	for _, entry in pairs(g and g.catalog or {}) do
+		local fixed = ns.FixSource(entry.s)
+		if fixed ~= entry.s then entry.s = fixed end
+	end
+end)
 
 -- A client that is no longer an officer's keeps no drops or rolls, here or saved for this guild
 ns.Listen("FORGET", function(g, role)
