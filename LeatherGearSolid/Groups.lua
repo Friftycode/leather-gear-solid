@@ -139,6 +139,65 @@ ns.Listen("MESSAGE", function(m, sender)
 	end
 end)
 
+-- Who you group with: minutes in a party with each guildmate, kept by character, for About you.
+-- Raids are left out, as everyone in one is grouped with everyone.
+local MATES_KEEP, MATES_MIN = 100, 30
+C_Timer.NewTicker(60, function()
+	local g, me = ns.G(), ns.Me()
+	if not g or not me or not (IsInGroup and IsInGroup()) or (IsInRaid and IsInRaid()) then return end
+	local mine, here, n = nil, {}, 0
+	for name in pairs(ns.Group()) do
+		if name ~= me and ns.roster[name] then
+			g.mates = g.mates or {}
+			mine = mine or g.mates[me] or {}
+			g.mates[me] = mine
+			mine[name] = (mine[name] or 0) + 1
+			here[name] = true
+			n = n + 1
+		end
+	end
+	if not mine then return end
+	-- Those who left the guild go; when the list is full, the least time goes, never someone here
+	-- now, so a new friend can catch up
+	local names = {}
+	for name in pairs(mine) do
+		if ns.rosterReady and not ns.roster[name] then
+			mine[name] = nil
+		elseif not here[name] then
+			names[#names + 1] = name
+		end
+	end
+	if #names + n <= MATES_KEEP then return end
+	table.sort(names, function(a, b)
+		if mine[a] ~= mine[b] then return mine[a] > mine[b] end
+		return a < b
+	end)
+	for i = math.max(0, MATES_KEEP - n) + 1, #names do mine[names[i]] = nil end
+end)
+
+-- Up to three guildmates you group with more than with anyone else, most first. None when nobody
+-- stands out: three or more tied at the top say nothing.
+function Groups.Mates(me)
+	local g = ns.G()
+	local mine = g and g.mates and g.mates[me] or {}
+	local list = {}
+	for name, minutes in pairs(mine) do
+		if ns.roster[name] and minutes >= MATES_MIN then list[#list + 1] = { name = name, n = minutes } end
+	end
+	table.sort(list, function(a, b)
+		if a.n ~= b.n then return a.n > b.n end
+		return a.name < b.name
+	end)
+	for k = math.min(3, #list), 1, -1 do
+		if not list[k + 1] or list[k].n > list[k + 1].n then
+			local out = {}
+			for i = 1, k do out[i] = list[i].name end
+			return out
+		end
+	end
+	return {}
+end
+
 C_Timer.NewTicker(30, function()
 	local now, changed = GetTime(), false
 	if mine then

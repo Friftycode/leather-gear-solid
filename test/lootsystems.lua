@@ -404,20 +404,73 @@ do
 	local said = {}
 	for _, l in ipairs(page.card.lines) do if not l.head then said[l[1]] = l[2] end end
 	check("about you: the card tells your class, raid spec and rank, a label and a value a line", said.Class == "Priest" and said.Spec == "Shadow" and said.Rank ~= nil, said.Spec)
-	-- Fun facts from one pull the guild logged: a kill, Rut's damage, and a death to Arrax's melee
+	-- Fun facts from two pulls the guild logged: a kill with Rut's damage and a death to Arrax's melee,
+	-- then a short wipe
 	local B = Ra.ns.Logs.B36
 	local now = Ra.env.GetServerTime()
-	Ra.ns.G().logs = Ra.ns.G().logs or {}
-	Ra.ns.G().logs["fun-1"] = { id = "fun-1", a = now - 600, t = now - 500, e = 3489, n = "Khalith the Dreadspinner", k = 1, l = 120, m = 3052, s = 10,
-		p = "Rut Berg;Tove Dal", c = "ID", v = { d = B(182340) .. "," .. B(90000), h = "0," .. B(5000), i = B(3) .. ",0" }, x = "1," .. B(300) .. "/0,0," .. B(4000) .. ",0," .. B(50) .. ",0,Broodweaver Arrax" }
+	local keptLogs = Ra.ns.G().logs
+	Ra.ns.G().logs = {
+		["fun-1"] = { id = "fun-1", by = "Tove Dal", a = now - 600, t = now - 500, e = 3489, n = "Khalith the Dreadspinner", k = 1, l = 120, m = 3052, s = 10, z = "Barrow Deeps",
+			p = "Rut Berg;Tove Dal", c = "ID", v = { d = B(182340) .. "," .. B(90000), h = B(60000) .. "," .. B(5000), i = B(3) .. ",0" }, x = "1," .. B(300) .. "/0,0," .. B(4000) .. ",0," .. B(50) .. ",0,Broodweaver Arrax" },
+		["fun-2"] = { id = "fun-2", by = "Tove Dal", a = now - 300, t = now - 200, e = 3489, n = "Khalith the Dreadspinner", k = 0, l = 10, m = 3052, s = 10, z = "Barrow Deeps",
+			p = "Rut Berg;Tove Dal", c = "ID", v = { d = B(50000) .. "," .. B(20000) } },
+	}
 	local facts = table.concat(page.facts("Rut Berg"), " | ")
-	check("about you: fun facts from the guild's logs", facts:find("1 pull with the guild, 1 of them kills", 1, true) ~= nil
-		and facts:find("182,340 damage on Khalith the Dreadspinner", 1, true) ~= nil and facts:find("Khalith the Dreadspinner has sent you to the spirit healer 1 time.", 1, true) ~= nil and facts:find("Your most common way out: Broodweaver Arrax.", 1, true) ~= nil and facts:find("item level", 1, true) == nil and facts:find("Your usual raid night:", 1, true) ~= nil and facts:find("You have interrupted 3 casts and dispelled 0 times.", 1, true) ~= nil, facts)
+	check("about you: fun facts count boss pulls and wipes", facts:find("2 boss pulls with the guild, 1 of them a wipe.", 1, true) ~= nil, facts)
+	check("about you: the biggest pull, and the way out", facts:find("182,340 damage on Khalith the Dreadspinner", 1, true) ~= nil and facts:find("Your most common way out: Broodweaver Arrax.", 1, true) ~= nil, facts)
+	-- 182,340 in 120 seconds; the 10-second wipe is too short to count
+	check("about you: a Shadow priest's best fight is told in DPS", facts:find("Your best damage on a boss: 1,520 DPS on Khalith the Dreadspinner.", 1, true) ~= nil, facts)
+	check("about you: the facts taken out stay out", facts:find("raid night", 1, true) == nil and facts:find("interrupted", 1, true) == nil and facts:find("spirit healer", 1, true) == nil
+		and facts:find("after midnight", 1, true) == nil and facts:find("item level", 1, true) == nil and facts:find("You have faced", 1, true) == nil, facts)
+	-- A healer's is told in HPS, and nobody's without a spec from the officers
+	Of.ns.Store.PlayerSpec("Rut Berg", "Holy") Run(10)
+	facts = table.concat(page.facts("Rut Berg"), " | ")
+	check("about you: a healer's best fight is told in HPS", facts:find("Your best healing on a boss: 500 HPS on Khalith the Dreadspinner.", 1, true) ~= nil and facts:find("DPS on", 1, true) == nil, facts)
+	Of.ns.Store.PlayerSpec("Rut Berg", "Shadow") Run(10)
+	-- Who you group with: minutes in a party with each guildmate
+	local G = Ra.ns.G()
+	G.mates = { ["Rut Berg"] = { ["Tove Dal"] = 90, ["Mats Ek"] = 45, ["Oda Lund"] = 45, ["Gro Holm"] = 40 } }
+	check("about you: the three you group with most, when they stand out", facts and Ra.ns.Groups.Mates("Rut Berg")[3] == "Oda Lund"
+		and table.concat(page.facts("Rut Berg"), " | "):find("You group with Tove Dal, Mats Ek and Oda Lund more than anyone else in the guild.", 1, true) ~= nil, table.concat(Ra.ns.Groups.Mates("Rut Berg"), ","))
+	G.mates["Rut Berg"]["Gro Holm"] = 45
+	check("about you: only those ahead of the rest", table.concat(Ra.ns.Groups.Mates("Rut Berg"), ",") == "Tove Dal", table.concat(Ra.ns.Groups.Mates("Rut Berg"), ","))
+	G.mates["Rut Berg"] = { ["Tove Dal"] = 45, ["Mats Ek"] = 45, ["Oda Lund"] = 45, ["Gro Holm"] = 45 }
+	check("about you: nobody when four are tied", Ra.ns.Groups.Mates("Rut Berg")[1] == nil and table.concat(page.facts("Rut Berg"), " | "):find("You group with", 1, true) == nil)
+	G.mates["Rut Berg"] = { ["Tove Dal"] = 20 }
+	check("about you: nor after a few minutes together", Ra.ns.Groups.Mates("Rut Berg")[1] == nil)
+	-- The minutes come from time in a party, never a raid
+	G.mates = nil
+	local saved = { Ra.env.IsInGroup, Ra.env.IsInRaid, Ra.env.GetNumGroupMembers, Ra.env.UnitName }
+	Ra.env.IsInGroup, Ra.env.IsInRaid, Ra.env.GetNumGroupMembers = function() return true end, function() return false end, function() return 2 end
+	Ra.env.UnitName = function(unit) if unit == "party1" then return "Tove", "Dal" end return saved[4](unit) end
+	Ra.ns.groupDirty = true
+	Run(130)
+	check("about you: a party with a guildmate counts their minutes", G.mates and G.mates["Rut Berg"] and (G.mates["Rut Berg"]["Tove Dal"] or 0) >= 2, G.mates and G.mates["Rut Berg"] and G.mates["Rut Berg"]["Tove Dal"])
+	local before = G.mates["Rut Berg"]["Tove Dal"]
+	Ra.env.IsInRaid = function() return true end
+	Run(130)
+	check("about you: a raid does not", G.mates["Rut Berg"]["Tove Dal"] == before)
+	-- A full list still takes in someone new, and drops those who left the guild
+	Ra.env.IsInRaid = function() return false end
+	G.mates["Rut Berg"] = { ["Gone Away"] = 500 }
+	for i = 1, 100 do
+		Ra.ns.roster["Mate " .. i] = { name = "Mate " .. i }
+		G.mates["Rut Berg"]["Mate " .. i] = 50
+	end
+	Run(70)
+	local kept = 0
+	for _ in pairs(G.mates["Rut Berg"]) do kept = kept + 1 end
+	check("about you: a full list keeps someone new", G.mates["Rut Berg"]["Tove Dal"] == 1 and kept == 100, kept)
+	check("about you: and drops those who left the guild", G.mates["Rut Berg"]["Gone Away"] == nil)
+	for i = 1, 100 do Ra.ns.roster["Mate " .. i] = nil end
+	Ra.env.IsInGroup, Ra.env.IsInRaid, Ra.env.GetNumGroupMembers, Ra.env.UnitName = saved[1], saved[2], saved[3], saved[4]
+	Ra.ns.groupDirty = true
+	G.mates = nil
 	Ra.ns.UI.Refresh() Run(1)
 	local heads = {}
 	for _, l in ipairs(page.card.lines) do if l.head then heads[#heads + 1] = l.head end end
 	check("about you: under their own heading on the card", table.concat(heads, ",") == "Character,Raid,Fun facts", table.concat(heads, ","))
-	Ra.ns.G().logs["fun-1"] = nil
+	Ra.ns.G().logs = keptLogs
 	Ra.env.GetInventoryItemID = nil
 end
 
