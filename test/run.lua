@@ -380,7 +380,7 @@ A.ns.UI.Open("bank") Run(1)
 do
 	local order = {}
 	for _, p in ipairs(A.ns.Pages) do if p.group == "Guild" then order[#order + 1] = p.key end end
-	check("the bank is a page of the Guild tab, after the members", table.concat(order, " ") == "home info members bank polls", table.concat(order, " "))
+	check("the bank is a page of the Guild tab, after the members", table.concat(order, " ") == "home me info members bank polls", table.concat(order, " "))
 end
 check("bank gold shows each coin with its icon, without a label", A.ns.bankPage.gold:GetText():find("^123|TInterface\\MoneyFrame\\UI%-GoldIcon") ~= nil
 	and A.ns.bankPage.gold:GetText():find("45|T", 1, true) ~= nil and A.ns.bankPage.gold:GetText():find("67|T", 1, true) ~= nil, A.ns.bankPage.gold:GetText())
@@ -631,7 +631,7 @@ local function Group()
 end
 A.ns.UI.Open("members") Run(1)
 local listed, marked = Listed()
-check("the left list holds the pages of the picked tab", listed == 5 and marked == "members")
+check("the left list holds the pages of the picked tab", listed == 6 and marked == "members")
 check("there is a name tab for every group and one for the settings", #rawget(window, "tabs") == 5)
 rawget(window, "strip"):SetTab(2) Run(1)
 check("a name tab opens its own pages, the loot pages among the raid ones", Group() == "Raids" and Listed() == 8)
@@ -649,7 +649,7 @@ check("a tab with one part has one heading", #Heads() == 1)
 Heads()[1]:Click() Run(1)
 check("the heading of the list folds it", Listed() == 0)
 Heads()[1]:Click() Run(1)
-check("and opens it again", Listed() == 5)
+check("and opens it again", Listed() == 6)
 A.ns.UI.Open("roster") Run(1)
 check("the raid tab lists its pages under four headings, Raid, Loot, Instances and Logs", #Heads() == 4 and Listed() == 8)
 Heads()[2]:Click() Run(1)

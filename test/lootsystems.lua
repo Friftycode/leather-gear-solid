@@ -382,6 +382,31 @@ do
 	check("teams: the raid team page names the last change", Gm.ns.teamChanges:IsShown() and Gm.ns.teamChanges.text.text:find("Oda Lund removed Alt run", 1, true) ~= nil, Gm.ns.teamChanges.text.text)
 end
 
+-- About you: your gear against the season's best in slot list, and your place on the team
+do
+	Of.ns.Store.PlayerSpec("Rut Berg", "Shadow") Run(10)
+	Ra.ns.roster["Rut Berg"].classFile = "PRIEST"
+	-- Wears the BiS head piece, a ring off the list, and nothing on the hands
+	Ra.env.GetInventoryItemID = function(_, slot) return slot == 1 and 280924 or slot == 11 and 2246 or nil end
+	Ra.ns.UI.Open("me") Run(1)
+	local page = Ra.ns.aboutYou
+	local rows = {}
+	for _, d in ipairs(page.gear.list) do rows[d.slot] = d end
+	check("about you: the list follows the spec the officers set, Shadow", page.current().key == "PRIEST_SHADOW", page.current().key)
+	check("about you: a row for every slot, two each for rings and trinkets", #page.gear.list == 17 and rows["Ring 1"] and rows["Trinket 2"], #page.gear.list)
+	check("about you: the best head piece worn says so", rows.Head.status == "BiS" and rows.Head.bis == "You have the best one", rows.Head.status)
+	check("about you: a ring off the list is an upgrade, with the best ring and where it drops", rows["Ring 1"].status == "Upgrade" and rows["Ring 1"].want ~= nil and rows["Ring 1"].bisSub ~= "")
+	check("about you: an empty slot says so", rows.Hands.status == "Empty")
+	check("about you: the note names the spec and the stats", page.note:GetText():find("Shadow, Tier 1 raids", 1, true) ~= nil and page.note:GetText():find("Stats:", 1, true) ~= nil, page.note:GetText())
+	page.phase.buttons.pre:Click() Run(1)
+	check("about you: the pre-raid list on the second tab", page.note:GetText():find("before raiding", 1, true) ~= nil)
+	page.phase.buttons.raid:Click() Run(1)
+	local said = {}
+	for _, l in ipairs(page.card.lines) do if not l.head then said[l[1]] = l[2] end end
+	check("about you: the card tells your class, raid spec and rank, a label and a value a line", said.Class == "Priest" and said.Spec == "Shadow" and said.Rank ~= nil, said.Spec)
+	Ra.env.GetInventoryItemID = nil
+end
+
 check("loot: no lua errors", not ERRORS)
 if not FROM_RUN then
 	print("lootsystems fails", FAILS or 0)

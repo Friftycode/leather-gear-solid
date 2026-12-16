@@ -30,6 +30,7 @@ Open it with `/lgs`, the minimap button or a key you set under Settings.
 
 **Guild**
 - Home page with your next raid, your place and the officers' notices.
+- About you: your gear slot by slot against the best in slot list of your spec for this season (Tier 1 raids or pre-raid, from BiS Forever) and where each piece drops, with your raid place, item level and enchants.
 - Members, guild bank, polls, and guildmates on the world map.
 - Crafters and recipes shared by everyone who runs the addon, with cooldowns.
 

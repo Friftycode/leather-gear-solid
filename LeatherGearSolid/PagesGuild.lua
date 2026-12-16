@@ -364,6 +364,362 @@ do
 	}
 end
 
+-- About you: your gear against the best in slot lists of this season, your place on the raid team and
+-- what the guild knows of you. The lists are BiS Forever's (Bis.lua).
+do
+	local tiles, card, gear, specPick, specCycle, phase, note = {}, nil, nil, nil, nil, nil, nil
+	local TILE_H, CARD_W, CARD_LABEL = 52, 250, 78
+	local INV_NAMES = { [11] = "Ring 1", [12] = "Ring 2", [13] = "Trinket 1", [14] = "Trinket 2" }
+	-- The character window's own picture of an empty slot
+	local SLOT_ART = {
+		[1] = "HeadSlot", [2] = "NeckSlot", [3] = "ShoulderSlot", [15] = "BackSlot", [5] = "ChestSlot", [9] = "WristSlot", [10] = "HandsSlot",
+		[6] = "WaistSlot", [7] = "LegsSlot", [8] = "FeetSlot", [11] = "Finger0Slot", [12] = "Finger1Slot", [13] = "Trinket0Slot",
+		[14] = "Trinket1Slot", [16] = "MainHandSlot", [17] = "SecondaryHandSlot", [18] = "RangedSlot",
+	}
+	local function EmptyArt(inv)
+		local slot = SLOT_ART[inv]
+		if slot and type(GetInventorySlotInfo) == "function" then
+			local ok, _, texture = pcall(GetInventorySlotInfo, slot)
+			if ok and texture then return texture end
+		end
+		return 134400
+	end
+
+	-- "Onyxia - Onyxia's Lair" and "10% drop" as "Onyxia, 10% drop"; the raid goes in the tooltip
+	local function Where(src, note)
+		local boss, place = (src or ""):match("^(.-) %- (.+)$")
+		boss = boss or src or ""
+		if boss == "" or boss:find("not known", 1, true) then boss = place or "" end
+		if note and note:find("^Token:") then return boss ~= "" and (boss .. ", token") or "Tier token" end
+		if note and note:find("^Artisan") then return "Crafted, item level 60" end
+		if note and #note <= 16 then return boss ~= "" and (boss .. ", " .. note) or note end
+		return boss
+	end
+	-- The guild's spec names, as BiS Forever names them where they differ
+	local SAME = {
+		["Druid:Feral"] = "Feral (Cat)", ["Druid:Feral Tank"] = "Feral (Bear)", ["Druid:Offspec Tank"] = "Feral (Bear)",
+		["Warrior:Offspec Tank"] = "Protection", ["Paladin:Offspec Tank"] = "Protection", ["Warlock:Demonology"] = "Demonology (Shadow)",
+	}
+
+	local function Icon(id)
+		local _, _, _, icon = ns.Item(id)
+		return icon
+	end
+
+	local function MyClass()
+		local m = ns.roster[ns.Me()]
+		local file = m and m.classFile
+		if not file and UnitClass then file = select(2, UnitClass("player")) end
+		return type(file) == "string" and not ns.IsSecret(file) and file or nil
+	end
+
+	-- The class's specs in the lists, and the one to show: picked here, else the guild's spec for you
+	local function Specs()
+		local out, class = {}, MyClass()
+		for _, s in ipairs(ns.BIS and ns.BIS.specs or {}) do
+			if s.class == class then out[#out + 1] = s end
+		end
+		return out
+	end
+
+	local function Current()
+		local specs, ui = Specs(), ns.db.ui
+		for _, s in ipairs(specs) do
+			if s.key == ui.bisSpec then return s end
+		end
+		local mine = Share.SpecOf(ns.Me())
+		local m = ns.roster[ns.Me()]
+		local want = mine and m and m.class and (SAME[m.class .. ":" .. mine] or mine)
+		for _, s in ipairs(specs) do
+			if want and s.name == want then return s end
+		end
+		return specs[1]
+	end
+
+	-- Adds to the wishlist or the reserves, as the guild's loot system keeps them
+	local function Want(id)
+		if Store.System() == "sr" then
+			local ok, why = ns.Reserve.Add(id)
+			if not ok and why then ns.Print(why) end
+		elseif Store.UsesWishlists() then
+			local ok, why = Store.Add(id)
+			if not ok and why then ns.Print(why) end
+		end
+	end
+
+	local function Tile(parent, i, count, width, title)
+		local tile = CreateFrame("Frame", nil, parent)
+		tile:SetSize(width, TILE_H)
+		tile:SetPoint("TOPLEFT", PAD + (i - 1) * (width + 6), -8)
+		UI.Box(tile, C.card, C.line)
+		tile.label = UI.Text(tile, "small", C.muted)
+		tile.label:SetPoint("TOPLEFT", 9, -7)
+		tile.label:SetText(title)
+		tile.value = UI.Text(tile, "title")
+		tile.value:SetPoint("TOPLEFT", 9, -22)
+		tile.value:SetWidth(width - 18)
+		tile.value:SetWordWrap(false)
+		return tile
+	end
+
+	local function Tone(text, color)
+		text:SetTextColor(color[1], color[2], color[3])
+	end
+
+	local function Refresh()
+		local me, g = ns.Me(), ns.G()
+		local sheet = ns.Gear.Of(me)
+		local profile = Share.Profile(me)
+		local raider = ns.IsRaider(me)
+
+		-- Tiles
+		tiles.il.value:SetText(sheet and ("%.1f"):format(sheet.il / 10) or "-")
+		local missing = sheet and #sheet.miss or 0
+		tiles.ench.value:SetText(sheet and (missing == 0 and "All done" or (missing .. " missing")) or "-")
+		Tone(tiles.ench.value, missing > 0 and C.amber or C.good)
+		local empty = sheet and #ns.Gear.Empty(sheet) or 0
+		tiles.empty.value:SetText(sheet and (empty == 0 and "None" or tostring(empty)) or "-")
+		Tone(tiles.empty.value, empty > 0 and C.bad or C.text)
+		local row, team, at = nil, nil, nil
+		if raider and g then row, team, at = Store.PlaceOf(me) end
+		tiles.place.value:SetText(team and ("%s, %s"):format(team.name, row.r or "") or "Not placed")
+		Tone(tiles.place.value, team and C.text or C.muted)
+		local came, taken = 0, 0
+		if raider then came, taken = Share.Attendance(me) end
+		tiles.attend.value:SetText(taken > 0 and ("%d of %d"):format(came, taken) or "None yet")
+		local loot = raider and Store.GotCount(me) or 0
+		for _, r in ipairs(raider and ns.RaidLoot and ns.RaidLoot.List() or {}) do
+			if r.to == me then loot = loot + 1 end
+		end
+		tiles.loot.value:SetText(tostring(loot))
+
+		-- You: a heading, then a label and a value on each line
+		local lines = {}
+		local function Head(title) lines[#lines + 1] = { head = title } end
+		local function Line(label, value, tone) if value and value ~= "" then lines[#lines + 1] = { label, value, tone } end end
+		local m = ns.roster[me]
+		Head("Character")
+		Line("Class", m and m.class)
+		Line("Spec", Share.SpecOf(me) or "Not set", not Share.SpecOf(me) and C.muted or nil)
+		Line("Rank", m and m.rank)
+		Line("Professions", Share.ProfessionText and Share.ProfessionText(me, true, ", "))
+		if raider then
+			Head("Raid")
+			if team then
+				Line("Team", team.name)
+				Line("Place", ("10 man %d, row %d"):format(math.ceil(at / 10), at))
+				Line("Role", row.r .. (row.ld and ", raid lead" or ""))
+			else
+				Line("Team", "Not on a team yet", C.muted)
+			end
+			local kind, listed = ns.LootList(me)
+			if kind then Line(kind, listed == 0 and "Empty" or (listed == 1 and "1 item" or (listed .. " items")), listed == 0 and C.amber or nil) end
+		end
+		if profile then
+			if not raider then Head("Raid") end
+			local key = Share.OnyxiaText(profile, "Yes", "No")
+			local done, of = key:match("^(%d+)/(%d+)$")
+			Line("Onyxia key", done and ("%s of %s quests"):format(done, of) or key, (key == "Yes" or key == "Worn") and C.good or (done or key == "No") and C.amber or nil)
+			local saved = Share.LocksText(Share.Locks(profile))
+			Line("Saved to", saved ~= "" and saved or "Nothing")
+		end
+		local y = -36
+		for i, entry in ipairs(lines) do
+			local r = card.rows[i]
+			if not r then
+				r = { label = UI.Text(card, "small", C.muted), value = UI.Text(card, "body", C.text), head = UI.Text(card, "bold", C.accent), rule = UI.Line(card) }
+				r.label:SetWidth(CARD_LABEL)
+				r.label:SetJustifyH("LEFT")
+				r.value:SetWidth(CARD_W - 28 - CARD_LABEL - 8)
+				r.value:SetJustifyH("LEFT")
+				r.rule:SetHeight(1)
+				r.rule:SetWidth(CARD_W - 28)
+				card.rows[i] = r
+			end
+			r.label:ClearAllPoints() r.value:ClearAllPoints() r.head:ClearAllPoints() r.rule:ClearAllPoints()
+			if entry.head then
+				if i > 1 then y = y - 8 end
+				r.head:SetPoint("TOPLEFT", 14, y)
+				r.head:SetText(entry.head)
+				r.rule:SetPoint("TOPLEFT", 14, y - 17)
+				r.label:SetText("") r.value:SetText("")
+				r.head:Show() r.rule:Show() r.label:Hide() r.value:Hide()
+				y = y - 26
+			else
+				r.label:SetPoint("TOPLEFT", 14, y - 1)
+				r.value:SetPoint("TOPLEFT", 14 + CARD_LABEL + 8, y)
+				r.label:SetText(entry[1])
+				r.value:SetText(entry[2])
+				local tone = entry[3] or C.text
+				r.value:SetTextColor(tone[1], tone[2], tone[3])
+				r.head:Hide() r.rule:Hide() r.label:Show() r.value:Show()
+				y = y - math.max(18, (tonumber((r.value:GetStringHeight())) or 14) + 6)
+			end
+		end
+		for i = #lines + 1, #card.rows do
+			local r = card.rows[i]
+			r.label:Hide() r.value:Hide() r.head:Hide() r.rule:Hide()
+		end
+		card.lines = lines
+
+		-- Gear against the lists
+		local spec = Current()
+		if specPick then
+			pcall(specPick.GenerateMenu, specPick)
+			specPick:Relabel()
+		elseif specCycle then
+			specCycle.text:SetText(spec and spec.name or "No spec")
+		end
+		local which = ns.db.ui.bisPhase == "pre" and "pre" or "raid"
+		phase:Select(which)
+		local listKey = spec and spec[which]
+		local list = ns.BIS and listKey and ns.BIS.lists[listKey]
+		note:SetText(not ns.BIS and "The best in slot lists load when the game starts: restart the game to see them."
+			or not spec and "No best in slot list for your class yet."
+			or ("Best in slot for %s, %s, from BiS Forever (%s).%s"):format(spec.name, which == "raid" and "Tier 1 raids" or "before raiding", ns.BIS.updated,
+				#spec.stats > 0 and (" Stats: " .. table.concat(spec.stats, ", ") .. ".") or ""))
+		local rows = {}
+		local worn = {}
+		local function Worn(inv)
+			local id = GetInventoryItemID and GetInventoryItemID("player", inv) or nil
+			if id and ns.IsSecret(id) then id = nil end
+			return id
+		end
+		for _, def in ipairs(ns.BIS and ns.BIS.SLOTS or {}) do
+			local name, invs = def[1], def[2]
+			local options = list and list[name] or {}
+			local mine = {}
+			for _, inv in ipairs(invs) do mine[inv] = Worn(inv) end
+			local used = {}
+			for k, inv in ipairs(invs) do
+				local id = mine[inv]
+				-- The wearer's item, if it is on the list
+				local hit
+				for _, o in ipairs(options) do
+					if id and o[1] == id then hit = o end
+				end
+				-- The best one this slot does not hold yet, and the other ring or trinket slot does not either
+				local best
+				for _, o in ipairs(options) do
+					if not best and not used[o[1]] and o[1] ~= mine[invs[1]] and o[1] ~= mine[invs[2] or 0] then best = o end
+				end
+				if hit then used[hit[1]] = true elseif best then used[best[1]] = true end
+				local status, tone
+				if not id then status, tone = "Empty", C.bad
+				elseif hit and hit[2] then status, tone = "BiS", C.good
+				elseif hit then status, tone = "Good", C.sec
+				elseif #options == 0 then status, tone = "", C.muted
+				else status, tone = "Upgrade", C.amber end
+				local show = (hit and not hit[2] and best) or (not hit and best) or nil
+				local info = show and ns.BIS.items[show[1]]
+				local enchant = sheet and id and ns.Gear.Enchant(sheet, inv)
+				local noEnchant = false
+				for _, slot in ipairs(sheet and sheet.miss or {}) do if slot == inv then noEnchant = true end end
+				local alts = {}
+				for _, o in ipairs(options) do
+					if o ~= show then
+						local i = ns.BIS.items[o[1]]
+						alts[#alts + 1] = ("%s%s: %s"):format(i and i[1] or ("Item " .. o[1]), o[2] and " (BiS)" or "", i and i[2] or "")
+					end
+				end
+				rows[#rows + 1] = {
+					slot = INV_NAMES[inv] or name, wornIcon = id and Icon(id) or EmptyArt(inv), worn = id and ns.ItemText(id) or "|cff6f6a60Empty|r", empty = not id,
+					wornSub = enchant or (noEnchant and "|cfff2b35eNo enchant|r") or "",
+					bisIcon = show and Icon(show[1]) or "", bis = show and ns.ItemText(show[1]) or (hit and "You have the best one" or ""),
+					bisSub = show and Where(info and info[2], show[3]) or "",
+					status = status, tone = tone, tip = show and show[1] or id, want = show and show[1] or nil,
+					tipLines = show and { ("|cff948a78%s%s|r"):format(info and info[2] or "", show[3] and (", " .. show[3]) or ""),
+						#alts > 0 and ("|cff948a78Also on the list:|r\n" .. table.concat(alts, "\n")) or nil } or nil,
+				}
+				worn[#worn + 1] = id
+			end
+		end
+		gear:SetData(rows)
+		gear.empty:SetText(note:GetText())
+	end
+
+	local function Build(page)
+		local count, gap = 6, 6
+		local width = math.floor((W - PAD * 2 - gap * (count - 1)) / count)
+		tiles.il = Tile(page, 1, count, width, "Item level")
+		tiles.ench = Tile(page, 2, count, width, "Enchants")
+		tiles.empty = Tile(page, 3, count, width, "Empty slots")
+		tiles.place = Tile(page, 4, count, width, "Raid team")
+		tiles.attend = Tile(page, 5, count, width, "Raid nights")
+		tiles.loot = Tile(page, 6, count, width, "Loot received")
+
+		local top = 8 + TILE_H + 10
+		card = UI.Card(page, "You", CARD_W, H - top - 8)
+		card:SetPoint("TOPLEFT", PAD, -top)
+		card.rows = {}
+
+		local left = PAD + CARD_W + 10
+		local GW = W - left - PAD
+		phase = UI.Segments(page, { { key = "raid", text = "Tier 1 raids" }, { key = "pre", text = "Pre-raid" } }, 110, 24, function(key)
+			ns.db.ui.bisPhase = key ~= "raid" and key or nil
+			UI.Refresh()
+		end)
+		phase:SetPoint("TOPLEFT", left, -top)
+		specPick = UI.Dropdown(page, 190, function(root)
+			for _, s in ipairs(Specs()) do
+				root:CreateRadio(s.name, function() return Current() == s end, function()
+					ns.db.ui.bisSpec = s.key
+					UI.Refresh()
+				end)
+			end
+		end, function() local s = Current() return s and s.name or "No spec" end)
+		if specPick then
+			specPick:SetPoint("TOPRIGHT", page, "TOPRIGHT", -PAD, -top)
+		else
+			specCycle = UI.Button(page, "", 190, 22, "chip")
+			specCycle:SetPoint("TOPRIGHT", page, "TOPRIGHT", -PAD, -top)
+			specCycle:SetScript("OnClick", function()
+				local specs, now = Specs(), Current()
+				local at = 1
+				for i, s in ipairs(specs) do if s == now then at = i end end
+				local nextOne = specs[at % math.max(#specs, 1) + 1]
+				ns.db.ui.bisSpec = nextOne and nextOne.key or nil
+				UI.Refresh()
+			end)
+		end
+		note = UI.Text(page, "small", C.muted)
+		note:SetPoint("TOPLEFT", left, -top - 32)
+		note:SetWidth(GW)
+		note:SetJustifyH("LEFT")
+		note:SetWordWrap(false)
+		gear = UI.Table(page, GW, H - top - 52, {
+			{ key = "slot", title = "Slot", w = 62, color = C.sec },
+			{ key = "wornIcon", w = 22, icon = true },
+			{ key = "worn", title = "You wear", sub = true },
+			{ key = "bisIcon", w = 22, icon = true },
+			{ key = "bis", title = "Best in slot", sub = true },
+			{ key = "status", title = "", w = 54, align = "RIGHT", font = "small" },
+		}, 30, {
+			own = true, empty = "",
+			fill = function(row, d)
+				row.cells.status:SetTextColor(d.tone[1], d.tone[2], d.tone[3])
+				-- The empty slot's picture, dimmed as the character window shows it
+				if row.cells.wornIcon.SetDesaturated then row.cells.wornIcon:SetDesaturated(d.empty == true) end
+				row.cells.wornIcon:SetAlpha(d.empty and 0.6 or 1)
+			end,
+			onClick = function(d)
+				local id = d.want
+				if not id then return end
+				if IsAltKeyDown and IsAltKeyDown() then return Want(id) end
+				local _, link = ns.Item(id)
+				if HandleModifiedItemClick then pcall(HandleModifiedItemClick, link or ("item:" .. id)) end
+			end,
+		})
+		gear:SetPoint("TOPLEFT", left - PAD, -top - 50)
+		ns.aboutYou = { tiles = tiles, card = card, gear = gear, note = note, current = Current, phase = phase }
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "me", group = "Guild", nav = "About you", title = "About you",
+		build = Build, refresh = Refresh,
+	}
+end
+
 -- Info: the message of the day, guild information and guild news, as in the game's guild window
 
 do
