@@ -1,5 +1,8 @@
 local _, ns = ...
 
+-- The Groups page is gone (2026.12.11.46): the guild had no use for it. Groups still pass between
+-- guildmates, so versions that show them keep working, but nothing here shows or prints them.
+
 local Comm = ns.Comm
 local Groups = {}
 ns.Groups = Groups
@@ -114,19 +117,12 @@ ns.Store.handlers.F = function(_, m, sender)
 	local old = list[sender]
 	local same = old and old.what == what
 	list[sender] = { what = what, need = need, role = LETTER[m.r] or "DPS", t = GetTime(), at = same and old.at or GetTime(), asked = same and old.asked or nil }
-	-- Notice once per group, not at every repeat
-	if noticed[sender] ~= what and ns.db and ns.db.ui.groupNotice ~= false and GetTime() - (noticedAt[sender] or -NOTICE_EVERY) >= NOTICE_EVERY then
-		noticed[sender], noticedAt[sender] = what, GetTime()
-		ns.Print(("%s is forming a group: %s. Needs: %s. Open Guild, Groups to answer."):format(sender, what, Groups.NeedText(need)))
-	end
 	ns.Fire("GROUPS")
 end
 
 ns.Store.handlers.J = function(_, m, sender)
 	if not mine or m.to ~= ns.Me() then return end
-	local first = answers[sender] == nil
 	answers[sender] = { role = LETTER[m.r] or "DPS", t = GetTime() }
-	if first then ns.Print(("%s wants to join your group as %s. Open Guild, Groups to invite."):format(sender, answers[sender].role)) end
 	ns.Fire("GROUPS")
 end
 

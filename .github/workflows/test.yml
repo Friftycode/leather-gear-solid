@@ -10,7 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q
+      # Microsoft's package source on the runner image has refused the list (403), and the build needs
+      # nothing from it
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list && sudo apt-get update -q
       - uses: leafo/gh-actions-lua@v10
         with:
           luaVersion: "5.1"

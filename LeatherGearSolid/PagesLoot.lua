@@ -972,6 +972,25 @@ do
 						tipLines = { "Not confirmed by an officer yet." } }
 				end
 			end
+			-- Loot the game handed out in guild raids, seen in its loot lines. One an officer also awarded
+			-- through the addon shows once, as the award.
+			local awarded = {}
+			for _, r in ipairs(rows) do
+				awarded[#awarded + 1] = r
+			end
+			local function Given(to, item, at)
+				for _, r in ipairs(awarded) do
+					if r.to == to and r.tip == item and math.abs((r.at or 0) - at) < 3 * 3600 then return true end
+				end
+				return false
+			end
+			for _, r in ipairs(ns.RaidLoot and ns.RaidLoot.List() or {}) do
+				if not Given(r.to, r.item, r.at) then
+					rows[#rows + 1] = { id = r.id, tip = r.item, at = r.at, when = date("%d.%m %H:%M", r.at), icon = Icon(r.item), item = ns.ItemText(r.item),
+						to = r.to, by = r.s and r.s ~= "" and r.s or "Looted in a raid", raid = true, unsure = r.unsure,
+						tipLines = { ("Looted in a guild raid%s. Seen by %s%s."):format(r.s and r.s ~= "" and (", " .. r.s) or "", r.by or "a guildmate", r.unsure and ", not confirmed yet" or "") } }
+				end
+			end
 		end
 		table.sort(rows, function(a, b) return a.at > b.at end)
 		list.officer = officer
@@ -986,10 +1005,10 @@ do
 				{ key = "icon", title = "", w = 24, icon = true },
 				{ key = "item", title = "Item" },
 				{ key = "to", title = "Went to", w = 150 },
-				{ key = "by", title = "Given by", w = 140, color = C.muted },
+				{ key = "by", title = "Given by or where", w = 200, color = C.muted },
 				{ key = "undo", title = "", w = 56 },
 			}, 26, {
-				empty = "No loot has been handed out yet.",
+				empty = "No loot yet. Every epic looted in a guild raid shows here, from the addon of any raider who saw it.",
 				build = function(row)
 					row.undo = UI.Button(row, "Undo", 56, 20)
 					row.undo:SetPoint("RIGHT", -12, 0)
@@ -999,7 +1018,7 @@ do
 				fill = function(row, d)
 					row.cells.to:SetTextColor(ns.ClassColor(d.to))
 					row:SetAlpha(d.unsure and 0.55 or 1)
-					row.undo:SetShown(list.officer and not d.unsure)
+					row.undo:SetShown(list.officer and not d.unsure and not d.raid)
 				end,
 			})
 			list:SetPoint("TOPLEFT")

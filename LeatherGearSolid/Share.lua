@@ -21,9 +21,9 @@ local function Define(def)
 end
 
 -- Raid data, which only raiders see: raid nights and signups, specs set for raiders, gear and the raid
--- guide, soft reserves and their SR+ points. It goes only between raiders, and a profile reaches anyone
--- else without its raid fields.
-local RAID = { E = true, G = true, R = true, K = true, U = true, Z = true, D = true, F = true }
+-- guide, soft reserves and their SR+ points, and who looted what in guild raids. It goes only between
+-- raiders, and a profile reaches anyone else without its raid fields.
+local RAID = { E = true, G = true, R = true, K = true, U = true, Z = true, D = true, F = true, L = true }
 local RAID_FIELDS = { "ony", "ow", "oq", "ot", "om", "sv" }
 
 local function Sees(def, name)

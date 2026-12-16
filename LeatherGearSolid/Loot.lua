@@ -978,6 +978,107 @@ do
 	end
 end
 
+-- Loot in guild raids
+-- Who received each epic in a guild raid, from the game's own "receives loot" line, whoever handed it out:
+-- most guilds give loot in the game, not through the addon. Each raider's addon that sees the line
+-- writes it down, under one id for the same player, item and hour, so many seeing it make one record. It
+-- counts from the guildmate who saw it, or an officer, like the bank log, and goes only to raiders.
+do
+	local Share = ns.Share
+	local RaidLoot = {}
+	ns.RaidLoot = RaidLoot
+	local KEEP_DAYS, HOUR = 60, 3600
+
+	Share.Define({
+		key = "L", field = "raidLoot", signal = "AWARDS", owner = function(r) return r.by end, vouch = true,
+		fits = function(r) return Share.Named(r.by) end,
+		live = function(_, r) return (r.at or 0) > ns.Now() - KEEP_DAYS * 86400 end,
+		clean = function(_, r)
+			local item, at = tonumber(r.i), tonumber(r.at)
+			if not Share.Named(r.by) or not Share.Named(r.to) or not item or item < 1 or item ~= math.floor(item) or not at then return nil end
+			if r.id ~= ("%s/%d/%d"):format(r.to, item, math.floor(at / HOUR)) then return nil end
+			return { by = Store.Name(r.by), to = Store.Name(r.to), i = item, at = math.floor(at), s = Share.Text(r.s, 40) }
+		end,
+	})
+
+	-- "%s receives loot: %s." as a pattern that gives the name and the link
+	local function Pattern(format)
+		if type(format) ~= "string" or format == "" then return nil end
+		-- order: which of the format's strings each capture is, as a language may put the item first
+		local parts, order, pos, n = { "^" }, {}, 1, 0
+		while true do
+			local first, last, index, kind = format:find("%%(%d*)%$?([sd])", pos)
+			if not first then break end
+			parts[#parts + 1] = (format:sub(pos, first - 1):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
+			if kind == "s" then
+				n = n + 1
+				order[n] = tonumber(index) or n
+				parts[#parts + 1] = "(.+)"
+			else
+				parts[#parts + 1] = "%d+"
+			end
+			pos = last + 1
+		end
+		if n == 0 then return nil end
+		parts[#parts + 1] = (format:sub(pos):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
+		parts[#parts + 1] = "$"
+		return table.concat(parts), order
+	end
+
+	local patterns
+	local function Read(text)
+		if not patterns then
+			patterns = {}
+			for _, def in ipairs({ { "LOOT_ITEM", false }, { "LOOT_ITEM_MULTIPLE", false }, { "LOOT_ITEM_SELF", true }, { "LOOT_ITEM_SELF_MULTIPLE", true } }) do
+				local p, order = Pattern(_G[def[1]])
+				if p then patterns[#patterns + 1] = { p, def[2], order } end
+			end
+		end
+		for _, p in ipairs(patterns) do
+			local got = { text:match(p[1]) }
+			if got[1] then
+				local by = {}
+				for k, index in ipairs(p[3]) do by[index] = got[k] end
+				if p[2] then return ns.Me(), by[1] end
+				return by[1], by[2]
+			end
+		end
+	end
+
+	-- What a raider's addon saw: the same player and item within the hour is the record already made
+	function RaidLoot.Saw(to, item, source)
+		local g = ns.G()
+		if not g or not ns.IsRaider(ns.Me()) or type(to) ~= "string" or not item then return nil end
+		local now = ns.Now()
+		for id, r in pairs(Share.Shown("L")) do
+			if r.to == to and r.i == item and math.abs((r.at or 0) - now) < HOUR then return id end
+		end
+		local id = ("%s/%d/%d"):format(to, item, math.floor(now / HOUR))
+		return Share.Put("L", id, { by = ns.Me(), to = to, i = item, at = now, s = source }) and id or nil
+	end
+
+	ns.On("CHAT_MSG_LOOT", function(text)
+		if ns.IsSecret(text) or type(text) ~= "string" or not InRaidInstance() then return end
+		if not (ns.Logs and ns.Logs.GuildRaid and ns.Logs.GuildRaid()) then return end
+		local who, link = Read(text)
+		local id = link and ns.ItemID(link)
+		if not who or not id or (Quality(id, link) or 0) < MIN_QUALITY then return end
+		who = ns.Short(who)
+		local entry = ns.G() and ns.G().catalog[id]
+		RaidLoot.Saw(who, id, entry and entry.s or (Place()))
+	end)
+
+	-- Newest first: { id, to, item, at, s, by, unsure }
+	function RaidLoot.List()
+		local out = {}
+		for id, r in pairs(Share.Shown("L")) do
+			if not r.x then out[#out + 1] = { id = id, to = r.to, item = r.i, at = r.at, s = r.s, by = r.by, unsure = r.unsure } end
+		end
+		table.sort(out, function(a, b) return a.at > b.at end)
+		return out
+	end
+end
+
 -- Wishlist and reserve lines on item tooltips
 
 local function AddLines(tooltip, id)

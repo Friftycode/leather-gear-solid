@@ -321,6 +321,36 @@ do
 	Of.env.GetInstanceInfo = function() return "Barrow Deeps" end
 end
 
+-- Loot the game hands out in a guild raid goes in the history, whoever gave it
+do
+	local LINK = "|cnIQ4:|Hitem:17075::::::::60:::::|h[Vis'kag the Bloodletter]|h|r"
+	local GREEN = "|cnIQ2:|Hitem:2589::::::::60:::::|h[Linen Cloth]|h|r"
+	for _, c in ipairs({ Ra, To }) do
+		c.env.LOOT_ITEM, c.env.LOOT_ITEM_SELF = "%s receives loot: %s.", "You receive loot: %s."
+		c.env.LOOT_ITEM_MULTIPLE, c.env.LOOT_ITEM_SELF_MULTIPLE = "%s receives loot: %sx%d.", "You receive loot: %sx%d."
+		c.inRaid = true
+		c.ns.Logs.GuildRaid = function() return true end
+	end
+	-- Two raiders see the same line: one record
+	Event(Ra, "CHAT_MSG_LOOT", "Tove Dal receives loot: " .. LINK .. ".")
+	Event(To, "CHAT_MSG_LOOT", "You receive loot: " .. LINK .. ".")
+	Event(Ra, "CHAT_MSG_LOOT", "Tove Dal receives loot: " .. GREEN .. ".")
+	Run(20)
+	local list = Of.ns.RaidLoot.List()
+	check("raid loot: an epic looted in a guild raid reaches the officers once, with who got it", #list == 1 and list[1].to == "Tove Dal" and list[1].item == 17075, #list)
+	check("raid loot: and every raider", #Gm.ns.RaidLoot.List() == 1 and #Ra.ns.RaidLoot.List() == 1)
+	check("raid loot: a member who does not raid holds none", Count(Me.ns.G().raidLoot) == 0)
+	Of.ns.UI.Open("history") Run(1)
+	local row
+	for _, d in ipairs(Of.ns.lootHistory().list) do if d.raid and d.to == "Tove Dal" then row = d end end
+	check("raid loot: the loot history lists it, with no Undo", row ~= nil and row.tip == 17075)
+	-- Outside a guild raid nothing is written
+	Ra.ns.Logs.GuildRaid = function() return false end
+	Event(Ra, "CHAT_MSG_LOOT", "Mats Ek receives loot: " .. LINK .. ".") Run(10)
+	check("raid loot: outside a guild raid nothing is written", #Of.ns.RaidLoot.List() == 1)
+	for _, c in ipairs({ Ra, To }) do c.inRaid = false end
+end
+
 -- A boss's full health is the newest kill's: hotfixes change it, and kills arrive in no set order
 do
 	local Logs, g = Of.ns.Logs, Of.ns.G()

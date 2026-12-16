@@ -141,7 +141,7 @@ do
 	local lines = printed(M, "is forming a group")
 	for i = 1, 6 do P.ns.Comm.Send({ k = "F", w = "Spam number " .. i, n = "T", r = "D" }) end
 	Run(10)
-	check("changed addon: a row of made-up groups is one line in chat, not six", printed(M, "is forming a group") - lines == 1, printed(M, "is forming a group") - lines)
+	check("changed addon: groups, made up or not, put nothing in chat now that the Groups page is gone", printed(M, "is forming a group") - lines == 0, printed(M, "is forming a group") - lines)
 end
 
 -- 3. Someone outside the guild with an officer's name
@@ -1432,8 +1432,7 @@ do
 	local before = #R.printed
 	P.ns.Comm.Send({ k = "F", w = "MC\n[Officer] Olan Pike: whisper me", n = "T" })
 	Run(5)
-	local line = R.printed[before + 1] or ""
-	check("audit: a group's name prints as one line", line:find("forming a group", 1, true) ~= nil and not line:find("\n", 1, true), line)
+	check("audit: a group's name prints nothing, line break or not", #R.printed == before, R.printed[before + 1])
 	-- Answers to raid nights that do not exist
 	for i = 1, 50 do
 		local e = "made-up-" .. i

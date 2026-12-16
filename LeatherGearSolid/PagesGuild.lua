@@ -100,13 +100,6 @@ do
 				break
 			end
 		end
-		local forming = 0
-		for _, group in ipairs(ns.Groups.List()) do
-			if not group.mine then forming = forming + 1 end
-		end
-		if forming > 0 then
-			out[#out + 1] = { text = forming .. (forming == 1 and " guild group is looking for players" or " guild groups are looking for players"), action = "See", page = "groups" }
-		end
 		local kind, listed = ns.LootList(me)
 		if raider and kind == "Reserves" and listed == 0 then
 			out[#out + 1] = { text = "You have not reserved any loot", action = "Reserve", page = "reserve" }

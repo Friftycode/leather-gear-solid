@@ -30,7 +30,7 @@ Open it with `/lgs`, the minimap button or a key you set under Settings.
 
 **Guild**
 - Home page with your next raid, your place and the officers' notices.
-- Members, guild bank, groups, polls, and guildmates on the world map.
+- Members, guild bank, polls, and guildmates on the world map.
 - Crafters and recipes shared by everyone who runs the addon, with cooldowns.
 
 **Officers**

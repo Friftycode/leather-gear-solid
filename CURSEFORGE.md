@@ -25,7 +25,7 @@ Open it with /lgs, the minimap button or a key you choose under Settings. Only y
 ## Guild
 
 - Home shows your next raid, your raid place, your Onyxia key, your wishlist or reserves and the officers' notices.
-- The member list with a card per member, the guild bank and its log, groups forming in the guild, and polls.
+- The member list with a card per member, the guild bank and its log, and polls.
 - Professions, recipes and cooldowns are shared without anyone opening a window.
 - Guildmates who share their position show on the world map.
 
