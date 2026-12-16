@@ -404,6 +404,20 @@ do
 	local said = {}
 	for _, l in ipairs(page.card.lines) do if not l.head then said[l[1]] = l[2] end end
 	check("about you: the card tells your class, raid spec and rank, a label and a value a line", said.Class == "Priest" and said.Spec == "Shadow" and said.Rank ~= nil, said.Spec)
+	-- Fun facts from one pull the guild logged: a kill, Rut's damage, and a death to Arrax's melee
+	local B = Ra.ns.Logs.B36
+	local now = Ra.env.GetServerTime()
+	Ra.ns.G().logs = Ra.ns.G().logs or {}
+	Ra.ns.G().logs["fun-1"] = { id = "fun-1", a = now - 600, t = now - 500, e = 3489, n = "Khalith the Dreadspinner", k = 1, l = 120, m = 3052, s = 10,
+		p = "Rut Berg;Tove Dal", c = "ID", v = { d = B(182340) .. "," .. B(90000), h = "0," .. B(5000), i = B(3) .. ",0" }, x = "1," .. B(300) .. "/0,0," .. B(4000) .. ",0," .. B(50) .. ",0,Broodweaver Arrax" }
+	local facts = table.concat(page.facts("Rut Berg"), " | ")
+	check("about you: fun facts from the guild's logs", facts:find("1 pull with the guild, 1 of them kills", 1, true) ~= nil
+		and facts:find("182,340 damage on Khalith the Dreadspinner", 1, true) ~= nil and facts:find("Khalith the Dreadspinner has sent you to the spirit healer 1 time.", 1, true) ~= nil and facts:find("Your most common way out: Broodweaver Arrax.", 1, true) ~= nil and facts:find("item level", 1, true) == nil and facts:find("Your usual raid night:", 1, true) ~= nil and facts:find("You have interrupted 3 casts and dispelled 0 times.", 1, true) ~= nil, facts)
+	Ra.ns.UI.Refresh() Run(1)
+	local heads = {}
+	for _, l in ipairs(page.card.lines) do if l.head then heads[#heads + 1] = l.head end end
+	check("about you: under their own heading on the card", table.concat(heads, ",") == "Character,Raid,Fun facts", table.concat(heads, ","))
+	Ra.ns.G().logs["fun-1"] = nil
 	Ra.env.GetInventoryItemID = nil
 end
 

@@ -466,6 +466,187 @@ do
 		text:SetTextColor(color[1], color[2], color[3])
 	end
 
+
+	-- "182,340", or "1.2 million"
+	local function Big(n)
+		n = math.floor(n + 0.5)
+		if n >= 1e6 then return ("%.1f million"):format(n / 1e6) end
+		local text = tostring(n)
+		while true do
+			local done
+			text, done = text:gsub("^(%d+)(%d%d%d)", "%1,%2")
+			if done == 0 then return text end
+		end
+	end
+
+	local function SpellName(id)
+		if not id or id <= 0 then return nil end
+		local read = C_Spell and C_Spell.GetSpellName
+		local ok, name = pcall(read or GetSpellInfo or function() end, id)
+		return ok and type(name) == "string" and not ns.IsSecret(name) and name or nil
+	end
+
+	-- A few things the guild's own records say about you, for the fun of it
+	local function Facts(me)
+		local g, out = ns.G(), {}
+		if not g then return out end
+		local Logs = ns.Logs
+		local pulls, kills, deaths, damage, healing = 0, 0, 0, 0, 0
+		local best, bestBoss, bestKind = 0, nil, nil
+		local byBoss, byCause, faced, nights, spells = {}, {}, {}, {}, { d = {}, h = {} }
+		local late, kicks, cleanses = 0, 0, 0
+		if ns.IsRaider(me) and Logs and Logs.Open then
+			for _, rec in pairs(g.logs or {}) do
+				local o = Logs.Open(rec)
+				local at
+				for i, name in ipairs(o.names) do if name == me then at = i end end
+				if at then
+					pulls = pulls + 1
+					if rec.k == 1 then kills = kills + 1 end
+					local d, h = o.v.d and o.v.d[at] or 0, o.heal[at] or 0
+					damage, healing = damage + d, healing + h
+					local boss = rec.e ~= 0 and Logs.BossName(rec) or nil
+					if boss and math.max(d, h) > best then best, bestBoss, bestKind = math.max(d, h), boss, h > d and "healing" or "damage" end
+					if boss then faced[boss] = (faced[boss] or 0) + 1 end
+					local day, hour = date("%A", rec.a), tonumber(date("%H", rec.a)) or 12
+					nights[day] = (nights[day] or 0) + 1
+					if hour < 5 then late = late + 1 end
+					kicks = kicks + (o.v.i and o.v.i[at] or 0)
+					cleanses = cleanses + (o.v.x and o.v.x[at] or 0)
+					for key, by in pairs(spells) do
+						for _, sp in ipairs(o.spells[key] and o.spells[key][at] or {}) do by[sp.id] = (by[sp.id] or 0) + sp.amount end
+					end
+					for _, death in ipairs(o.deaths) do
+						if death.player == at then
+							deaths = deaths + 1
+							if boss then byBoss[boss] = (byBoss[boss] or 0) + 1 end
+							local hit = death.hits[1]
+							local cause = hit and (SpellName(hit.spell ~= 6603 and hit.spell or nil) or (hit.src ~= "" and hit.src) or nil)
+							if cause then byCause[cause] = (byCause[cause] or 0) + 1 end
+						end
+					end
+				end
+			end
+		end
+		local function Most(t)
+			local top, n = nil, 0
+			for k, v in pairs(t) do if v > n or (v == n and top and k < top) then top, n = k, v end end
+			return top, n
+		end
+		-- Raid facts and the rest take turns, so a raider's list is not all numbers
+		local raid, life = {}, {}
+		out = raid
+		if pulls > 0 then
+			out[#out + 1] = ("You have been in %d pull%s with the guild, %d of them kills."):format(pulls, pulls == 1 and "" or "s", kills)
+			-- The spell you lean on: your damage spell, or your healing one if you heal more
+			local key = healing > damage and "h" or "d"
+			local total, top, topN = 0, nil, 0
+			for id, n in pairs(spells[key]) do
+				total = total + n
+				if n > topN then top, topN = id, n end
+			end
+			local spell = SpellName(top)
+			if spell and total > 0 then
+				out[#out + 1] = ("Your favourite spell: %s, %d%% of your %s."):format(spell, math.floor(topN / total * 100 + 0.5), key == "h" and "healing" or "damage")
+			end
+			local boss, n = Most(faced)
+			if boss and n > 1 then out[#out + 1] = ("You have faced %s %d times."):format(boss, n) end
+			local day = Most(nights)
+			if day then out[#out + 1] = ("Your usual raid night: %s."):format(day) end
+			if late > 0 then out[#out + 1] = ("%d of your pulls were after midnight. Night owl."):format(late) end
+			if kicks + cleanses > 0 then
+				out[#out + 1] = ("You have interrupted %d cast%s and dispelled %d time%s."):format(kicks, kicks == 1 and "" or "s", cleanses, cleanses == 1 and "" or "s")
+			end
+			if bestBoss then out[#out + 1] = ("Your biggest pull: %s %s on %s."):format(Big(best), bestKind, bestBoss) end
+			if damage + healing > 0 then
+				out[#out + 1] = healing > damage and ("All told you have healed %s and dealt %s damage."):format(Big(healing), Big(damage))
+					or ("All told you have dealt %s damage%s."):format(Big(damage), healing > 0 and (" and healed " .. Big(healing)) or "")
+			end
+			if deaths == 0 then
+				out[#out + 1] = "Not one death in the guild's logs. The spirit healer has never met you."
+			else
+				local boss, n = Most(byBoss)
+				local cause = Most(byCause)
+				out[#out + 1] = boss and ("%s has sent you to the spirit healer %d time%s."):format(boss, n, n == 1 and "" or "s")
+					or ("You have visited the spirit healer %d time%s on raid nights."):format(deaths, deaths == 1 and "" or "s")
+				if cause then out[#out + 1] = ("Your most common way out: %s."):format(cause) end
+			end
+		end
+		out = life
+		local m = ns.roster[me]
+		-- Company where you are
+		local zone = m and m.zone
+		if type(zone) == "string" and zone ~= "" then
+			local here = 0
+			for name, other in pairs(ns.roster) do
+				if name ~= me and other.online and other.zone == zone then here = here + 1 end
+			end
+			if here > 0 then out[#out + 1] = ("%d guildmate%s in %s with you right now."):format(here, here == 1 and " is" or "s are", zone) end
+		end
+		-- Your class in the guild
+		if m and m.classFile then
+			local same = -1
+			for _, other in pairs(ns.roster) do if other.classFile == m.classFile then same = same + 1 end end
+			if same > 0 then out[#out + 1] = ("You and %d other %ss make up the guild's %s corner."):format(same, m.class or "", m.class or "") end
+		end
+		-- Your trade, and what guildmates can ask you to make
+		local SIDE = { Cooking = true, Fishing = true, ["First Aid"] = true }
+		for _, entry in ipairs(Share.ProfessionsOf(me)) do
+			local trade = entry[1]
+			if not SIDE[trade] then
+				local others = 0
+				for name in pairs(ns.roster) do
+					if name ~= me then
+						for _, theirs in ipairs(Share.ProfessionsOf(name)) do if theirs[1] == trade then others = others + 1 end end
+					end
+				end
+				out[#out + 1] = others == 0 and ("You are the guild's only %s."):format(trade:lower())
+					or ("You share %s with %d guildmate%s."):format(trade:lower(), others, others == 1 and "" or "s")
+				break
+			end
+		end
+		local recipes = 0
+		for _, set in pairs(Share.MemberRecipes(me)) do
+			for _ in pairs(set) do recipes = recipes + 1 end
+		end
+		if recipes > 0 then out[#out + 1] = ("Guildmates can ask you for %d recipe%s."):format(recipes, recipes == 1 and "" or "s") end
+		-- The road ahead
+		local level = m and tonumber(m.level)
+		if level and level < ns.LEVEL_CAP then
+			out[#out + 1] = ("%d level%s to go until the raids."):format(ns.LEVEL_CAP - level, ns.LEVEL_CAP - level == 1 and "" or "s")
+		end
+		local profile = Share.Profile(me)
+		if profile and not profile.ony and profile.oq and profile.ot and profile.ot > profile.oq then
+			local left = profile.ot - profile.oq
+			out[#out + 1] = ("%d quest%s stand%s between you and Onyxia."):format(left, left == 1 and "" or "s", left == 1 and "s" or "")
+		end
+		-- Your first epic from a guild raid
+		local first
+		for _, r in ipairs(ns.RaidLoot and ns.RaidLoot.List() or {}) do
+			if r.to == me and (not first or r.at < first.at) then first = r end
+		end
+		for _, a in pairs(g.awards or {}) do
+			if not a.x and a.to == me and (not first or a.at < first.at) then first = { item = a.item, at = a.at } end
+		end
+		if first then out[#out + 1] = ("Your first epic from a guild raid: %s, %s."):format(ns.Item(first.item) or ("item " .. first.item), date("%d %b", first.at)) end
+		-- How long in the guild
+		for _, e in ipairs(g.news or {}) do
+			if e.k == "join" and e.n == me then
+				local days = math.floor((ns.Now() - e.t) / 86400)
+				out[#out + 1] = days < 1 and "You joined the guild today." or ("You joined the guild %d day%s ago."):format(days, days == 1 and "" or "s")
+				break
+			end
+		end
+		-- A handful, not a list
+		local mixed = {}
+		for i = 1, math.max(#raid, #life) do
+			if raid[i] then mixed[#mixed + 1] = raid[i] end
+			if life[i] then mixed[#mixed + 1] = life[i] end
+		end
+		while #mixed > 9 do table.remove(mixed) end
+		return mixed
+	end
+
 	local function Refresh()
 		local me, g = ns.Me(), ns.G()
 		local sheet = ns.Gear.Of(me)
@@ -523,6 +704,11 @@ do
 			local saved = Share.LocksText(Share.Locks(profile))
 			Line("Saved to", saved ~= "" and saved or "Nothing")
 		end
+		local facts = Facts(me)
+		if #facts > 0 then
+			Head("Fun facts")
+			for _, fact in ipairs(facts) do lines[#lines + 1] = { fact = fact } end
+		end
 		local y = -36
 		for i, entry in ipairs(lines) do
 			local r = card.rows[i]
@@ -545,9 +731,20 @@ do
 				r.label:SetText("") r.value:SetText("")
 				r.head:Show() r.rule:Show() r.label:Hide() r.value:Hide()
 				y = y - 26
+			elseif entry.fact then
+				-- A fact runs the card's whole width, behind a small mark
+				r.label:SetPoint("TOPLEFT", 14, y - 1)
+				r.label:SetText("|cffe6c35c-|r")
+				r.value:SetPoint("TOPLEFT", 26, y)
+				r.value:SetWidth(CARD_W - 40)
+				r.value:SetText(entry.fact)
+				r.value:SetTextColor(C.sec[1], C.sec[2], C.sec[3])
+				r.head:Hide() r.rule:Hide() r.label:Show() r.value:Show()
+				y = y - math.max(18, (tonumber((r.value:GetStringHeight())) or 14) + 6)
 			else
 				r.label:SetPoint("TOPLEFT", 14, y - 1)
 				r.value:SetPoint("TOPLEFT", 14 + CARD_LABEL + 8, y)
+				r.value:SetWidth(CARD_W - 28 - CARD_LABEL - 8)
 				r.label:SetText(entry[1])
 				r.value:SetText(entry[2])
 				local tone = entry[3] or C.text
@@ -711,7 +908,7 @@ do
 			end,
 		})
 		gear:SetPoint("TOPLEFT", left - PAD, -top - 50)
-		ns.aboutYou = { tiles = tiles, card = card, gear = gear, note = note, current = Current, phase = phase }
+		ns.aboutYou = { tiles = tiles, card = card, gear = gear, note = note, current = Current, phase = phase, facts = Facts }
 	end
 
 	ns.Pages[#ns.Pages + 1] = {
