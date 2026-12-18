@@ -81,7 +81,7 @@ do
 			local kind, wished = ns.LootList(row.p or "")
 			wished = row.p and wished or 0
 			local online
-			count[row.r][2] = count[row.r][2] + 1
+			-- Open rows have no role, so only players are counted
 			if row.p then
 				signed = signed + 1
 				if groupHead then groupHead.filled = groupHead.filled + 1 end
@@ -94,8 +94,8 @@ do
 				saved = locks, savedTone = alone and C.bad or locks and #locks > 0 and C.amber or C.muted,
 				savedText = not row.p and "" or not locks and "?" or #locks == 0 and "-" or Share.LocksText(locks),
 				hint = row.p and not locks and "Saved raids not known: their Leather Gear Solid is older than this one, or not on." or nil,
-				role = row.r, name = row.p, player = row.p or "Open", online = online,
-				lead = row.ld and "Raid lead" or "", spec = Store.RowSpec(row) or "", wanted = ns.WantedText(row),
+				role = row.p and row.r or "", name = row.p, player = row.p or "Open", online = online,
+				lead = row.ld and "Raid lead" or "", spec = row.p and Store.RowSpec(row) or "", wanted = row.p and ns.WantedText(row) or "",
 				wish = (not row.p or not kind) and "" or wished > 0 and (wished == 1 and "1 item" or wished .. " items") or "Empty",
 			}
 		end
@@ -104,11 +104,11 @@ do
 		end
 		if list.heads.wish then list.heads.wish:SetText(ns.LootList(me) or "") end
 		list:SetData(rows)
-		-- Off-tanks are counted on their own only where the team has such places
+		-- Off-tanks are counted on their own only when the team has any
 		local off = count["Off-tank"]
-		summary:SetText(raid and ("%s:  |cff9ed4ffTanks %d/%d|r   %s|cff70db8cHealers %d/%d|r   |cfff2b35eDPS %d/%d|r   |cffccc3b0%d of %d places filled, %d online|r"):format(
-			raid.name, count.Tank[1], count.Tank[2], off[2] > 0 and ("|cffbda8ffOff-tanks %d/%d|r   "):format(off[1], off[2]) or "",
-			count.Healer[1], count.Healer[2], count.DPS[1], count.DPS[2], signed, #places, on) or "")
+		summary:SetText(raid and ("%s:  |cff9ed4ffTanks %d|r   %s|cff70db8cHealers %d|r   |cfff2b35eDPS %d|r   |cffccc3b0%d of %d places filled, %d online|r"):format(
+			raid.name, count.Tank[1], off[1] > 0 and ("|cffbda8ffOff-tanks %d|r   "):format(off[1]) or "",
+			count.Healer[1], count.DPS[1], signed, #places, on) or "")
 		local by = stamp and ((g.raid and g.raid.t > stamp.t) and g.raid or stamp)
 		foot:SetText(raid and by and by.t > 0 and ("Changed %s by %s."):format(UI.Ago(by.t), by.by) or "")
 		edit:SetShown(ns.IsOfficer(me))

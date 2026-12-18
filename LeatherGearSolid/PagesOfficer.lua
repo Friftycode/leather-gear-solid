@@ -81,14 +81,13 @@ do
 	local INNER_W = COLS * CARD_W + (COLS - 1) * GAP + 2 * PAD_IN
 	local GROUP_H = 24 + 5 * STEP + 10
 	local BASE, EMPTY, FRIEND, HELD = { 1, 1, 1, 0.06 }, { 0, 0, 0, 0.35 }, { 0.30, 0.85, 0.35, 0.28 }, { 1, 0.82, 0, 0.26 }
-	local win, scroll, content, benchArea, benchToggle, search, ghost
+	local win, scroll, content, benchArea, benchAll, search, ghost
 	local SIDE_W, SIDE_ROW = 280, 20
 	local side, sideCount, sideRows, sideOffset, sideNames = nil, nil, {}, 0, {}
 	local cards, labels, used, usedLabels = {}, {}, 0, 0
 	local boxes, usedBoxes = {}, 0
 	local held, target, hover
 	local friends, placedAt = {}, {}
-	local benchShown = true
 	local Build, Paint
 
 	local ROLE_ICON = "|TInterface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES:14:14:0:0:64:64:%s|t"
@@ -319,7 +318,7 @@ do
 
 	local function FillRow(c, row, team, at)
 		c.id, c.at, c.row, c.who = team.id, at, row, row.p
-		c.class = row.p and ClassOf(row.p, row.pc) or row.c[1]
+		c.class = row.p and ClassOf(row.p, row.pc) or nil
 		c.spec = Store.RowSpec(row)
 		Icon(c.icon, row.p and c.class or nil, row.p and c.spec or nil)
 		local rc = (ns.ROLE_COLOR or {})[row.r] or C.text
@@ -328,9 +327,10 @@ do
 			c.name:SetTextColor(ns.ClassColor(row.p))
 			c.sub:SetText(Hex(rc) .. row.r .. "|r" .. (c.spec and ("  " .. c.spec) or "") .. (row.ld and "  |cffffd100Raid lead|r" or ""))
 		else
+			-- An open row is just open: rows have no role or class of their own
 			c.name:SetText("Open")
 			c.name:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
-			c.sub:SetText(Hex(rc) .. row.r .. "|r" .. (row.c[1] and ("  " .. table.concat(row.c, ", ")) or ""))
+			c.sub:SetText("")
 		end
 		c.num:SetText(tostring(at))
 		local n = 0
@@ -342,29 +342,6 @@ do
 				if k ~= at and other and other.p and mine[other.p] then n = n + 1 end
 			end
 		end
-		c.heart:SetShown(n > 0)
-		c.hearts:SetText(n > 0 and tostring(n) or "")
-	end
-
-	local function FillBench(c, name)
-		c.bench, c.who = true, name
-		if not name then
-			Icon(c.icon)
-			c.name:SetText("")
-			c.sub:SetText("")
-		else
-			local m = ns.roster[name]
-			local known = Share.Raider and Share.Raider(name)
-			c.class = ClassOf(name, known and known.c)
-			c.spec = Share.SpecOf and Share.SpecOf(name) or nil
-			Icon(c.icon, c.class, c.spec)
-			c.name:SetText(name)
-			c.name:SetTextColor(ns.ClassColor(name))
-			c.sub:SetText((c.spec or c.class or "") .. (m and not m.online and "  |cff948a78offline|r" or ""))
-		end
-		c.num:SetText("")
-		local n = 0
-		for _ in pairs(name and friends[name] or {}) do n = n + 1 end
 		c.heart:SetShown(n > 0)
 		c.hearts:SetText(n > 0 and tostring(n) or "")
 	end
@@ -396,9 +373,15 @@ do
 		if not side then return end
 		local text = (search:GetText() or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
 		sideNames = {}
+		-- The bench is the raiders without a row; a search finds any guild member
+		local benched = 0
 		for name, m in pairs(ns.roster) do
-			if not placedAt[name] and (text == "" or name:lower():find(text, 1, true) or (m.rank or ""):lower():find(text, 1, true)) then
-				sideNames[#sideNames + 1] = name
+			local raider = ns.IsRaider(name)
+			if not placedAt[name] then
+				if raider then benched = benched + 1 end
+				if text == "" and raider or text ~= "" and (name:lower():find(text, 1, true) or (m.rank or ""):lower():find(text, 1, true)) then
+					sideNames[#sideNames + 1] = name
+				end
 			end
 		end
 		table.sort(sideNames, function(a, b)
@@ -407,7 +390,7 @@ do
 			return a < b
 		end)
 		sideOffset = math.max(0, math.min(sideOffset, #sideNames - #sideRows))
-		sideCount:SetText(("%d without a row"):format(#sideNames))
+		sideCount:SetText(("%d on the bench"):format(benched))
 		for i, r in ipairs(sideRows) do
 			local name = sideNames[sideOffset + i]
 			r.who = name
@@ -484,40 +467,13 @@ do
 		end
 		for i = usedBoxes + 1, #boxes do boxes[i]:Hide() end
 
-		local names = {}
-		for name in pairs(ns.roster) do
-			if not placedAt[name] and ns.IsRaider(name) then names[#names + 1] = name end
+		-- The bench is the column beside the window; the frame stays only as a drop target, hidden
+		benchArea:Hide()
+		local anyone = false
+		for _, team in ipairs(teams) do
+			for _, row in ipairs(team.rows) do anyone = anyone or row.p ~= nil end
 		end
-		table.sort(names, function(a, b)
-			local ma, mb = ns.roster[a], ns.roster[b]
-			if (ma.online and true or false) ~= (mb.online and true or false) then return ma.online and true or false end
-			local ca, cb = ma.classFile or "", mb.classFile or ""
-			if ca ~= cb then return ca < cb end
-			return a < b
-		end)
-		local benchTop = y
-		y = y + PAD_IN
-		benchToggle:ClearAllPoints()
-		benchToggle:SetPoint("TOPLEFT", content, "TOPLEFT", PAD_IN, -y)
-		benchToggle.text:SetText(benchShown and "Hide bench" or "Show bench")
-		Label(("%d on the bench"):format(#names), PAD_IN + 124, y + 4, "small", C.muted)
-		y = y + 34
-		if benchShown then
-			local cells = math.max(COLS, math.ceil((#names + 1) / COLS) * COLS)
-			for i = 1, cells do
-				local c = Use()
-				c:SetPoint("TOPLEFT", content, "TOPLEFT", PAD_IN + ((i - 1) % COLS) * (CARD_W + GAP), -(y + math.floor((i - 1) / COLS) * STEP))
-				FillBench(c, names[i])
-			end
-			y = y + math.ceil(cells / COLS) * STEP
-		end
-		y = y + PAD_IN - 6
-		benchArea:ClearAllPoints()
-		benchArea:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -benchTop)
-		benchArea:SetSize(INNER_W, y - benchTop)
-		benchArea:SetFrameLevel((content:GetFrameLevel() or 1) + 1)
-		benchArea:Show()
-		y = y + 16
+		benchAll:SetOn(anyone)
 		for i = used + 1, #cards do cards[i]:Hide() end
 		for i = usedLabels + 1, #labels do labels[i]:Hide() end
 		content:SetHeight(y)
@@ -573,11 +529,6 @@ do
 			Paint()
 			Drop(from, self)
 		end)
-		benchToggle = UI.Button(content, "Hide bench", 110, 22)
-		benchToggle:SetScript("OnClick", function()
-			benchShown = not benchShown
-			Build()
-		end)
 		side = CreateFrame("Frame", nil, win)
 		side:SetPoint("TOPLEFT", win, "TOPRIGHT", -1, 0)
 		side:SetPoint("BOTTOMLEFT", win, "BOTTOMRIGHT", -1, 0)
@@ -587,27 +538,38 @@ do
 		UI.Box(side, { C.bg[1], C.bg[2], C.bg[3], 0.98 }, C.line)
 		local sideTitle = UI.Text(side, "bold", C.accent)
 		sideTitle:SetPoint("TOPLEFT", 14, -16)
-		sideTitle:SetText("Guild members")
+		sideTitle:SetText("Bench")
 		sideCount = UI.Text(side, "small", C.muted)
 		sideCount:SetPoint("LEFT", sideTitle, "RIGHT", 10, -1)
 		close:ClearAllPoints()
 		close:SetPoint("TOPRIGHT", side, "TOPRIGHT", -4, -4)
+		-- Clears every team at once, so the teams can be placed again from the start
+		benchAll = UI.Button(side, "Move everyone to the bench", SIDE_W - 28, 22)
+		benchAll:SetPoint("TOPLEFT", 14, -40)
+		benchAll:SetScript("OnClick", function()
+			held = nil
+			UI.Confirm("Move everyone to the bench?", "Every player in every team goes to the bench. The teams and their rows stay, open, so you can place everyone again.", "Move everyone", function()
+				Store.BenchAll()
+			end)
+		end)
+		UI.Tip(benchAll, "Move everyone to the bench", "Takes every player off every team, so you can start placing them again.")
+		ns.benchAll = benchAll
 		search = UI.Edit(side, SIDE_W - 28, 22, "Search name or rank", "search")
-		search:SetPoint("TOPLEFT", 16, -40)
+		search:SetPoint("TOPLEFT", 16, -70)
 		search:HookScript("OnTextChanged", function()
 			sideOffset = 0
 			if win:IsShown() then FillSide() end
 		end)
 		local nameHead = UI.Label(side, "Name")
-		nameHead:SetPoint("TOPLEFT", 16, -72)
+		nameHead:SetPoint("TOPLEFT", 16, -102)
 		local rankHead = UI.Label(side, "Rank")
-		rankHead:SetPoint("TOPLEFT", 16 + 150, -72)
+		rankHead:SetPoint("TOPLEFT", 16 + 150, -102)
 		local winTall = win:GetHeight()
-		local fit = math.max(8, math.floor(((type(winTall) == "number" and winTall or 600) - 100) / SIDE_ROW))
+		local fit = math.max(8, math.floor(((type(winTall) == "number" and winTall or 600) - 130) / SIDE_ROW))
 		for i = 1, fit do
 			local r = CreateFrame("Button", nil, side)
 			r:SetSize(SIDE_W - 24, SIDE_ROW)
-			r:SetPoint("TOPLEFT", 12, -88 - (i - 1) * SIDE_ROW)
+			r:SetPoint("TOPLEFT", 12, -118 - (i - 1) * SIDE_ROW)
 			r.bg = UI.Fill(r, { 1, 1, 1, 0 })
 			r.name = UI.Text(r, "body")
 			r.name:SetPoint("LEFT", 4, 0)
@@ -710,7 +672,7 @@ do
 	local roleButtons, classChips, teamChips, addChips = {}, {}, {}, {}
 	local picked, loaded
 	-- What the panel still shows for an empty row
-	local OPEN_SHOWS = { Team = true, Row = true, Role = true }
+	local OPEN_SHOWS = { Team = true, Row = true }
 	-- Marks a friend who named this player too
 	local MUTUAL = " |TInterface\\RaidFrame\\ReadyCheck-Ready:12:12|t"
 	local function Painted(names)
@@ -898,8 +860,8 @@ do
 				if head then head.filled = head.filled + 1 end
 			end
 			rows[#rows + 1] = {
-				n = i, group = math.ceil(i / 10), role = row.r, name = row.p, player = row.p or "Open",
-				spec = row.ld and "Raid lead" or Store.RowSpec(row) or (not row.p and #row.c > 0 and ns.WantedText(row)) or "",
+				n = i, group = math.ceil(i / 10), role = row.p and row.r or "", name = row.p, player = row.p or "Open",
+				spec = row.p and (row.ld and "Raid lead" or Store.RowSpec(row)) or "",
 			}
 		end
 		for _, d in ipairs(rows) do
@@ -954,7 +916,7 @@ do
 			local profile = who and Share.Profile(who)
 			local spec = Store.RowSpec(row)
 			local class = m and m.class or row.pc
-			card.class:SetText(who and ((class or "") .. (spec and (", " .. spec) or "")) or ("Open " .. row.r .. " row, wants " .. (row.c[1] and table.concat(row.c, ", ") or "any class")))
+			card.class:SetText(who and ((class or "") .. (spec and (", " .. spec) or "")) or "Open row")
 			if who then card.class:SetTextColor(ns.ClassColor(who)) else card.class:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end
 			local function Set(key, text, color)
 				local blank = not text or text == ""
@@ -964,7 +926,7 @@ do
 			end
 			Set("Team", raid and raid.name)
 			Set("Row", ("Group %d, row %d"):format(math.ceil(picked / 5), picked))
-			Set("Role", row.r, ns.ROLE_COLOR and ns.ROLE_COLOR[row.r])
+			Set("Role", who and row.r, ns.ROLE_COLOR and ns.ROLE_COLOR[row.r])
 			Set("Rank", m and m.rank or (who and "Not in the guild"), not m and C.muted or nil)
 			Set("Level", m and (m.level or 0) > 0 and tostring(m.level))
 			Set("Status", m and (m.online and (m.zone ~= "" and m.zone or "Online") or (m.away and (m.away >= 48 and ("Away %d days"):format(math.floor(m.away / 24)) or ("Away %d hours"):format(math.max(1, math.floor(m.away)))) or "Offline")),
@@ -1235,7 +1197,7 @@ do
 			local n = Store.RaidAdd()
 			if n then picked, loaded = n, nil end
 		end)
-		-- Clears players, wanted classes and specs; roles and rows stay
+		-- Clears the players; the rows stay, open
 		clearTeam = UI.Button(page, "Clear table", 130, 22)
 		clearTeam:SetPoint("BOTTOMLEFT", PAD + 116, 7)
 		clearTeam:SetScript("OnClick", function()
@@ -1243,12 +1205,12 @@ do
 			if not team then return end
 			local name = team.name or "team"
 			UI.Confirm(("Clear %s table?"):format(name),
-				("Every player, class wanted and spec in %s is cleared. The roles stay, and so do the rows."):format(name),
+				("Every player in %s goes to the bench. The rows stay, open."):format(name),
 				"Clear table", function()
 					if Store.RaidClearAll() then loaded = nil end
 				end)
 		end)
-		UI.Tip(clearTeam, "Clear the table", "Empties every row of this team. The roles stay, so the team keeps its shape.")
+		UI.Tip(clearTeam, "Clear the table", "Empties every row of this team. The rows stay, so the team keeps its size.")
 		local edge = UI.Line(page)
 		edge:SetWidth(1)
 		edge:SetPoint("TOPLEFT", SLOT_W, -TOP)
@@ -1283,14 +1245,13 @@ do
 			local row, at = Row(), picked
 			if not row then return end
 			UI.Confirm(("Clear row %d?"):format(at),
-				("%s. The classes wanted and the spec are cleared too. The row stays in the team as an open %s row."):format(
-					row.p and (row.p .. " is taken off it") or "Nobody is on it", row.r),
+				("%s. The row stays in the team, open."):format(row.p and (row.p .. " is taken off it") or "Nobody is on it"),
 				"Clear row", function()
 					Store.RaidClear(at)
 					loaded = nil
 				end)
 		end)
-		UI.Tip(clear, "Clear this row", "The player, the classes wanted and the spec go. The row stays, so the team keeps its size.")
+		UI.Tip(clear, "Clear this row", "The player goes. The row stays, so the team keeps its size.")
 		card.clear = clear
 		-- Only while the team has more places than its size
 		card.extra = UI.Button(tools, "Remove extra row", 140, 22)
@@ -1299,7 +1260,7 @@ do
 			local row, at = Row(), picked
 			if not row or Store.Extra() <= 0 then return end
 			UI.Confirm(("Remove row %d?"):format(at),
-				("The team has %d more than its size. The %s row%s goes, and the rows under it move up."):format(Store.Extra(), row.r, row.p and (" of " .. row.p) or ""),
+				("The team has %d more than its size. Row %d%s goes, and the rows under it move up."):format(Store.Extra(), at, row.p and (" of " .. row.p) or ""),
 				"Remove row", function()
 					if Store.Extra() > 0 then Store.RaidRemove(at) end
 					loaded = nil

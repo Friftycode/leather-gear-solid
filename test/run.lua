@@ -195,14 +195,14 @@ check("import works for an officer", A.ns.Store.ImportRecruiter() == true)
 Run(15)
 local function RB() return B.ns.G().raid end
 check("roster reaches members", RB() and #RB().rows == 3 and RB().rows[2].p == "Brom Ashdown" and RB().rows[3].p == nil)
-check("spec comes over from the recruiter, spelled the addon's way", RB().rows[2].sp == "Holy" and RB().rows[3].sp == "Retribution" and RB().rows[1].sp == nil)
+check("spec comes over from the recruiter, spelled the addon's way, and an open place has none", RB().rows[2].sp == "Holy" and RB().rows[3].sp == nil and RB().rows[1].sp == nil)
 check("the raid's name comes over from the recruiter", A.ns.G().raid.name == "Hyjal Summit" and RB().name == "Hyjal Summit")
 check("member cannot change roster", B.ns.Store.SetRaid({}) == false and B.ns.Store.RaidRole(1, "DPS") == false and B.ns.Store.RaidAdd() == false)
 local before = sent
 A.ns.Store.RaidRole(3, "Healer") A.ns.Store.RaidClass(3, "Shaman") A.ns.Store.RaidClass(3, "Paladin") A.ns.Store.RaidSpec(3, "  Resto ")
 Run(15)
 local r3 = RB().rows[3]
-check("role, class and spec edits sync", r3.r == "Healer" and #r3.c == 1 and r3.c[1] == "Shaman" and r3.sp == "Restoration")
+check("an open place keeps no role, class or spec of its own", r3.p == nil and r3.r == "DPS" and #r3.c == 0 and r3.sp == nil)
 check("several edits leave as one roster message", sent - before <= 8)
 local short = A.ns.Me():sub(1, 4)
 check("a few letters find a guild member", A.ns.Store.RaidPlayer(3, short:lower()) == true)
@@ -1486,7 +1486,10 @@ check("a team of twenty reaches a member whole, with the raid's name", (function
 	if not raid or #raid.rows ~= 20 or raid.name ~= "Hyjal Summit" then return false end
 	for i, row in ipairs(raid.rows) do
 		local role = i <= 3 and "Tank" or i <= 8 and "Healer" or "DPS"
-		if row.r ~= role or row.p ~= (i % 2 == 0 and ("Player Number" .. i) or nil) or #row.c ~= 2 then return false end
+		local open = i % 2 == 1
+		if row.p ~= (not open and ("Player Number" .. i) or nil) then return false end
+		-- A player keeps the role and classes; an open place is only open
+		if open and (#row.c ~= 0 or row.r ~= "DPS") or not open and (row.r ~= role or #row.c ~= 2) then return false end
 	end
 	return true
 end)())
@@ -1885,8 +1888,10 @@ do
 			SO.View(id)
 			for i = 1, 20 do
 				local k = (i - 1) % 10 + 1
-				SO.RaidRole(i, k == 1 and "Tank" or k <= 3 and "Healer" or "DPS")
-				if not open[i] then SO.RaidPlayer(i, prefix .. " Number" .. i) end
+				if not open[i] then
+					SO.RaidPlayer(i, prefix .. " Number" .. i)
+					SO.RaidRole(i, k == 1 and "Tank" or k <= 3 and "Healer" or "DPS")
+				end
 			end
 		end
 		Fill(a, "Alpha", { [17] = true })
@@ -1906,10 +1911,10 @@ do
 		Run(30)
 		-- A team is many parts; the guild channel is slow, so wait until the officer has sent everything
 		for _ = 1, 12 do if O.ns.Comm.Waiting() == 0 then break end Run(5) end
-		check("team: a place goes to another team, where it takes the open place of its role", at == 12 and B()[12].p == "Alpha Number2" and A()[2].p == nil and A()[2].r == "Healer" and #A() == 20 and #B() == 20
+		check("team: a place goes to another team, where it takes the open place with its role", at == 12 and B()[12].p == "Alpha Number2" and B()[12].r == "Healer" and A()[2].p == nil and #A() == 20 and #B() == 20
 			and SM.Team(b).rows[12].p == "Alpha Number2" and SM.Team(a).rows[2].p == nil)
 		local ok, why = SO.RaidToTeam(4, b)
-		check("team: with no open place of its role there nothing moves, and the officer is told why", ok == false and type(why) == "string" and A()[4].p == "Alpha Number4")
+		check("team: with no open place there nothing moves, and the officer is told why", ok == false and type(why) == "string" and A()[4].p == "Alpha Number4")
 
 		-- The forty: a member ticks two teams of twenty
 		M.ns.UI.Open("roster") Run(1)
@@ -2279,7 +2284,7 @@ do
 		local rows = ok and O.ns.Store.Team(1).rows or {}
 		check("import: a player of another class than the place wanted makes the place theirs", ok and rows[1].c[1] == "Druid" and #rows[1].c == 1 and O.ns.Store.RowSpec(rows[1]) == nil
 			and rows[2].c[1] == "Shaman" and O.ns.Store.RowSpec(rows[2]) == "Restoration", ok and (tostring(rows[1].c[1]) .. " " .. tostring(O.ns.Store.RowSpec(rows[1])) .. " " .. tostring(rows[2].c[1]) .. " " .. tostring(O.ns.Store.RowSpec(rows[2]))))
-		check("import: a player of a class the place wanted, and an open place, stay as they were", ok and #rows[3].c == 2 and O.ns.Store.RowSpec(rows[3]) == "Arcane" and rows[4].c[1] == "Rogue" and O.ns.Store.RowSpec(rows[4]) == "Combat")
+		check("import: a player of a class the place wanted stays as they were, and an open place is only open", ok and #rows[3].c == 2 and O.ns.Store.RowSpec(rows[3]) == "Arcane" and #rows[4].c == 0 and O.ns.Store.RowSpec(rows[4]) == nil)
 		-- The guild's teams are this addon's: a Recruiter change comes over only when asked for
 		O.byHand = true
 		O.env.ForeverRecruiterDB.teams[1].roster[4].player, O.env.ForeverRecruiterDB.teams[1].roster[4].playerClass = "Dunn Harrow", "Rogue"
@@ -2320,15 +2325,17 @@ do
 		O.ns.Share.RemoveEvent(id) Run(120)
 	end
 	do
-		-- A fourth role: a place can be an off-tank's, and the guild sees it
+		-- A fourth role: a player can be an off-tank, and the guild sees it
 		O.ns.Store.View(nil)
 		local team = O.ns.Store.Team()
-		local was = team.rows[3].r
-		check("off-tank: an officer makes a place an off-tank's", O.ns.Store.RaidRole(3, "Off-tank") ~= false and O.ns.Store.Team().rows[3].r == "Off-tank" and O.ns.Store.RaidRole(3, "Jester") == false)
+		local at
+		for i, row in ipairs(team.rows) do if row.p and not at then at = i end end
+		local was = team.rows[at].r
+		check("off-tank: an officer makes a player an off-tank", O.ns.Store.RaidRole(at, "Off-tank") ~= false and O.ns.Store.Team().rows[at].r == "Off-tank" and O.ns.Store.RaidRole(at, "Jester") == false)
 		Run(30)
-		check("off-tank: and the guild has it", M.ns.Store.Team(team.id).rows[3].r == "Off-tank")
+		check("off-tank: and the guild has it", M.ns.Store.Team(team.id).rows[at].r == "Off-tank")
 		O.ns.UI.Open("roster") Run(1)
-		O.ns.Store.RaidRole(3, was) Run(120)
+		O.ns.Store.RaidRole(at, was) Run(120)
 	end
 	O.ns.UI.Open("members") Run(1)
 	local card = O.ns.memberCard
@@ -2711,7 +2718,7 @@ do
 			check("clear: a member cannot", A.ns.Store.RaidClear(1) == false or A.ns.IsOfficer(A.ns.Me()))
 		end
 		check("clear: the panel's button clears the place, it removes none", card.clear ~= nil and card.clear.text:GetText() == "Clear row")
-		-- The whole table: every row emptied, each role kept, the size the same
+		-- The whole table: every row emptied and only open, the size the same
 		local roles, size = {}, #SO.Team().rows
 		local kept = {}
 		for i, row in ipairs(SO.Team().rows) do
@@ -2724,9 +2731,9 @@ do
 		local ok = SO.RaidClearAll() Run(1)
 		local empty = true
 		for i, row in ipairs(SO.Team().rows) do
-			if row.p or #row.c > 0 or SO.RowSpec(row) or row.r ~= roles[i] then empty = false end
+			if row.p or #row.c > 0 or SO.RowSpec(row) or row.r ~= "DPS" then empty = false end
 		end
-		check("clear table: every row is emptied, its role kept", ok == true and empty and #SO.Team().rows == size)
+		check("clear table: every row is emptied and left open", ok == true and empty and #SO.Team().rows == size)
 		check("clear table: a member cannot", A.ns.Store.RaidClearAll() == false or A.ns.IsOfficer(A.ns.Me()))
 		SO.SetRaid(kept) Run(1)
 		-- Edit raid team: every team in one window, players dragged between rows, teams and the bench
@@ -2737,8 +2744,8 @@ do
 		local i1
 		for i, row in ipairs(t1.rows) do if row.p and not i1 then i1 = i end end
 		local who, role1, role2 = t1.rows[i1].p, t1.rows[i1].r, t2.rows[3].r
-		check("edit teams: a player goes to another team's open row, the roles stay with the rows", SO.TeamSwap(t1.id, i1, id2, 3) == true
-			and SO.Team(id2).rows[3].p == who and SO.Team(t1.id).rows[i1].p == nil and SO.Team(id2).rows[3].r == role2 and SO.Team(t1.id).rows[i1].r == role1)
+		check("edit teams: a player goes to another team's open row and takes their role along", SO.TeamSwap(t1.id, i1, id2, 3) == true
+			and SO.Team(id2).rows[3].p == who and SO.Team(t1.id).rows[i1].p == nil and SO.Team(id2).rows[3].r == role1 and #SO.Team(t1.id).rows[i1].c == 0 and role2 == "DPS")
 		check("edit teams: taken off the teams, the row stays open", SO.TeamTake(id2, 3) == true and SO.Team(id2).rows[3].p == nil and #SO.Team(id2).rows == 10)
 		check("edit teams: put back from the bench", SO.TeamPut(who, t1.id, i1) == true and SO.Team(t1.id).rows[i1].p == who)
 		check("edit teams: a member cannot", A.ns.Store.TeamSwap(t1.id, i1, id2, 3) == false or A.ns.IsOfficer(A.ns.Me()))
@@ -2816,6 +2823,60 @@ do
 		O.ns.TeamEditor.Click(to, "LeftButton") Run(1)
 		check("edit teams: click and click moves a player to another team", SO.Team(id2).rows[1].p == who and SO.Team(t1.id).rows[i1].p == nil)
 		SO.TeamSwap(id2, 1, t1.id, i1) Run(1)
+		-- An open row is just open: no role or class shown on it
+		local open
+		for _, c in ipairs(O.ns.TeamEditor.Cards()) do if c:IsShown() and c.id and not c.who and not open then open = c end end
+		check("edit teams: an open row says Open and nothing else", open and open.name:GetText() == "Open" and open.sub:GetText() == "")
+		-- The bench is the column beside the window, with the button that empties every team
+		local bench = O.ns.benchAll
+		check("edit teams: the bench column has the button to move everyone there", bench and bench:IsShown() and bench.text:GetText() == "Move everyone to the bench")
+		local saved, savedMain = {}, select(2, SO.Teams())
+		for i, t in ipairs(SO.Teams()) do
+			local rows = {}
+			for k, row in ipairs(t.rows) do
+				local copy = {}
+				for key, v in pairs(row) do copy[key] = type(v) == "table" and { unpack(v) } or v end
+				rows[k] = copy
+			end
+			saved[i] = { id = t.id, name = t.name, raid = t.raid, rows = rows }
+		end
+		local teamsBefore = #SO.Teams()
+		-- A raider of the guild in a team, to look for on the bench after
+		local raider
+		for _, t in ipairs(SO.Teams()) do for _, row in ipairs(t.rows) do if row.p and O.ns.roster[row.p] and O.ns.IsRaider(row.p) then raider = raider or row.p end end end
+		local logBefore = #SO.TeamLog()
+		bench.handlers.OnClick(bench) Run(1)
+		local box = O.ns.UI.confirmBox
+		check("bench everyone: it asks first", box and box:IsShown() and box.title:GetText() == "Move everyone to the bench?")
+		if box then box.yes.handlers.OnClick(box.yes) end
+		Run(30)
+		local left, mLeft = 0, 0
+		for _, t in ipairs(SO.Teams()) do for _, row in ipairs(t.rows) do if row.p then left = left + 1 end end end
+		for _, t in ipairs(A.ns.Store.Teams()) do for _, row in ipairs(t.rows) do if row.p then mLeft = mLeft + 1 end end end
+		check("bench everyone: every team is emptied, the teams and their rows stay", left == 0 and #SO.Teams() == teamsBefore and #SO.Team(t1.id).rows == #saved[1].rows)
+		check("bench everyone: and it reaches the guild", mLeft == 0)
+		local _, benchNames = O.ns.TeamEditor.Side()
+		local onBench = false
+		for _, name in ipairs(benchNames) do onBench = onBench or name == raider end
+		check("bench everyone: they are on the bench beside the window", raider ~= nil and onBench)
+		local nonRaider
+		for name in pairs(O.ns.roster) do if not O.ns.IsRaider(name) then nonRaider = nonRaider or name end end
+		local shownNon = false
+		for _, name in ipairs(benchNames) do shownNon = shownNon or not O.ns.IsRaider(name) end
+		check("bench: only raiders are on it, unless searched for", not shownNon)
+		check("bench everyone: the team log says it once, not a line for every team it cleaned", #SO.TeamLog() <= logBefore + 1)
+		check("bench everyone: a member cannot", A.ns.Store.BenchAll() == 0 or A.ns.IsOfficer(A.ns.Me()))
+		SO.SetTeams(saved, savedMain) Run(30)
+		check("bench everyone: an officer can put the teams back", SO.Team(t1.id).rows[i1].p == who)
+		-- A player off the bench is the role of their spec
+		-- A new spec for a placed player is a new role
+		SO.PlayerSpec(who, "Protection") Run(1)
+		local placeRow = SO.PlaceOf(who)
+		check("roles: a placed player given a tank spec is a tank", placeRow and placeRow.r == "Tank", placeRow and placeRow.r)
+		SO.PlayerSpec(who, "") Run(1)
+		check("roles: an open row takes no role, class or spec", SO.RaidRole(#SO.Team(t1.id).rows + 1, "Tank") == false)
+		check("roles: from the spec, a tank, a healer or damage", SO.SpecRole("Protection") == "Tank" and SO.SpecRole("Feral Tank") == "Tank" and SO.SpecRole("Restoration") == "Healer"
+			and SO.SpecRole("Holy") == "Healer" and SO.SpecRole("Fire") == "DPS" and SO.SpecRole(nil) == nil)
 		win:Hide()
 		SO.TeamRemove(id2) Run(1)
 		O.ns.Share.SetFriends(who, "") Run(1)
@@ -2941,12 +3002,12 @@ do
 	Run(10)
 	SO.FortySet(a, b)
 	check("forty: an officer looks at the two teams of twenty as one", SO.view == SO.FORTY and SO.Team() ~= nil and #SO.Team().rows == 40)
-	ST.View(a) ST.RaidRole(3, "Off-tank") ST.RaidPlayer(3, "Mia Sand") ST.View(nil) Run(10)
+	ST.View(a) ST.RaidPlayer(3, "Mia Sand") ST.RaidRole(3, "Off-tank") ST.View(nil) Run(10)
 	check("forty: it stays in view when another officer changes a team, and shows the change", SO.view == SO.FORTY and SO.Team().rows[3].p == "Mia Sand" and SO.Team().rows[3].r == "Off-tank")
 	ST.FortySet(a, b)
 	ST.TeamRemove(b) Run(10)
 	check("forty: with one of its teams gone the view goes back to the main team, for who deleted it and for who looked on",
-		ST.view == nil and SO.view == nil and SO.Team() ~= nil and SO.Team().id ~= SO.FORTY and ST.RaidRole(1, "Tank") == true)
+		ST.view == nil and SO.view == nil and SO.Team() ~= nil and SO.Team().id ~= SO.FORTY and ST.RaidName(ST.Team().raid or "Raid") == true)
 
 	-- An off-tank of the raid team is a tank where a group is formed
 	check("group finder: the raid team's off-tank is a tank there", Mi2.ns.Store.TeamRoles()["Mia Sand"] == "Off-tank" and Mi2.ns.Groups.MyRole() == "Tank")
@@ -3240,8 +3301,9 @@ do
 	S.TeamAdd(10)
 	check("raider: two members take a place each", S.RaidSwap(1, "Jon Pike") == true and S.RaidSwap(2, "Kai Voss") == true)
 	check("raider: a place that wanted any class is its player's class, as the game tells it", Place(Ha, 1).c[1] == "Hunter" and #Place(Ha, 1).c == 1 and Place(Ha, 2).c[1] == "Rogue")
-	S.RaidRole(1, "Tank") S.RaidLead(1)
+	-- A spec sets the role, so the officer's own pick of role comes after it
 	S.RaidSpec(1, "Survival") S.RaidSpec(2, "Combat")
+	S.RaidRole(1, "Tank") S.RaidLead(1)
 	Run(15)
 	check("raider: before the swap each place has its player, class and spec", Is(In, 1, "Jon Pike", "Hunter", "Survival", "Tank") and Is(In, 2, "Kai Voss", "Rogue", "Combat", "DPS"))
 	check("raider: the spec an officer sets is kept by the player's name, for the whole guild", R("Jon Pike") ~= nil and R("Jon Pike").sp == "Survival"
@@ -3250,26 +3312,26 @@ do
 
 	check("swap: two raiders change places", S.RaidSwap(1, "Kai Voss") == true)
 	Run(15)
-	check("swap: each takes their class and spec along, and the role stays with the place", Is(Ha, 1, "Kai Voss", "Rogue", "Combat", "Tank") and Is(Ha, 2, "Jon Pike", "Hunter", "Survival", "DPS")
-		and Is(In, 1, "Kai Voss", "Rogue", "Combat", "Tank") and Is(Jo, 2, "Jon Pike", "Hunter", "Survival", "DPS"))
+	check("swap: each takes their role, class and spec along", Is(Ha, 1, "Kai Voss", "Rogue", "Combat", "DPS") and Is(Ha, 2, "Jon Pike", "Hunter", "Survival", "Tank")
+		and Is(In, 1, "Kai Voss", "Rogue", "Combat", "DPS") and Is(Jo, 2, "Jon Pike", "Hunter", "Survival", "Tank"))
 	check("swap: the raid lead is the player, not the place", Place(In, 2).ld == true and Place(In, 1).ld == nil)
 
-	-- A raider goes to an open place that wanted something else: the wish stays in the team
+	-- A raider goes to an open place: an open place wants nothing, so nothing is left behind
 	S.RaidClass(3, "Paladin") S.RaidClass(3, "Druid") S.RaidSpec(3, "Balance")
 	check("swap: a raider takes an open place", S.RaidSwap(3, "Jon Pike") == true)
 	Run(15)
-	check("swap: with their own class and spec, and what the open place wanted is now wanted where they left", Is(In, 3, "Jon Pike", "Hunter", "Survival", "DPS")
-		and Place(In, 2).p == nil and Place(In, 2).c[1] == "Paladin" and Place(In, 2).c[2] == "Druid" and In.ns.Store.RowSpec(Place(In, 2)) == "Balance")
+	check("swap: with their own role, class and spec, and the place they left is only open", Is(In, 3, "Jon Pike", "Hunter", "Survival", "Tank")
+		and Place(In, 2).p == nil and #Place(In, 2).c == 0 and In.ns.Store.RowSpec(Place(In, 2)) == nil)
 
 	-- Taken off a place and given another later, the spec comes back
 	S.RaidPlayer(3, nil) Run(5)
-	check("raider: taken off a place, the place stays as it was wanted and the player keeps the spec", Place(Ha, 3).p == nil and Place(Ha, 3).c[1] == "Hunter" and R("Jon Pike").sp == "Survival")
+	check("raider: taken off a place, the place is left open and the player keeps the spec", Place(Ha, 3).p == nil and #Place(Ha, 3).c == 0 and R("Jon Pike").sp == "Survival")
 	check("raider: given a place again, the player has their spec", S.RaidSwap(5, "Jon Pike") == true and S.RowSpec(Place(Ha, 5)) == "Survival")
 
 	-- A member without a place takes a raider's: the place does not make them what the raider was
 	check("raider: a member without a place takes a raider's place", S.RaidSwap(1, "Liv Berg") == true)
-	check("raider: and is their own class with no spec yet, not the class and spec of who was there", Place(Ha, 1).c[1] == "Mage" and S.RowSpec(Place(Ha, 1)) == nil
-		and Place(Ha, 1).r == "Tank")
+	check("raider: and is their own class with no spec yet, not the class, spec or role of who was there", Place(Ha, 1).c[1] == "Mage" and S.RowSpec(Place(Ha, 1)) == nil
+		and Place(Ha, 1).r == "DPS")
 	check("raider: who was there keeps their spec for the next place", R("Kai Voss").sp == "Combat" and S.RaidSwap(6, "Kai Voss") == true and S.RowSpec(Place(Ha, 6)) == "Combat")
 	check("raider: one of the same class does not get the spec of who was there either", S.RaidSwap(5, "Mats Dahl") == true and Place(Ha, 5).p == "Mats Dahl"
 		and S.RowSpec(Place(Ha, 5)) == nil and R("Jon Pike").sp == "Survival")
@@ -3303,7 +3365,7 @@ do
 		end
 	end
 	check("member card: a member without a place shows the spec the officers set", CardLine(Jo, "Jon Pike", "Spec") == "Marksmanship" and CardLine(Jo, "Jon Pike", "Raid team") == nil)
-	check("member card: one with a place shows it with the place, once", CardLine(Jo, "Liv Berg", "Raid team") == "Tank" and CardLine(Jo, "Liv Berg", "Spec") == nil)
+	check("member card: one with a place shows it with the place, once", CardLine(Jo, "Liv Berg", "Raid team") == "DPS" and CardLine(Jo, "Liv Berg", "Spec") == nil)
 
 	-- A guildmate on a version from before these records is sent none of them, while one that
 	-- knows the kind and holds none is sent them all

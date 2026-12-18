@@ -930,11 +930,18 @@ local function CleanRows(rows)
 			end
 		end
 		local pc = Trim(row.pc, 20)
+		local p = Trim(row.p, 48)
+		-- An open row is only open: no role, class or spec of its own (2026.12.11.50). The role belongs
+		-- to the player and moves with them.
+		if not p then classes, specs = {}, {} end
+		local sp = p and Trim(Store.RowSpec({ pc = pc, c = classes, s = specs, sp = Trim(row.sp, 16) }), 16) or nil
+		-- DPS is also what an open row said before, so a player an older version put on one is the role of
+		-- their spec; a tank or healer role an officer gave stays
 		out[i] = {
-			r = ROLES[row.r] and row.r or "DPS", c = classes, s = specs,
-			p = Trim(row.p, 48), pc = pc, sp = Trim(Store.RowSpec({ pc = pc, c = classes, s = specs, sp = Trim(row.sp, 16) }), 16),
-			pl = type(row.pl) == "number" and row.pl or nil,
-			ld = row.ld == true and Trim(row.p, 48) ~= nil or nil,
+			r = p and (ROLES[row.r] and row.r ~= "DPS" and row.r or Store.SpecRole(sp)) or "DPS", c = classes, s = specs,
+			p = p, pc = p and pc or nil, sp = sp,
+			pl = p and type(row.pl) == "number" and row.pl or nil,
+			ld = row.ld == true and p ~= nil or nil,
 		}
 	end
 	return out
@@ -1222,7 +1229,8 @@ do
 		local out = {}
 		for _, team in ipairs(teams.list) do
 			local rows = {}
-			for i, row in ipairs(team.rows or {}) do rows[i] = tostring(row.r) .. "=" .. tostring(row.p or "") end
+			-- An open row is "=": its role says nothing since 2026.12.11.50
+			for i, row in ipairs(team.rows or {}) do rows[i] = row.p and (tostring(row.r) .. "=" .. tostring(row.p)) or "=" end
 			out[#out + 1] = { id = team.id, n = team.name, r = table.concat(rows, ";") }
 		end
 		return { main = teams.main, list = out }
@@ -1244,7 +1252,10 @@ do
 				what[#what + 1], placesOnly = "added " .. t.n, false
 			else
 				if o.n ~= t.n then what[#what + 1], placesOnly = ("renamed %s to %s"):format(o.n, t.n), false end
-				if o.r ~= t.r then what[#what + 1] = "changed places in " .. t.n end
+				-- Shapes saved before then gave open rows a role
+				local parts = {}
+				for seg in ((o.r or "") .. ";"):gmatch("([^;]*);") do parts[#parts + 1] = seg:find("=$") and "=" or seg end
+				if table.concat(parts, ";") ~= t.r then what[#what + 1] = "changed places in " .. t.n end
 				old[t.id] = nil
 			end
 		end
@@ -1276,6 +1287,8 @@ local function Commit(g)
 	-- Set by our pages; a Recruiter import overrides it right after
 	teams.ui = true
 	teams.by = ns.Me()
+	-- Every change leaves open rows only open, those saved before 2026.12.11.50 too
+	for _, team in ipairs(teams.list) do team.rows = CleanRows(team.rows) end
 	teams.t = math.max(teams.t, g.raid and g.raid.t or 0)
 	Touch(teams)
 	g.raid = nil
@@ -1314,6 +1327,15 @@ local function Bring(row, held)
 	-- Nor does the previous holder's spec
 	if held then row.s, row.sp = {}, nil end
 	if known and known.sp then row.sp, row.s = known.sp, {} end
+	-- Rows have no role of their own: a player coming off the bench is the role of their spec
+	row.r = Store.SpecRole(Store.RowSpec(row)) or "DPS"
+end
+
+-- Tank, Healer or DPS for a spec as this addon spells it; nil for none
+Store.SPEC_ROLE = { Protection = "Tank", ["Feral Tank"] = "Tank", ["Offspec Tank"] = "Off-tank", Holy = "Healer", Discipline = "Healer", Restoration = "Healer" }
+function Store.SpecRole(spec)
+	if type(spec) ~= "string" then return nil end
+	return Store.SPEC_ROLE[spec] or "DPS"
 end
 
 -- Sets the rows and raid name of the viewed team
@@ -1475,10 +1497,12 @@ end
 
 function Store.RaidSpec(i, text)
 	return Edit(function(rows)
-		if not rows[i] then return false end
+		-- An open row has no spec of its own
+		if not rows[i] or not rows[i].p then return false end
 		local row = rows[i]
 		local spec = Trim(text, 16)
 		row.sp, row.s = spec and ns.SpecName(row.pc or (#row.c == 1 and row.c[1]) or nil, spec), {}
+		row.r = Store.SpecRole(row.sp) or row.r
 		Remember(row, true)
 	end)
 end
@@ -1504,7 +1528,8 @@ function Store.PlayerSpec(name, text)
 	for _, team in ipairs(g.teams.list) do
 		for _, row in ipairs(team.rows) do
 			if row.p == name and Store.RowSpec(row) ~= spec then
-				row.sp, row.s = spec, {}
+				-- A new spec is a new role: Fury to Protection is a tank now
+				row.sp, row.s, row.r = spec, {}, Store.SpecRole(spec) or row.r
 				changed = true
 			end
 		end
@@ -1518,7 +1543,7 @@ end
 
 function Store.RaidRole(i, role)
 	return Edit(function(rows)
-		if not rows[i] or not ROLES[role] then return false end
+		if not rows[i] or not rows[i].p or not ROLES[role] then return false end
 		rows[i].r = role
 	end)
 end
@@ -1526,7 +1551,7 @@ end
 function Store.RaidClass(i, class)
 	return Edit(function(rows)
 		local row = rows[i]
-		if not row or type(class) ~= "string" then return false end
+		if not row or not row.p or type(class) ~= "string" then return false end
 		local at
 		for j, have in ipairs(row.c) do
 			if have == class then at = j end
@@ -1548,22 +1573,14 @@ function Store.RaidDrop(from, to)
 	end)
 end
 
--- An open place of the row's role, preferring one that wants the player's class
-local function OpenPlace(rows, row)
-	local class = row.p and row.pc or row.c[1]
-	local any
+-- The first open place: places have no role of their own
+local function OpenPlace(rows)
 	for j, r in ipairs(rows) do
-		if not r.p and r.r == row.r then
-			for _, c in ipairs(r.c) do
-				if c == class then return j end
-			end
-			any = any or j
-		end
+		if not r.p then return j end
 	end
-	return any
 end
 
--- Swaps the place with an open place of its role in the other team
+-- Swaps the place with the first open place in the other team
 function Store.RaidToTeam(i, id)
 	local g = ns.G()
 	if not g or not ns.IsOfficer(ns.Me()) or Store.view == FORTY then return false end
@@ -1572,8 +1589,8 @@ function Store.RaidToTeam(i, id)
 	local there = TeamOf(g.teams, id)
 	if not here or not there or here == there or not here.rows[i] then return false end
 	local row = here.rows[i]
-	local at = OpenPlace(there.rows, row)
-	if not at then return false, ("%s has no open %s place."):format(there.name, row.r) end
+	local at = OpenPlace(there.rows)
+	if not at or not row.p then return false, ("%s has no open place."):format(there.name) end
 	here.rows, there.rows = CleanRows(here.rows), CleanRows(there.rows)
 	here.rows[i], there.rows[at] = there.rows[at], here.rows[i]
 	Commit(g)
@@ -1632,8 +1649,8 @@ function Store.RaidSwap(i, text)
 	if other then
 		if other ~= team then other.rows = CleanRows(other.rows) end
 		local row = other.rows[there]
-		-- Players take their classes and spec along; the role stays with the place
-		for _, key in ipairs({ "p", "pc", "pl", "ld", "c", "s", "sp" }) do here[key], row[key] = row[key], here[key] end
+		-- Players take their role, classes and spec along
+		for _, key in ipairs({ "p", "pc", "pl", "ld", "c", "s", "sp", "r" }) do here[key], row[key] = row[key], here[key] end
 	else
 		local held = here.p ~= nil
 		Remember(here)
@@ -1645,9 +1662,9 @@ function Store.RaidSwap(i, text)
 	return true
 end
 
--- What moves with a player between rows; the role stays with the row. The Edit raid team window names rows
--- by team id and index, whatever team the pages show.
-local CARRIED = { "p", "pc", "pl", "ld", "c", "s", "sp" }
+-- What moves with a player between rows, the role too: a row is only a place. The Edit raid team window
+-- names rows by team id and index, whatever team the pages show.
+local CARRIED = { "p", "pc", "pl", "ld", "c", "s", "sp", "r" }
 
 -- Swaps two rows' players, in one team or two; onto an open row it is a move
 function Store.TeamSwap(fromId, i, toId, j)
@@ -1724,7 +1741,7 @@ function Store.Extra()
 	return 0
 end
 
--- Empties the place but keeps it and its role, so the team keeps its size
+-- Empties the place but keeps it, so the team keeps its size
 function Store.RaidClear(i)
 	return Edit(function(rows)
 		local row = rows[i]
@@ -1734,7 +1751,7 @@ function Store.RaidClear(i)
 	end)
 end
 
--- Clear row for every place; the rows and roles stay
+-- Clear row for every place; the rows stay
 function Store.RaidClearAll()
 	return Edit(function(rows)
 		if #rows == 0 then return false end
@@ -1743,6 +1760,26 @@ function Store.RaidClearAll()
 			row.p, row.pc, row.pl, row.ld, row.sp, row.c, row.s = nil, nil, nil, nil, nil, {}, {}
 		end
 	end)
+end
+
+-- Everyone in every team goes to the bench, so officers can place the teams again from the start.
+-- The teams and their rows stay. Returns how many were benched.
+function Store.BenchAll()
+	local g = ns.G()
+	if not g or not ns.IsOfficer(ns.Me()) then return 0 end
+	Reconcile(g)
+	local n = 0
+	for _, team in ipairs(g.teams.list) do
+		for _, row in ipairs(team.rows) do
+			if row.p then
+				Remember(row)
+				row.p, row.ld = nil, nil
+				n = n + 1
+			end
+		end
+	end
+	if n > 0 then Commit(g) end
+	return n
 end
 
 function Store.RaidMove(i, delta)
