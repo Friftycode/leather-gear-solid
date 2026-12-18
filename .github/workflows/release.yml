@@ -1,11 +1,14 @@
 name: keep-alive release
 
-# A push to main releases when the toc version has no tag yet. A manual run always
-# releases. The daily run releases only after the repo has been idle for 5+ days,
-# so the addon never shows as out of date on CurseForge.
+# A push to main tags the toc version when that tag does not exist yet. CurseForge's
+# packager skips a branch push once the commit is tagged, and uploads the tag push
+# instead. A manual run always releases. The daily run releases only after the repo
+# has been idle for 5+ days, so the addon never shows as out of date on CurseForge.
 on:
   push:
     branches: [main]
+    tags:
+      - "v*"
   schedule:
     - cron: "41 12 * * *"
   workflow_dispatch:
@@ -38,6 +41,16 @@ jobs:
             exit 0
           fi
           if [ "${{ github.event_name }}" = "push" ]; then
+            # A tag push is the CurseForge upload. The tag already exists; that is the point.
+            case "${{ github.ref }}" in
+              refs/tags/*)
+                VERSION="${GITHUB_REF_NAME#v}"
+                echo "Tag push ${GITHUB_REF_NAME}."
+                echo "go=true" >> "$GITHUB_OUTPUT"
+                echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
             VERSION=$(grep -m1 '^## Version:' LeatherGearSolid/LeatherGearSolid.toc | sed 's/^## Version:[[:space:]]*//' | tr -d '\r' | sed 's/[[:space:]]*$//')
             if [ -z "$VERSION" ]; then
               echo "No version in the toc."
@@ -139,7 +152,10 @@ jobs:
             # Push the tag before main. A version-stamp commit then starts a push run that sees the tag and does not release again.
             try git push origin "$TAG"
           fi
-          try git push
+          # A tag checkout is detached. Pushing it would fail before the upload.
+          if [ "$(git rev-parse --abbrev-ref HEAD)" != "HEAD" ]; then
+            try git push
+          fi
 
       - name: Upload to CurseForge
         if: ${{ env.CF_API_KEY != '' }}
