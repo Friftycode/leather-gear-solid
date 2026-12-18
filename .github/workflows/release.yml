@@ -1,8 +1,11 @@
 name: keep-alive release
 
-# Runs daily and releases only when the repo has been idle for 5+ days, so the
-# addon never shows as out of date on CurseForge. A manual run always releases.
+# A push to main releases when the toc version has no tag yet. A manual run always
+# releases. The daily run releases only after the repo has been idle for 5+ days,
+# so the addon never shows as out of date on CurseForge.
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: "41 12 * * *"
   workflow_dispatch:
@@ -23,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       go: ${{ steps.check.outputs.go }}
+      version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +35,25 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "go=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "push" ]; then
+            VERSION=$(grep -m1 '^## Version:' LeatherGearSolid/LeatherGearSolid.toc | sed 's/^## Version:[[:space:]]*//' | tr -d '\r' | sed 's/[[:space:]]*$//')
+            if [ -z "$VERSION" ]; then
+              echo "No version in the toc."
+              echo "go=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git fetch --tags origin
+            TAG="v${VERSION}"
+            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+              echo "Tag ${TAG} already exists."
+              echo "go=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "Releasing ${TAG}."
+              echo "go=true" >> "$GITHUB_OUTPUT"
+              echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+            fi
             exit 0
           fi
           DAYS=$(( ($(date -u +%s) - $(git log -1 --format=%ct)) / 86400 ))
@@ -61,8 +84,15 @@ jobs:
       - name: Resolve version
         id: meta
         run: |
-          VERSION="${{ github.event.inputs.version }}"
-          [ -z "$VERSION" ] && VERSION="$(date -u +%Y.%-m.%-d)"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            VERSION="${{ needs.gate.outputs.version }}"
+            if [ -z "$VERSION" ]; then
+              VERSION=$(grep -m1 '^## Version:' LeatherGearSolid/LeatherGearSolid.toc | sed 's/^## Version:[[:space:]]*//' | tr -d '\r' | sed 's/[[:space:]]*$//')
+            fi
+          else
+            VERSION="${{ github.event.inputs.version }}"
+            [ -z "$VERSION" ] && VERSION="$(date -u +%Y.%-m.%-d)"
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Stamp version, then re-test
@@ -76,15 +106,16 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if ! git diff --quiet; then
             git commit -am "release: ${{ steps.meta.outputs.version }}"
-            git push
           fi
           TAG="v${{ steps.meta.outputs.version }}"
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
             echo "Tag $TAG already on origin."
           else
             git tag -a "$TAG" -m "$TAG"
+            # Push the tag before main. A version-stamp commit then starts a push run that sees the tag and does not release again.
             git push origin "$TAG"
           fi
+          git push
 
       - name: Upload to CurseForge
         if: ${{ env.CF_API_KEY != '' }}
