@@ -107,15 +107,39 @@ jobs:
           if ! git diff --quiet; then
             git commit -am "release: ${{ steps.meta.outputs.version }}"
           fi
+          # A dropped connection to GitHub is not a missing tag. Exit 2 from ls-remote means the tag is absent.
+          try() {
+            n=0
+            until "$@"; do
+              n=$((n+1))
+              if [ "$n" -ge 4 ]; then return 1; fi
+              echo "Command failed ($n), retrying..."
+              sleep $((n*5))
+            done
+          }
+          tag_on_origin() {
+            n=0
+            while true; do
+              set +e
+              git ls-remote --exit-code --tags origin "refs/tags/$1" >/dev/null
+              code=$?
+              set -e
+              if [ "$code" -eq 0 ] || [ "$code" -eq 2 ]; then return "$code"; fi
+              n=$((n+1))
+              if [ "$n" -ge 4 ]; then return "$code"; fi
+              echo "Could not reach origin ($n), retrying..."
+              sleep $((n*5))
+            done
+          }
           TAG="v${{ steps.meta.outputs.version }}"
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+          if tag_on_origin "$TAG"; then
             echo "Tag $TAG already on origin."
           else
             git tag -a "$TAG" -m "$TAG"
             # Push the tag before main. A version-stamp commit then starts a push run that sees the tag and does not release again.
-            git push origin "$TAG"
+            try git push origin "$TAG"
           fi
-          git push
+          try git push
 
       - name: Upload to CurseForge
         if: ${{ env.CF_API_KEY != '' }}
