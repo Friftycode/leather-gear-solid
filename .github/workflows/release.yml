@@ -1,8 +1,8 @@
 name: keep-alive release
 
 # A push to main tags the toc version when that tag does not exist yet, then uploads
-# that tag to CurseForge. A manual run always releases. The daily run releases only
-# after the repo has been idle for 5+ days, so the addon never shows as out of date.
+# it to CurseForge. A manual run always releases. The daily run releases only after
+# the repo has been idle for 5+ days, so the addon never shows as out of date.
 on:
   push:
     branches: [main]
@@ -146,11 +146,10 @@ jobs:
 
       - name: Upload to CurseForge
         if: ${{ env.CF_API_KEY != '' }}
-        uses: BigWigsMods/packager@master
-        env:
-          # The packager skips a branch push once this commit is tagged, so the same
-          # run would not upload. Point it at the tag just created. The zip is still v<version>.
-          GITHUB_REF: refs/tags/v${{ steps.meta.outputs.version }}
-          GITHUB_REF_NAME: v${{ steps.meta.outputs.version }}
-        with:
-          args: "-n :{package-name}-{project-version}.zip"
+        run: |
+          git clone --depth 1 https://github.com/BigWigsMods/packager.git "$RUNNER_TEMP/packager"
+          bash "$RUNNER_TEMP/packager/setup-packager.sh"
+          # Same script as BigWigsMods/packager@master. On a branch push it refuses
+          # to upload once this commit is tagged, which is this run.
+          unset GITHUB_ACTIONS
+          bash "$RUNNER_TEMP/packager/release.sh" -n ":{package-name}-{project-version}.zip"
