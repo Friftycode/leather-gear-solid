@@ -1,14 +1,11 @@
 name: keep-alive release
 
-# A push to main tags the toc version when that tag does not exist yet. CurseForge's
-# packager skips a branch push once the commit is tagged, and uploads the tag push
-# instead. A manual run always releases. The daily run releases only after the repo
-# has been idle for 5+ days, so the addon never shows as out of date on CurseForge.
+# A push to main tags the toc version when that tag does not exist yet, then uploads
+# that tag to CurseForge. A manual run always releases. The daily run releases only
+# after the repo has been idle for 5+ days, so the addon never shows as out of date.
 on:
   push:
     branches: [main]
-    tags:
-      - "v*"
   schedule:
     - cron: "41 12 * * *"
   workflow_dispatch:
@@ -41,16 +38,6 @@ jobs:
             exit 0
           fi
           if [ "${{ github.event_name }}" = "push" ]; then
-            # A tag push is the CurseForge upload. The tag already exists; that is the point.
-            case "${{ github.ref }}" in
-              refs/tags/*)
-                VERSION="${GITHUB_REF_NAME#v}"
-                echo "Tag push ${GITHUB_REF_NAME}."
-                echo "go=true" >> "$GITHUB_OUTPUT"
-                echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-                exit 0
-                ;;
-            esac
             VERSION=$(grep -m1 '^## Version:' LeatherGearSolid/LeatherGearSolid.toc | sed 's/^## Version:[[:space:]]*//' | tr -d '\r' | sed 's/[[:space:]]*$//')
             if [ -z "$VERSION" ]; then
               echo "No version in the toc."
@@ -160,5 +147,10 @@ jobs:
       - name: Upload to CurseForge
         if: ${{ env.CF_API_KEY != '' }}
         uses: BigWigsMods/packager@master
+        env:
+          # The packager skips a branch push once this commit is tagged, so the same
+          # run would not upload. Point it at the tag just created. The zip is still v<version>.
+          GITHUB_REF: refs/tags/v${{ steps.meta.outputs.version }}
+          GITHUB_REF_NAME: v${{ steps.meta.outputs.version }}
         with:
           args: "-n :{package-name}-{project-version}.zip"

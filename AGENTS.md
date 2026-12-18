@@ -14,4 +14,4 @@ Needs Lua 5.1 or LuaJIT.
 
 - Bump `## Version:` in `LeatherGearSolid/LeatherGearSolid.toc` for every code change.
 - Commit and push directly to `main`. Do not open a pull request unless asked.
-- A push to `main` whose `.toc` version has no `v<version>` tag yet is tagged by `.github/workflows/release.yml`, and that tag is what gets published to CurseForge.
+- A push to `main` whose `.toc` version has no `v<version>` tag yet is tagged and published to CurseForge by `.github/workflows/release.yml`.
