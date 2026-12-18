@@ -2776,6 +2776,82 @@ do
 		local sideRows, sideNames = O.ns.TeamEditor.Side()
 		check("edit teams: beside the window, the guild members without a row with their rank from the game", #sideNames > 0 and sideRows[1].who == sideNames[1]
 			and sideRows[1].rank:GetText() == O.ns.roster[sideNames[1]].rank and not SO.PlaceOf(sideNames[1]))
+		-- The bench shows the spec saved on Officers, Members, and showing it changes no role
+		do
+			local function Composition()
+				local parts = {}
+				for _, t in ipairs(SO.Teams()) do
+					for i, row in ipairs(t.rows) do
+						parts[#parts + 1] = table.concat({ tostring(t.id), i, row.p or "", row.r or "", row.rm and "1" or "", row.o or "", SO.RowSpec(row) or "" }, ":")
+					end
+				end
+				table.sort(parts)
+				return table.concat(parts, "|")
+			end
+			local composition = Composition()
+			local benched = sideNames[1]
+			local snap = O.ns.Share.Raider(benched)
+			if snap then snap = { c = snap.c, sp = snap.sp, r = snap.r, o = snap.o } end
+			local class, want = SO.ClassOf(benched), nil
+			for _, s in ipairs(class and O.ns.SPECS[class] or {}) do
+				if SO.SpecRole(s) == "DPS" then want = s break end
+			end
+			local function RowOf(who)
+				for _, r in ipairs(sideRows) do if r.who == who then return r end end
+			end
+			SO.PlayerSpec(benched, want) Run(1)
+			O.ns.Share.SetRaider(benched, snap and snap.c or nil, want, "Healer", snap and snap.o or nil) Run(1)
+			O.ns.TeamEditor.Open() Run(1)
+			local row = RowOf(benched)
+			check("bench: the spec column shows the spec saved for them", want ~= nil and row and row.specName:GetText() == want and row.spec == want and type(row.spec) == "string", want)
+			local kept = O.ns.Share.Raider(benched)
+			check("bench: showing the spec does not change the role saved for them", kept and kept.r == "Healer" and kept.sp == want and SO.PlaceOf(benched) == nil and Composition() == composition)
+			local ordered = true
+			for i = 2, #sideNames do
+				local a, b = sideNames[i - 1], sideNames[i]
+				local ra, rb = O.ns.roster[a].rankIndex or 99, O.ns.roster[b].rankIndex or 99
+				if ra > rb or (ra == rb and a > b) then ordered = false end
+			end
+			check("bench: the spec column does not change the order, rank then name", ordered and sideRows[1].who == sideNames[1])
+			local search = O.ns.benchSearch
+			check("bench: the search names the spec", search and search.hint and search.hint:GetText() == "Search name, rank or spec")
+			if search then search:SetText(want) end
+			local _, found = O.ns.TeamEditor.Side()
+			local seen, stray = false, false
+			for _, n in ipairs(found) do
+				if n == benched then seen = true end
+				local m, sp = O.ns.roster[n], O.ns.Share.SpecOf(n)
+				local q = (want or ""):lower()
+				if not (n:lower():find(q, 1, true) or (m.rank or ""):lower():find(q, 1, true) or (sp or ""):lower():find(q, 1, true)) then stray = true end
+			end
+			check("bench: a search finds the saved spec and nothing else", search ~= nil and seen and not stray and not SO.PlaceOf(benched))
+			if search then search:SetText("") end
+			-- No spec is a dash, and the role saved beside it stays
+			O.ns.Share.SetRaider(benched, snap and snap.c or nil, nil, "Healer", snap and snap.o or nil) Run(1)
+			O.ns.TeamEditor.Open() Run(1)
+			row = RowOf(benched)
+			kept = O.ns.Share.Raider(benched)
+			check("bench: no spec shows a dash and still does not change their role", row and row.specName:GetText() == "-" and row.spec == nil and kept and kept.r == "Healer" and Composition() == composition)
+			O.ns.Share.SetRaider(benched, snap and snap.c or nil, snap and snap.sp or nil, snap and snap.r or nil, snap and snap.o or nil) Run(1)
+			O.ns.TeamEditor.Open() Run(1)
+			check("bench: their spec and the teams are as they were", (O.ns.Share.SpecOf(benched) or nil) == (snap and snap.sp or nil) and Composition() == composition)
+			-- Name, spec, rank and sat out sit in that order and do not overlap
+			local editor = O.ns.TeamEditor.Frame()
+			editor.rect = { l = 0, t = 0, r = editor.w, b = editor.h }
+			row = sideRows[1]
+			local nameR, specR, rankR, outR = Rect(row.name), Rect(row.specName), Rect(row.rank), Rect(row.out)
+			local nameH, specH, rankH, outH = O.ns.TeamEditor.Columns()
+			local nameHR, specHR, rankHR, outHR = Rect(nameH), Rect(specH), Rect(rankH), Rect(outH)
+			local sideR = Rect(row.parent)
+			local function Gap(a, b) return a and b and a.r <= b.l + 0.5 end
+			check("bench: the columns sit name, spec, rank, sat out, inside the panel", nameR and specR and rankR and outR and sideR
+				and nameHR and specHR and rankHR and outHR
+				and Gap(nameR, specR) and Gap(specR, rankR) and Gap(rankR, outR)
+				and nameR.l >= sideR.l - 0.5 and outR.r <= sideR.r + 0.5
+				and math.abs(nameHR.l - nameR.l) < 1 and math.abs(specHR.l - specR.l) < 1 and math.abs(rankHR.l - rankR.l) < 1
+				and math.abs(outHR.r - outR.r) < 1 and specR.r - specR.l >= 100)
+			editor.rect = nil
+		end
 		-- With nobody held, a right-click opens the player's notes
 		local menuFn
 		O.env.MenuUtil = { CreateContextMenu = function(_, fn) menuFn = fn end }

@@ -84,8 +84,16 @@ do
 	local GROUP_H = 24 + 5 * STEP + 10 + BUFF_LINE
 	local BASE, EMPTY, FRIEND, HELD = { 1, 1, 1, 0.06 }, { 0, 0, 0, 0.35 }, { 0.30, 0.85, 0.35, 0.28 }, { 1, 0.82, 0, 0.26 }
 	local win, scroll, content, benchArea, benchAll, search, ghost
-	local SIDE_W, SIDE_ROW = 280, 20
+	local SIDE_W, SIDE_ROW = 420, 20
+	-- A bench row is inset 12px. Name, spec and rank sit in from its left. Sat out stays at the
+	-- panel's right edge, its header 14px in and 48px wide, with a gap so rank text stops short of it.
+	local NAME_X, NAME_W = 4, 140
+	local SPEC_W = 100
+	local SPEC_X = NAME_X + NAME_W + 8
+	local RANK_X = SPEC_X + SPEC_W + 8
+	local RANK_RIGHT = -(14 + 48 + 6 - 12)
 	local side, sideCount, sideRows, sideOffset, sideNames = nil, nil, {}, 0, {}
+	local nameHead, specHead, rankHead, outHead
 	local cards, labels, used, usedLabels = {}, {}, 0, 0
 	local boxes, usedBoxes = {}, 0
 	local held, target, hover
@@ -233,6 +241,7 @@ do
 		GameTooltip:SetText(c.who, ns.ClassColor(c.who))
 		local line = c.row and (c.row.r .. (c.spec and ("  " .. c.spec) or "")) or c.spec
 		if line then GameTooltip:AddLine(line, C.sec[1], C.sec[2], C.sec[3]) end
+		if c.side and not c.spec then GameTooltip:AddLine("No spec", C.muted[1], C.muted[2], C.muted[3]) end
 		if c.row and c.row.o then GameTooltip:AddLine("Can also " .. ROLE_WORD[c.row.o], C.sec[1], C.sec[2], C.sec[3]) end
 		if c.clash then
 			local tone = c.sameRaid and C.bad or C.amber
@@ -479,13 +488,16 @@ do
 		if not side then return end
 		local text = (search:GetText() or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
 		sideNames = {}
-		-- The bench is the raiders without a row; a search finds any guild member
+		-- The bench is the raiders without a row. A search finds any guild member by name, rank or the
+		-- spec saved for them. Order stays rank, then name: the headers are not sort buttons.
 		local benched = 0
 		for name, m in pairs(ns.roster) do
 			local raider = ns.IsRaider(name)
 			if not placedAt[name] then
 				if raider then benched = benched + 1 end
-				if text == "" and raider or text ~= "" and (name:lower():find(text, 1, true) or (m.rank or ""):lower():find(text, 1, true)) then
+				local specFind = Share.SpecOf and Share.SpecOf(name) or nil
+				specFind = specFind and specFind:lower() or ""
+				if text == "" and raider or text ~= "" and (name:lower():find(text, 1, true) or (m.rank or ""):lower():find(text, 1, true) or specFind:find(text, 1, true)) then
 					sideNames[#sideNames + 1] = name
 				end
 			end
@@ -504,7 +516,11 @@ do
 			if name then
 				local m = ns.roster[name]
 				r.class = ClassOf(name)
+				-- The spec officers saved, the same one Officers, Members shows. Read from here only.
 				r.spec = Share.SpecOf and Share.SpecOf(name) or nil
+				r.specName:SetText(r.spec or "-")
+				local specTone = r.spec and C.sec or C.muted
+				r.specName:SetTextColor(specTone[1], specTone[2], specTone[3])
 				r.name:SetText(name)
 				r.name:SetTextColor(ns.ClassColor(name))
 				r.name:SetAlpha(m.online and 1 or 0.55)
@@ -862,17 +878,25 @@ do
 		end)
 		UI.Tip(benchAll, "Move everyone to the bench", "Takes every player off every team, so you can start placing them again.")
 		ns.benchAll = benchAll
-		search = UI.Edit(side, SIDE_W - 33, 22, "Search name or rank", "search")
+		search = UI.Edit(side, SIDE_W - 33, 22, "Search name, rank or spec", "search")
 		search:SetPoint("TOPLEFT", 19, -70)
 		search:HookScript("OnTextChanged", function()
 			sideOffset = 0
 			if win:IsShown() then FillSide() end
 		end)
-		local nameHead = UI.Label(side, "Name")
-		nameHead:SetPoint("TOPLEFT", 16, -102)
-		local rankHead = UI.Label(side, "Rank")
-		rankHead:SetPoint("TOPLEFT", 16 + 142, -102)
-		local outHead = CreateFrame("Frame", nil, side)
+		ns.benchSearch = search
+		nameHead = UI.Label(side, "Name")
+		nameHead:SetPoint("TOPLEFT", 12 + NAME_X, -102)
+		specHead = CreateFrame("Frame", nil, side)
+		specHead:SetSize(SPEC_W, 14)
+		specHead:SetPoint("TOPLEFT", 12 + SPEC_X, -102)
+		local specLabel = UI.Label(specHead, "Spec")
+		specLabel:SetPoint("TOPLEFT", 0, 0)
+		specHead:EnableMouse(true)
+		UI.Tip(specHead, "Spec", "The spec saved for them on Officers, Members. Showing it does not change their role.")
+		rankHead = UI.Label(side, "Rank")
+		rankHead:SetPoint("TOPLEFT", 12 + RANK_X, -102)
+		outHead = CreateFrame("Frame", nil, side)
 		outHead:SetSize(48, 14)
 		outHead:SetPoint("TOPRIGHT", side, "TOPRIGHT", -14, -100)
 		local outLabel = UI.Label(outHead, "Sat out")
@@ -887,12 +911,18 @@ do
 			r:SetPoint("TOPLEFT", 12, -118 - (i - 1) * SIDE_ROW)
 			r.bg = UI.Fill(r, { 1, 1, 1, 0 })
 			r.name = UI.Text(r, "body")
-			r.name:SetPoint("LEFT", 4, 0)
-			r.name:SetWidth(136)
+			r.name:SetPoint("LEFT", NAME_X, 0)
+			r.name:SetWidth(NAME_W)
 			r.name:SetWordWrap(false)
+			-- Wide enough for the longest spec this addon spells, such as Beast Mastery
+			r.specName = UI.Text(r, "small", C.sec)
+			r.specName:SetPoint("LEFT", SPEC_X, 0)
+			r.specName:SetWidth(SPEC_W)
+			r.specName:SetWordWrap(false)
+			r.specName:SetJustifyH("LEFT")
 			r.rank = UI.Text(r, "small", C.sec)
-			r.rank:SetPoint("LEFT", 146, 0)
-			r.rank:SetPoint("RIGHT", -30, 0)
+			r.rank:SetPoint("LEFT", RANK_X, 0)
+			r.rank:SetPoint("RIGHT", RANK_RIGHT, 0)
 			r.rank:SetWordWrap(false)
 			r.out = UI.Text(r, "small", C.muted)
 			r.out:SetPoint("RIGHT", -2, 0)
@@ -979,6 +1009,7 @@ do
 		Drop = Drop,
 		Click = Clicked,
 		Side = function() return sideRows, sideNames end,
+		Columns = function() return nameHead, specHead, rankHead, outHead end,
 		Buffs = function() return buffIcons, usedBuffs end,
 		Tools = function() return teamTools end,
 	}
