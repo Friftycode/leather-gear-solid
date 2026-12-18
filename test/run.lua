@@ -2877,6 +2877,185 @@ do
 		check("roles: an open row takes no role, class or spec", SO.RaidRole(#SO.Team(t1.id).rows + 1, "Tank") == false)
 		check("roles: from the spec, a tank, a healer or damage", SO.SpecRole("Protection") == "Tank" and SO.SpecRole("Feral Tank") == "Tank" and SO.SpecRole("Restoration") == "Healer"
 			and SO.SpecRole("Holy") == "Healer" and SO.SpecRole("Fire") == "DPS" and SO.SpecRole(nil) == nil)
+		do
+			local Comp = O.ns.Comp
+			-- Any role, picked from the icon on the card; what else they can do beside it
+			O.ns.TeamEditor.Open() Run(1)
+			local card
+			for _, c in ipairs(O.ns.TeamEditor.Cards()) do if c.id == t1.id and c.at == i1 then card = c end end
+			local items, menuFn = {}, nil
+			O.env.MenuUtil = { CreateContextMenu = function(_, fn) menuFn = fn end }
+			local function Menu(owner)
+				items, menuFn = {}, nil
+				owner.handlers.OnClick(owner)
+				local root = {}
+				function root:CreateTitle(t) items[#items + 1] = { title = t } end
+				function root:CreateDivider() end
+				function root:CreateRadio(t, sel, fn) items[#items + 1] = { text = t, fn = fn, sel = sel } end
+				function root:CreateButton(t, fn) items[#items + 1] = { text = t, fn = fn } return { CreateButton = function(_, t2, fn2) items[#items + 1] = { text = t2, fn = fn2, sub = true } end } end
+				if menuFn then menuFn(owner, root) end
+				return items
+			end
+			local function Pick(list, text, after)
+				local seen = not after
+				for _, it in ipairs(list) do
+					if it.title == after then seen = true end
+					if seen and it.text == text and it.fn then it.fn() return true end
+				end
+			end
+			check("roles: the card's role icon is shown for a player and opens the roles", card and card.role:IsShown() and #Menu(card.role) > 0)
+			Pick(Menu(card.role), "Healer") Run(1)
+			local row = SO.Team(t1.id).rows[i1]
+			check("roles: an officer makes a player a healer by hand, whatever the spec", row.r == "Healer" and row.rm == true)
+			Pick(Menu(card.role), "Tank", "Can also") Run(1)
+			row = SO.Team(t1.id).rows[i1]
+			check("roles: and marks what else they can do", row.o == "Tank" and row.r == "Healer")
+			Run(30)
+			check("roles: the guild sees both", M.ns.Store.Team(t1.id).rows[i1].r == "Healer" and M.ns.Store.Team(t1.id).rows[i1].o == "Tank")
+			SO.TeamTake(t1.id, i1) Run(1)
+			SO.TeamPut(who, t1.id, i1) Run(1)
+			row = SO.Team(t1.id).rows[i1]
+			check("roles: benched and placed again, the player keeps both", row.r == "Healer" and row.o == "Tank")
+			O.ns.TeamEditor.Open() Run(1)
+			for _, c in ipairs(O.ns.TeamEditor.Cards()) do if c.id == t1.id and c.at == i1 then card = c end end
+			check("roles: the card shows the off-role beside the role", card.off:IsShown())
+			local healers = Comp.Count(SO.Team(t1.id).rows).heal
+			check("roles: counted, never capped", healers >= 1)
+			Pick(Menu(card.role), "Back to what the spec says") Run(1)
+			Pick(Menu(card.role), "Nothing else", "Can also") Run(1)
+			row = SO.Team(t1.id).rows[i1]
+			check("roles: back to the spec, and nothing else", not row.rm and row.o == nil and row.r == (SO.SpecRole(SO.RowSpec(row)) or "DPS"))
+			-- Damage split into melee and ranged by class and spec
+			local n = Comp.Count({ { p = "X1", pc = "Rogue", r = "DPS" }, { p = "X2", pc = "Mage", r = "DPS" }, { p = "X3", pc = "Shaman", r = "DPS" },
+				{ p = "X4", pc = "Paladin", r = "Tank" }, { p = "X5", pc = "Priest", r = "Healer" }, { r = "DPS" } })
+			check("counts: tanks, healers, damage, and melee and ranged where the class says", n.tank == 1 and n.heal == 1 and n.dps == 3 and n.melee == 1 and n.ranged == 1)
+			-- Buffs: a shaman's totems reach the raid in Forever, mana spring only the shaman's group
+			local rows = { { p = "S1", pc = "Shaman" }, { p = "P1", pc = "Priest", sp = "Shadow" }, {}, {}, {}, { p = "W1", pc = "Warrior" } }
+			local raid, g1, g2 = Comp.Buffs(rows, 1, 6, "raid"), Comp.Buffs(rows, 1, 5, "party"), Comp.Buffs(rows, 6, 10, "party")
+			check("buffs: raid buffs and boss debuffs from the team", raid.wf and raid.fort and raid.sunder and raid.weaving and not raid.motw)
+			check("buffs: a party buff only for its group of five", g1.manaspring and g1.ve and not g2.manaspring)
+			check("buffs: every buff has an icon and someone who brings it", (function()
+				for _, e in ipairs(Comp.BUFFS) do if type(e.icon) ~= "string" or #e.by == 0 or not (e.kind == "raid" or e.kind == "party" or e.kind == "debuff") then return false end end
+				return #Comp.BUFFS > 20
+			end)())
+			local icons, shown = O.ns.TeamEditor.Buffs()
+			check("buffs: each team shows them in the window", shown >= #Comp.BUFFS - 10)
+			-- Invite: four at once in a party, the rest once it is a raid
+			local invited, converted = {}, 0
+			local savedInvite = O.ns.UI.Invite
+			O.ns.UI.Invite = function(name) invited[#invited + 1] = name end
+			O.env.C_PartyInfo = { ConvertToRaid = function() converted = converted + 1 end }
+			local inv = {}
+			for k = 1, 7 do inv[k] = { p = "Outsider " .. k } end
+			local count = Comp.Invite(inv)
+			check("invite: the first four go out at once", count == 7 and #invited == 4)
+			O.env.IsInGroup, O.env.GetNumGroupMembers, O.env.UnitIsGroupLeader = function() return true end, function() return 2 end, function() return true end
+			Run(2)
+			check("invite: a party with someone in it becomes a raid", converted >= 1)
+			O.env.IsInRaid = function() return true end
+			Run(2)
+			check("invite: then the rest are invited", #invited == 7)
+			O.env.UnitIsGroupLeader = function() return false end
+			O.env.UnitIsGroupAssistant = function() return false end
+			local none, why = Comp.Invite(inv)
+			check("invite: only the leader or an assistant", none == nil and why:find("leader") ~= nil)
+			O.ns.UI.Invite = savedInvite
+			-- Sort: each moves to the group of their place, swapping with whoever does not belong there
+			local raidList = {}
+			local function Member(name, group) raidList[#raidList + 1] = { name = name, group = group } end
+			for k = 1, 5 do Member("Filler " .. k, 1) end
+			Member("Alpha", 2) Member("Beta", 3)
+			O.env.GetNumGroupMembers = function() return #raidList end
+			O.env.UnitIsGroupLeader = function() return true end
+			local savedName = O.env.UnitName
+			O.env.UnitName = function(unit)
+				local k = tonumber(tostring(unit):match("^raid(%d+)$"))
+				if k and raidList[k] then return raidList[k].name end
+				return savedName(unit)
+			end
+			O.env.GetRaidRosterInfo = function(k) return raidList[k] and raidList[k].name, 0, raidList[k] and raidList[k].group end
+			O.env.SetRaidSubgroup = function(k, gr) raidList[k].group = gr end
+			O.env.SwapRaidSubgroup = function(a1, b1) raidList[a1].group, raidList[b1].group = raidList[b1].group, raidList[a1].group end
+			local plan = { { p = "Alpha" }, { p = "Beta" }, {}, {}, {}, { p = "Filler 1" } }
+			local doneOk
+			check("sort: it starts in a raid, for the leader", Comp.Sort(plan, function(ok) doneOk = ok end) == true)
+			Run(10)
+			local where = {}
+			for _, m in ipairs(raidList) do where[m.name] = m.group end
+			check("sort: everyone ends in the group of their place", doneOk == true and where.Alpha == 1 and where.Beta == 1 and where["Filler 1"] == 2)
+			O.env.InCombatLockdown = function() return true end
+			local notNow, whyNot = Comp.Sort(plan)
+			check("sort: never in combat", notNow == nil and whyNot:find("combat") ~= nil)
+			O.env.InCombatLockdown = nil
+			O.env.UnitName, O.env.GetRaidRosterInfo, O.env.SetRaidSubgroup, O.env.SwapRaidSubgroup = savedName, nil, nil, nil
+			O.env.IsInGroup, O.env.IsInRaid, O.env.GetNumGroupMembers = function() return false end, function() return false end, function() return 0 end
+			O.env.UnitIsGroupLeader, O.env.UnitIsGroupAssistant, O.env.C_PartyInfo = nil, nil, nil
+			-- Setups: saved, loaded back, deleted
+			check("setups: an officer saves a team as a setup", SO.SaveLayout(t1.id, "Test setup") == true and SO.Layouts()[1].name == "Test setup")
+			SO.TeamTake(t1.id, i1) Run(1)
+			check("setups: and loads it back", SO.LoadLayout(t1.id, "Test setup") == true and SO.Team(t1.id).rows[i1].p == who)
+			local setupsBtn = O.ns.TeamEditor.Tools()[1].setups
+			local menu = Menu(setupsBtn)
+			local saveItem, loadItem
+			for _, it in ipairs(menu) do
+				if it.text == "Save as a setup ..." then saveItem = it end
+				if it.text and it.text:find("^Test setup") then loadItem = it end
+			end
+			check("setups: the team's Setups button offers to save and to load", saveItem ~= nil and loadItem ~= nil)
+			-- Earlier days: the team as it was, kept as it changes
+			local hist = O.ns.G().teamHistory[tostring(t1.id)]
+			if hist and hist[1] then hist[1].t = O.env.GetServerTime() - 2 * 86400 end
+			check("history: the team as it is now is no earlier day", #SO.History(t1.id) == 0)
+			SO.TeamTake(t1.id, i1) Run(1)
+			local earlier = SO.History(t1.id)
+			check("history: the team as it was on an earlier day can be put back", #earlier == 1 and SO.LoadHistory(t1.id, earlier[1].at) == true and SO.Team(t1.id).rows[i1].p == who)
+			SO.LoadLayout(t1.id, "Test setup") Run(1)
+			-- Split: half to a new team, each with its share
+			if #SO.Teams() >= SO.MAX_TEAMS then
+				local full, whyFull = SO.SplitTeam(t1.id)
+				check("split: not with five teams already", full == false and whyFull:find("5 teams") ~= nil)
+				SO.TeamRemove(id2) Run(1)
+			end
+			-- A few guild members more on the team to split
+			local added = 0
+			for name in pairs(O.ns.roster) do
+				if added < 5 and not SO.PlaceOf(name) then
+					local open
+					for k, r2 in ipairs(SO.Team(t1.id).rows) do if not r2.p and not open then open = k end end
+					if open and SO.TeamPut(name, t1.id, open) then added = added + 1 end
+				end
+			end
+			Run(1)
+			local before = 0
+			for _, r2 in ipairs(SO.Team(t1.id).rows) do if r2.p then before = before + 1 end end
+			local newId = SO.SplitTeam(t1.id) Run(1)
+			local a2, b2 = 0, 0
+			for _, r2 in ipairs(SO.Team(t1.id).rows) do if r2.p then a2 = a2 + 1 end end
+			for _, r2 in ipairs(newId and SO.Team(newId).rows or {}) do if r2.p then b2 = b2 + 1 end end
+			check("split: half the players go to a new team of the same size", newId and a2 + b2 == before and math.abs(a2 - b2) <= 1 and #SO.Team(newId).rows == #SO.Team(t1.id).rows, a2 .. "/" .. b2)
+			if newId then SO.TeamRemove(newId) Run(1) end
+			SO.LoadLayout(t1.id, "Test setup") Run(1)
+			check("setups: deleted", SO.DeleteLayout("Test setup") == true and #SO.Layouts() == 0)
+			-- The same character in two teams is marked
+			local second = O.ns.G().teams.list[2]
+			local savedP = second and second.rows[1].p
+			if second then second.rows[1].p = who end
+			O.ns.TeamEditor.Open() Run(1)
+			local marked
+			for _, c in ipairs(O.ns.TeamEditor.Cards()) do if c.who == who and c.clash then marked = c end end
+			check("clash: a player in two teams is marked, with the other team", marked ~= nil and marked.num:GetText():find("!") ~= nil)
+			if second then second.rows[1].p = savedP end
+			-- Sat out: said yes, attendance taken, not there
+			local g = O.ns.G()
+			g.events = g.events or {}
+			g.events["sat-1"] = { id = "sat-1", t = O.env.GetServerTime(), by = O.ns.Me(), at = O.env.GetServerTime() - 86400, name = "Raid", came = { "Somebody Else" } }
+			g.signups = g.signups or {}
+			g.signups["sat-1/" .. who] = { n = who, e = "sat-1", s = "yes", at = O.env.GetServerTime() - 86400 }
+			local out, yes = O.ns.Share.SatOut(who)
+			check("bench: a raider who said yes and was not there sat out", out == 1 and yes == 1)
+			g.events["sat-1"], g.signups["sat-1/" .. who] = nil, nil
+			O.env.MenuUtil = nil
+		end
 		win:Hide()
 		SO.TeamRemove(id2) Run(1)
 		O.ns.Share.SetFriends(who, "") Run(1)

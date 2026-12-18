@@ -806,21 +806,26 @@ end
 
 -- Raiders
 -- Class and spec officers set for a player, kept by name so they follow the player to any place.
--- Class is kept only for names outside the guild; the game knows guild members' classes.
+-- Class is kept only for names outside the guild; the game knows guild members' classes. r: a role an
+-- officer gave other than the spec's; o: what else the player can do (both since 2026.12.11.51).
 
+Share.ROLE_OK = { Tank = true, ["Off-tank"] = true, Healer = true, DPS = true }
 Define({
 	key = "R", field = "raiders", signal = "RAID", officer = true, expires = true,
 	live = function(_, r) return r.t > ns.Now() - 180 * DAY end,
+	-- An older officer's copy of the same record lacks the role fields: ours, with them, is fuller
+	fuller = function(have, rec) return (have.r == nil and rec.r ~= nil) or (have.o == nil and rec.o ~= nil) end,
 	clean = function(_, r, sender)
 		if not Said(r.by, sender) or not Named(r.id) then return nil end
-		return { by = Store.Name(r.by), c = Text(r.c, 20), sp = Text(r.sp, 16) }
+		return { by = Store.Name(r.by), c = Text(r.c, 20), sp = Text(r.sp, 16),
+			r = Share.ROLE_OK[r.r] and r.r or nil, o = Share.ROLE_OK[r.o] and r.o or nil }
 	end,
 })
 
 function Share.Raider(name)
 	local g = ns.G()
 	local r = g and g.raiders and g.raiders[name]
-	if r and (r.c or r.sp) and kinds.R.live(g, r) then return r end
+	if r and (r.c or r.sp or r.r or r.o) and kinds.R.live(g, r) then return r end
 end
 
 -- The spec officers set: from the player's raid team place, else the one kept by name
@@ -834,15 +839,32 @@ function Share.SpecOf(name)
 end
 
 -- Written only when it changes something
-function Share.SetRaider(name, class, spec)
+function Share.SetRaider(name, class, spec, role, off)
 	local g, me = ns.G(), ns.Me()
 	if not g or not ns.IsOfficer(me) or not Named(name) then return false end
 	class, spec = Text(class, 20), Text(spec, 16)
 	spec = spec and ns.SpecName(class or (ns.roster[name] and ns.roster[name].class), spec)
+	role, off = Share.ROLE_OK[role] and role or nil, Share.ROLE_OK[off] and off or nil
 	local have = Records(g, kinds.R)[name]
-	if (have and have.c or nil) == class and (have and have.sp or nil) == spec then return true end
-	Put("R", name, { by = me, c = class, sp = spec })
+	if (have and have.c or nil) == class and (have and have.sp or nil) == spec and (have and have.r or nil) == role and (have and have.o or nil) == off then return true end
+	Put("R", name, { by = me, c = class, sp = spec, r = role, o = off })
 	return true
+end
+
+-- Raid nights a raider said yes to and sat out: attendance was taken and they were not in it. For the
+-- officers, so the bench is shared fairly. Returns sat out, and of how many nights they said yes to.
+function Share.SatOut(name)
+	local g, out, yes = ns.G(), 0, 0
+	if not g then return 0, 0 end
+	for id, r in pairs(Live(g, kinds.E)) do
+		if not r.x and r.came and Share.Answer(id, name) == "yes" then
+			yes = yes + 1
+			local there = false
+			for _, who in ipairs(r.came) do there = there or who == name end
+			if not there then out = out + 1 end
+		end
+	end
+	return out, yes
 end
 
 -- Raid nights and signups

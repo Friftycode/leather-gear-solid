@@ -936,10 +936,13 @@ local function CleanRows(rows)
 		if not p then classes, specs = {}, {} end
 		local sp = p and Trim(Store.RowSpec({ pc = pc, c = classes, s = specs, sp = Trim(row.sp, 16) }), 16) or nil
 		-- DPS is also what an open row said before, so a player an older version put on one is the role of
-		-- their spec; a tank or healer role an officer gave stays
+		-- their spec. A role an officer set by hand (rm) stays, DPS too, and so does a tank or healer role.
+		local rm = p and row.rm == true and ROLES[row.r] and true or nil
 		out[i] = {
-			r = p and (ROLES[row.r] and row.r ~= "DPS" and row.r or Store.SpecRole(sp)) or "DPS", c = classes, s = specs,
+			r = p and (rm and row.r or ROLES[row.r] and row.r ~= "DPS" and row.r or Store.SpecRole(sp)) or "DPS", rm = rm, c = classes, s = specs,
 			p = p, pc = p and pc or nil, sp = sp,
+			-- What else the player can do, such as a feral who can tank: shown, never counted
+			o = p and ROLES[row.o] and row.o or nil,
 			pl = p and type(row.pl) == "number" and row.pl or nil,
 			ld = row.ld == true and p ~= nil or nil,
 		}
@@ -1239,6 +1242,7 @@ do
 	function Store.NoteTeams(g)
 		local teams = g and g.teams
 		if not teams then return end
+		Store.KeepHistory(g)
 		local now, was = Shape(teams), g.teamSeen
 		g.teamSeen = now
 		if type(was) ~= "table" or type(was.list) ~= "table" then return end
@@ -1308,7 +1312,9 @@ local function Remember(row, set)
 	local spec = Store.RowSpec(row)
 	-- Leaving a place with no spec keeps the known one; only an officer clearing it forgets it
 	if not spec and not set then spec = known and known.sp or nil end
-	ns.Share.SetRaider(row.p, class, spec)
+	-- A role is kept only when an officer set it otherwise than the spec says
+	local role = (row.rm or row.r ~= (Store.SpecRole(spec) or "DPS")) and row.r or nil
+	ns.Share.SetRaider(row.p, class, spec, role, row.o)
 end
 
 local function Bring(row, held)
@@ -1327,8 +1333,11 @@ local function Bring(row, held)
 	-- Nor does the previous holder's spec
 	if held then row.s, row.sp = {}, nil end
 	if known and known.sp then row.sp, row.s = known.sp, {} end
-	-- Rows have no role of their own: a player coming off the bench is the role of their spec
-	row.r = Store.SpecRole(Store.RowSpec(row)) or "DPS"
+	-- Rows have no role of their own: a player coming off the bench is the role an officer gave them,
+	-- else that of their spec
+	row.r = known and known.r or Store.SpecRole(Store.RowSpec(row)) or "DPS"
+	row.rm = known and known.r and true or nil
+	row.o = known and known.o or nil
 end
 
 -- Tank, Healer or DPS for a spec as this addon spells it; nil for none
@@ -1503,6 +1512,7 @@ function Store.RaidSpec(i, text)
 		local spec = Trim(text, 16)
 		row.sp, row.s = spec and ns.SpecName(row.pc or (#row.c == 1 and row.c[1]) or nil, spec), {}
 		row.r = Store.SpecRole(row.sp) or row.r
+		row.rm = nil
 		Remember(row, true)
 	end)
 end
@@ -1529,7 +1539,7 @@ function Store.PlayerSpec(name, text)
 		for _, row in ipairs(team.rows) do
 			if row.p == name and Store.RowSpec(row) ~= spec then
 				-- A new spec is a new role: Fury to Protection is a tank now
-				row.sp, row.s, row.r = spec, {}, Store.SpecRole(spec) or row.r
+				row.sp, row.s, row.r, row.rm = spec, {}, Store.SpecRole(spec) or row.r, nil
 				changed = true
 			end
 		end
@@ -1537,14 +1547,17 @@ function Store.PlayerSpec(name, text)
 	if changed then Commit(g) end
 	-- A member's class comes from the game; an outsider keeps the one stored
 	local m, known = ns.roster[name], ns.Share.Raider(name)
-	ns.Share.SetRaider(name, not (m and m.class) and known and known.c or nil, spec)
+	-- A new spec is a new role, so a role set by hand before goes; the same spec typed again keeps it,
+	-- and what else they can do stays
+	local same = known and known.sp ~= nil and known.sp == spec
+	ns.Share.SetRaider(name, not (m and m.class) and known and known.c or nil, spec, same and known.r or nil, known and known.o or nil)
 	return true
 end
 
 function Store.RaidRole(i, role)
 	return Edit(function(rows)
 		if not rows[i] or not rows[i].p or not ROLES[role] then return false end
-		rows[i].r = role
+		rows[i].r, rows[i].rm = role, true
 	end)
 end
 
@@ -1650,7 +1663,7 @@ function Store.RaidSwap(i, text)
 		if other ~= team then other.rows = CleanRows(other.rows) end
 		local row = other.rows[there]
 		-- Players take their role, classes and spec along
-		for _, key in ipairs({ "p", "pc", "pl", "ld", "c", "s", "sp", "r" }) do here[key], row[key] = row[key], here[key] end
+		for _, key in ipairs({ "p", "pc", "pl", "ld", "c", "s", "sp", "r", "rm", "o" }) do here[key], row[key] = row[key], here[key] end
 	else
 		local held = here.p ~= nil
 		Remember(here)
@@ -1664,7 +1677,7 @@ end
 
 -- What moves with a player between rows, the role too: a row is only a place. The Edit raid team window
 -- names rows by team id and index, whatever team the pages show.
-local CARRIED = { "p", "pc", "pl", "ld", "c", "s", "sp", "r" }
+local CARRIED = { "p", "pc", "pl", "ld", "c", "s", "sp", "r", "rm", "o" }
 
 -- Swaps two rows' players, in one team or two; onto an open row it is a move
 function Store.TeamSwap(fromId, i, toId, j)
@@ -1780,6 +1793,234 @@ function Store.BenchAll()
 	end
 	if n > 0 then Commit(g) end
 	return n
+end
+
+-- Team tools: roles, saved setups, earlier days and an even split. In a block of its own, as the file is
+-- at the most locals Lua allows.
+do
+	-- A player's role and what else they can do, set from Edit raid teams; kept by name for their next place.
+	-- role nil keeps it; off false clears it.
+	function Store.SetRole(id, j, role, off)
+		local g = ns.G()
+		if not g or not ns.IsOfficer(ns.Me()) then return false end
+		Reconcile(g)
+		local team = TeamOf(g.teams, id)
+		local row = team and team.rows[j]
+		if not row or not row.p or (role ~= nil and role ~= "spec" and not ROLES[role]) or (off and not ROLES[off]) then return false end
+		team.rows = CleanRows(team.rows)
+		row = team.rows[j]
+		-- "spec": back to the role the spec says
+		if role == "spec" then
+			row.r, row.rm = Store.SpecRole(Store.RowSpec(row)) or "DPS", nil
+		elseif role then
+			row.r, row.rm = role, true
+		end
+		if off ~= nil then row.o = off or nil end
+		if row.o == row.r then row.o = nil end
+		Remember(row, true)
+		Commit(g)
+		return true
+	end
+
+	-- Setups an officer saved by name, kept on this computer: the rows of one team with their players
+	local LAYOUT_MAX, LAYOUT_KEYS = 20, { "p", "pc", "pl", "ld", "c", "s", "sp", "r", "rm", "o" }
+	local function CopyRows(rows)
+		local out = {}
+		for i, row in ipairs(rows or {}) do
+			local copy = {}
+			for _, key in ipairs(LAYOUT_KEYS) do
+				local v = row[key]
+				if type(v) == "table" then
+					local t = {}
+					for k, x in pairs(v) do t[k] = x end
+					v = t
+				end
+				copy[key] = v
+			end
+			out[i] = copy
+		end
+		return out
+	end
+	Store.CopyRows = CopyRows
+
+	function Store.Layouts()
+		local g = ns.G()
+		local list = {}
+		for name, l in pairs(g and type(g.layouts) == "table" and g.layouts or {}) do
+			if type(l) == "table" and type(l.rows) == "table" then list[#list + 1] = { name = name, t = l.t or 0, size = #l.rows, team = l.team } end
+		end
+		table.sort(list, function(a, b) return a.t > b.t end)
+		return list
+	end
+
+	function Store.SaveLayout(id, name)
+		local g = ns.G()
+		name = Trim(name, 32)
+		if not g or not name or not ns.IsOfficer(ns.Me()) then return false end
+		Reconcile(g)
+		local team = TeamOf(g.teams, id)
+		if not team then return false end
+		g.layouts = type(g.layouts) == "table" and g.layouts or {}
+		g.layouts[name] = { t = ns.Now(), team = team.name, rows = CopyRows(team.rows) }
+		local list = Store.Layouts()
+		for i = LAYOUT_MAX + 1, #list do g.layouts[list[i].name] = nil end
+		return true
+	end
+
+	function Store.DeleteLayout(name)
+		local g = ns.G()
+		if not g or type(g.layouts) ~= "table" or not g.layouts[name] then return false end
+		g.layouts[name] = nil
+		return true
+	end
+
+	-- Puts saved rows into a team: the team takes their size, and a player placed in another team leaves it
+	local function PutRows(g, team, rows)
+		rows = CleanRows(CopyRows(rows))
+		if #rows == 0 then return false end
+		local coming = {}
+		for _, row in ipairs(rows) do if row.p then coming[row.p] = true end end
+		for _, row in ipairs(team.rows) do
+			if row.p and not coming[row.p] then Remember(row) end
+		end
+		for _, other in ipairs(g.teams.list) do
+			if other ~= team then
+				other.rows = CleanRows(other.rows)
+				for _, row in ipairs(other.rows) do
+					if row.p and coming[row.p] then row.p = nil end
+				end
+			end
+		end
+		team.rows = rows
+		-- A forty one of whose teams changed size is no forty any more
+		KeepView(g)
+		Commit(g)
+		return true
+	end
+
+	function Store.LoadLayout(id, name)
+		local g = ns.G()
+		if not g or not ns.IsOfficer(ns.Me()) or type(g.layouts) ~= "table" or not g.layouts[name] then return false end
+		Reconcile(g)
+		local team = TeamOf(g.teams, id)
+		if not team then return false end
+		return PutRows(g, team, g.layouts[name].rows)
+	end
+
+	-- Each team as it was on earlier days, newest first: kept whenever this addon sees a change, one a day
+	local HISTORY_DAYS = 10
+	function Store.KeepHistory(g)
+		local teams = g and g.teams
+		if not teams or (teams.t or 0) == 0 then return end
+		g.teamHistory = type(g.teamHistory) == "table" and g.teamHistory or {}
+		for _, team in ipairs(teams.list) do
+			local key = tostring(team.id)
+			local list = type(g.teamHistory[key]) == "table" and g.teamHistory[key] or {}
+			g.teamHistory[key] = list
+			local any = false
+			for _, row in ipairs(team.rows) do any = any or row.p ~= nil end
+			if any then
+				-- One a calendar day: the day's last
+				local entry = { t = teams.t, name = team.name, rows = CopyRows(team.rows) }
+				if list[1] and date("%Y-%m-%d", list[1].t or 0) == date("%Y-%m-%d", teams.t) then list[1] = entry else table.insert(list, 1, entry) end
+				while #list > HISTORY_DAYS do table.remove(list) end
+			end
+		end
+	end
+
+	local function Shape(rows)
+		local out = {}
+		for i, row in ipairs(rows or {}) do out[i] = (row.p or "") .. "/" .. tostring(row.r) end
+		return table.concat(out, ";")
+	end
+
+	-- Earlier days only, and none that is the team as it is now. at: the entry's stamp, to load it by.
+	function Store.History(id)
+		local g = ns.G()
+		local list = g and type(g.teamHistory) == "table" and g.teamHistory[tostring(id)] or {}
+		local team = g and g.teams and TeamOf(g.teams, id)
+		local now, today = team and Shape(team.rows), date("%Y-%m-%d", ns.Now())
+		local out = {}
+		for _, e in ipairs(list) do
+			if type(e) == "table" and type(e.rows) == "table" and date("%Y-%m-%d", e.t or 0) ~= today and Shape(e.rows) ~= now then
+				out[#out + 1] = { at = e.t, t = e.t, name = e.name, size = #e.rows }
+			end
+		end
+		return out
+	end
+
+	function Store.LoadHistory(id, at)
+		local g = ns.G()
+		if not g or not ns.IsOfficer(ns.Me()) or type(g.teamHistory) ~= "table" then return false end
+		Reconcile(g)
+		local team = TeamOf(g.teams, id)
+		local entry
+		for _, e in ipairs(team and g.teamHistory[tostring(id)] or {}) do
+			if e.t == at then entry = e end
+		end
+		if not entry then return false end
+		return PutRows(g, team, entry.rows)
+	end
+
+	-- Damage players by where they stand, for counts and an even split
+	local MELEE = { Warrior = true, Rogue = true, ["Paladin:Retribution"] = true, ["Shaman:Enhancement"] = true, ["Druid:Feral"] = true }
+	local RANGED = { Mage = true, Warlock = true, Hunter = true, ["Priest:Shadow"] = true, ["Shaman:Elemental"] = true, ["Druid:Balance"] = true }
+	-- "melee", "ranged" or nil when the spec does not say
+	function Store.Reach(class, spec)
+		if not class then return nil end
+		if MELEE[class] or (spec and MELEE[class .. ":" .. spec]) then return "melee" end
+		if RANGED[class] or (spec and RANGED[class .. ":" .. spec]) then return "ranged" end
+		return nil
+	end
+
+	-- A team split in two of the same size, each with its share of tanks, healers, melee and ranged and of
+	-- each class: the second is a new team. Returns its id.
+	function Store.SplitTeam(id)
+		local g = ns.G()
+		if not g or not ns.IsOfficer(ns.Me()) then return false end
+		Reconcile(g)
+		local team = TeamOf(g.teams, id)
+		if not team then return false end
+		if #g.teams.list >= MAX_TEAMS then return false, "There are already " .. MAX_TEAMS .. " teams." end
+		local players = {}
+		for _, row in ipairs(CleanRows(team.rows)) do if row.p then players[#players + 1] = row end end
+		if #players < 2 then return false, team.name .. " has fewer than two players." end
+		local ORDER = { Tank = 1, ["Off-tank"] = 2, Healer = 3 }
+		local function Rank(row)
+			local class = Store.ClassOf(row.p) or row.pc or ""
+			local reach = Store.Reach(class, Store.RowSpec(row))
+			return ORDER[row.r] or (reach == "melee" and 4 or reach == "ranged" and 5 or 6), class
+		end
+		table.sort(players, function(a, b)
+			local ra, ca = Rank(a)
+			local rb, cb = Rank(b)
+			if ra ~= rb then return ra < rb end
+			if ca ~= cb then return ca < cb end
+			return a.p < b.p
+		end)
+		-- Dealt A B B A, so neither side always gets the first of each kind
+		local sides = { {}, {} }
+		for k, row in ipairs(players) do
+			local side = ((k - 1) % 4 == 0 or (k - 1) % 4 == 3) and 1 or 2
+			table.insert(sides[side], row)
+		end
+		local size = #team.rows
+		local newId = Store.TeamAdd(size)
+		if not newId then return false end
+		local other = TeamOf(g.teams, newId)
+		other.name = Cut(team.name, 12) .. " B"
+		local function Fill(t, list)
+			local rows = {}
+			for i = 1, size do rows[i] = list[i] or { r = "DPS", c = {}, s = {} } end
+			t.rows = CleanRows(rows)
+		end
+		Fill(team, sides[1])
+		Fill(other, sides[2])
+		Store.view = id
+		Commit(g)
+		return newId
+	end
+
 end
 
 function Store.RaidMove(i, delta)

@@ -16,6 +16,7 @@ Open it with `/lgs`, the minimap button or a key you set under Settings.
 
 **Raids**
 - Raid teams of 10, 20 and 40 with roles, specs and raid leads. Each player's line shows which raids they are already saved to.
+- As many tanks, healers and damage dealers as you like: a role comes from the spec and an officer can change it, along with what else a player can do. Teams count tanks, healers, melee and ranged.
 - Raid nights with sign-ups and attendance.
 - Gear check: item level, empty slots, missing enchants and the Onyxia key.
 - Raid logs: each pull read from the game's own damage meter and shared with the guild, one log per raid group. Damage (on bosses or by enemy too), healing, damage taken, per second figures, deaths with their last hits, dispels, interrupts, each player's abilities, and a short account of each wipe.
@@ -36,6 +37,7 @@ Open it with `/lgs`, the minimap button or a key you set under Settings.
 
 **Officers**
 - Team setup, raid night planning, notices, polls and secret notes on players.
+- In Edit raid teams: invite a team, sort the raid into its groups, see which raid buffs, boss debuffs and party buffs the team brings, save and load setups or go back to an earlier day, split a team evenly in two, and see who sat out the most nights. A player in two teams is marked.
 - Set each member's spec, pick the loot system, lock the wishlists or reserves and hand out loot from the drop list. Rolls are read from chat, with SR+ points added.
 - Delete a raid log, one pull or its trash for the whole guild.
 - Export the member list for a spreadsheet, filter it by guild rank, and set raid friends from it, with a search by name.

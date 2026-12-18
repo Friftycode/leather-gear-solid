@@ -6,7 +6,7 @@ Open it with /lgs, the minimap button or a key you choose under Settings. Only y
 
 ## Raids
 
-- Raid teams of 10, 20 and 40, with every place's role, class, spec and player, and the raids each player is already saved to.
+- Raid teams of 10, 20 and 40, with every player's role, class and spec, and the raids each player is already saved to. Any number of tanks, healers and damage dealers: counted, never capped.
 - Raid nights with a start and end time, sign-ups and attendance. Only your own addon can answer for you.
 - Gear check with item level, missing enchants, an Armory link and where each raider's Onyxia key is.
 - Raid logs: every pull is recorded from the game's own damage meter and shared with the guild, one log per raid group, so four 10-man groups are four logs. See damage (all of it, on bosses only, or by enemy), healing and damage taken, each per second too, deaths with their last hits, dispels and interrupts, a table of every player, each player's abilities, and what went wrong on a wipe.
@@ -33,6 +33,7 @@ Open it with /lgs, the minimap button or a key you choose under Settings. Only y
 ## Officers
 
 - Set up the teams and each member's spec, plan raid nights, post notices and polls, and keep private notes on players.
+- Edit raid teams: click a player's role icon to make them a tank, off-tank, healer or damage dealer and mark what else they can do. Invite a team with one click, sort the raid into its groups, check the raid buffs, boss debuffs and party buffs the team brings in WoW: Forever, save and load setups, put a team back as it was on an earlier day, split a team evenly in two, and see how many nights each benched raider sat out.
 - Post a notice as an alert and every member sees it once, including those who log in later.
 - Pick the loot system, the number of reserves and SR+ points. Lock the wishlists or reserves by hand or at a set time, and change the tie rule for the whole guild at once.
 - Delete a raid log, a single pull or its trash, for the whole guild.

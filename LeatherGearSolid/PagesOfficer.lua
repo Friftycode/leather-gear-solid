@@ -79,7 +79,9 @@ do
 	local COLS, CARD_W, CARD_H, GAP, STEP = 4, 228, 30, 14, 36
 	local PAD_IN = 16
 	local INNER_W = COLS * CARD_W + (COLS - 1) * GAP + 2 * PAD_IN
-	local GROUP_H = 24 + 5 * STEP + 10
+	-- A group: its heading, five cards and a line for the party's buffs
+	local BUFF_LINE = 18
+	local GROUP_H = 24 + 5 * STEP + 10 + BUFF_LINE
 	local BASE, EMPTY, FRIEND, HELD = { 1, 1, 1, 0.06 }, { 0, 0, 0, 0.35 }, { 0.30, 0.85, 0.35, 0.28 }, { 1, 0.82, 0, 0.26 }
 	local win, scroll, content, benchArea, benchAll, search, ghost
 	local SIDE_W, SIDE_ROW = 280, 20
@@ -87,11 +89,26 @@ do
 	local cards, labels, used, usedLabels = {}, {}, 0, 0
 	local boxes, usedBoxes = {}, 0
 	local held, target, hover
-	local friends, placedAt = {}, {}
-	local Build, Paint
+	local friends, placedAt, clashes = {}, {}, {}
+	local buffIcons, usedBuffs, teamTools = {}, 0, {}
+	local Build, Paint, RoleMenu
 
 	local ROLE_ICON = "|TInterface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES:14:14:0:0:64:64:%s|t"
 	local TANK_ICON, HEAL_ICON, DPS_ICON = ROLE_ICON:format("0:19:22:41"), ROLE_ICON:format("20:39:1:20"), ROLE_ICON:format("20:39:22:41")
+
+	-- The game's role icons; an off-tank is a tank's shield in the off-tank colour
+	local ROLE_FILE = "Interface\\LFGFrame\\UI-LFG-ICON-PORTRAITROLES"
+	local ROLE_COORDS = { Tank = { 0, 19 / 64, 22 / 64, 41 / 64 }, Healer = { 20 / 64, 39 / 64, 1 / 64, 20 / 64 }, DPS = { 20 / 64, 39 / 64, 22 / 64, 41 / 64 } }
+	ROLE_COORDS["Off-tank"] = ROLE_COORDS.Tank
+	local ROLE_WORD = { Tank = "tank", ["Off-tank"] = "off-tank", Healer = "heal", DPS = "do damage" }
+	local function RoleTexture(tex, role)
+		local coords = ROLE_COORDS[role]
+		if not coords then return tex:Hide() end
+		tex:SetTexture(ROLE_FILE)
+		tex:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+		if role == "Off-tank" then tex:SetVertexColor(0.78, 0.68, 1) else tex:SetVertexColor(1, 1, 1) end
+		tex:Show()
+	end
 
 	local function Roles(rows, first, last)
 		local t, h, d = 0, 0, 0
@@ -216,7 +233,14 @@ do
 		GameTooltip:SetText(c.who, ns.ClassColor(c.who))
 		local line = c.row and (c.row.r .. (c.spec and ("  " .. c.spec) or "")) or c.spec
 		if line then GameTooltip:AddLine(line, C.sec[1], C.sec[2], C.sec[3]) end
+		if c.row and c.row.o then GameTooltip:AddLine("Can also " .. ROLE_WORD[c.row.o], C.sec[1], C.sec[2], C.sec[3]) end
+		if c.clash then
+			local tone = c.sameRaid and C.bad or C.amber
+			GameTooltip:AddLine("Also in " .. table.concat(c.clash, ", ") .. (c.sameRaid and (", both for " .. c.sameRaid .. ": one character has one lockout, so they can raid with only one of them.") or "."),
+				tone[1], tone[2], tone[3], true)
+		end
 		if c.row and c.row.ld then GameTooltip:AddLine("Raid lead", C.accent[1], C.accent[2], C.accent[3]) end
+		if c.outOf then GameTooltip:AddLine(c.outOf, C.amber[1], C.amber[2], C.amber[3], true) end
 		local list = {}
 		for name in pairs(friends[c.who] or {}) do list[#list + 1] = name end
 		table.sort(list)
@@ -245,6 +269,34 @@ do
 		GameTooltip:Show()
 	end
 
+	-- Any number of tanks, healers and damage: the role belongs to the player, and an officer picks it here
+	RoleMenu = function(owner, c)
+		local id, at, row = c.id, c.at, c.row
+		if not (MenuUtil and MenuUtil.CreateContextMenu) then
+			-- Without menus a click goes round the roles
+			local i = 1
+			for k, role in ipairs(ROLES) do if role == row.r then i = k end end
+			Store.SetRole(id, at, ROLES[i % #ROLES + 1])
+			return
+		end
+		MenuUtil.CreateContextMenu(owner, function(_, root)
+			if root.CreateTitle then root:CreateTitle(row.p) end
+			for _, role in ipairs(ROLES) do
+				root:CreateRadio(role, function() return row.r == role end, function() Store.SetRole(id, at, role) end)
+			end
+			if root.CreateDivider then root:CreateDivider() end
+			if root.CreateTitle then root:CreateTitle("Can also") end
+			root:CreateRadio("Nothing else", function() return row.o == nil end, function() Store.SetRole(id, at, nil, false) end)
+			for _, role in ipairs(ROLES) do
+				if role ~= row.r then root:CreateRadio(role, function() return row.o == role end, function() Store.SetRole(id, at, nil, role) end) end
+			end
+			if row.rm then
+				if root.CreateDivider then root:CreateDivider() end
+				root:CreateButton("Back to what the spec says", function() Store.SetRole(id, at, "spec") end)
+			end
+		end)
+	end
+
 	local function NewCard()
 		local c = CreateFrame("Button", nil, content)
 		c:SetSize(CARD_W, CARD_H)
@@ -256,6 +308,42 @@ do
 		c.name:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", 6, 1)
 		c.name:SetPoint("RIGHT", -36, 0)
 		c.name:SetWordWrap(false)
+		-- The role icon is a button of its own: a click on it picks the role, a click elsewhere the player
+		c.role = CreateFrame("Button", nil, c)
+		c.role:SetSize(13, 13)
+		c.role:SetPoint("BOTTOMLEFT", c.icon, "BOTTOMRIGHT", 5, 0)
+		c.role.tex = c.role:CreateTexture(nil, "ARTWORK")
+		c.role.tex:SetAllPoints()
+		c.role:SetScript("OnClick", function(self)
+			-- With a player picked up, a click here is a drop on the card
+			if held then return Clicked(self.card, "LeftButton") end
+			if self.card.who and self.card.id then RoleMenu(self, self.card) end
+		end)
+		c.role:RegisterForDrag("LeftButton")
+		c.role:SetScript("OnDragStart", function(self) Carry(self.card) end)
+		c.role:SetScript("OnDragStop", Release)
+		c.role:SetScript("OnEnter", function(self)
+			local row = self.card.row
+			hover = self.card.who
+			Paint()
+			if not row or not row.p then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(row.r, 1, 1, 1)
+			if row.o then GameTooltip:AddLine("Can also " .. ROLE_WORD[row.o], C.sec[1], C.sec[2], C.sec[3]) end
+			GameTooltip:AddLine(row.rm and "Set by an officer." or "From the spec.", C.muted[1], C.muted[2], C.muted[3])
+			GameTooltip:AddLine("Click to change the role, or what else they can do.", C.muted[1], C.muted[2], C.muted[3], true)
+			GameTooltip:Show()
+		end)
+		c.role:SetScript("OnLeave", function()
+			hover = nil
+			Paint()
+			GameTooltip:Hide()
+		end)
+		c.role.card = c
+		c.off = c:CreateTexture(nil, "ARTWORK")
+		c.off:SetSize(10, 10)
+		c.off:SetPoint("LEFT", c.role, "RIGHT", 2, -1)
+		c.off:SetAlpha(0.75)
 		c.sub = UI.Text(c, "small", C.sec)
 		c.sub:SetPoint("BOTTOMLEFT", c.icon, "BOTTOMRIGHT", 6, -1)
 		c.sub:SetPoint("RIGHT", -36, 0)
@@ -295,7 +383,7 @@ do
 		end
 		c:ClearAllPoints()
 		c:Show()
-		c.id, c.at, c.row, c.who, c.bench, c.class, c.spec = nil, nil, nil, nil, nil, nil, nil
+		c.id, c.at, c.row, c.who, c.bench, c.class, c.spec, c.clash, c.sameRaid = nil, nil, nil, nil, nil, nil, nil, nil, nil
 		c:SetFrameLevel((content:GetFrameLevel() or 1) + 3)
 		return c
 	end
@@ -321,18 +409,35 @@ do
 		c.class = row.p and ClassOf(row.p, row.pc) or nil
 		c.spec = Store.RowSpec(row)
 		Icon(c.icon, row.p and c.class or nil, row.p and c.spec or nil)
-		local rc = (ns.ROLE_COLOR or {})[row.r] or C.text
 		if row.p then
 			c.name:SetText(row.p)
 			c.name:SetTextColor(ns.ClassColor(row.p))
-			c.sub:SetText(Hex(rc) .. row.r .. "|r" .. (c.spec and ("  " .. c.spec) or "") .. (row.ld and "  |cffffd100Raid lead|r" or ""))
+			RoleTexture(c.role.tex, row.r)
+			c.role:Show()
+			if row.o then RoleTexture(c.off, row.o) else c.off:Hide() end
+			c.sub:ClearAllPoints()
+			c.sub:SetPoint("BOTTOMLEFT", c.role, "BOTTOMRIGHT", row.o and 16 or 4, 1)
+			c.sub:SetPoint("RIGHT", -36, 0)
+			c.sub:SetText((c.spec or (row.r == "Off-tank" and "Off-tank" or "")) .. (row.ld and "  |cffffd100Raid lead|r" or ""))
 		else
 			-- An open row is just open: rows have no role or class of their own
 			c.name:SetText("Open")
 			c.name:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+			c.role:Hide()
+			c.off:Hide()
 			c.sub:SetText("")
 		end
-		c.num:SetText(tostring(at))
+		-- The same character in two teams: they can raid with one of them only
+		c.clash, c.sameRaid = row.p and clashes[row.p] and {} or nil, nil
+		for _, other in ipairs(c.clash and clashes[row.p] or {}) do
+			if other.name ~= team.name then
+				table.insert(c.clash, other.name)
+				-- Teams for the same raid share one lockout; "Raid" says no raid was set
+				if other.raid == team.raid and team.raid ~= "Raid" then c.sameRaid = team.raid end
+			end
+		end
+		if c.clash and #c.clash == 0 then c.clash = nil end
+		c.num:SetText(c.clash and ((c.sameRaid and "|cffff6b5b!|r " or "|cffe6c35c!|r ") .. at) or tostring(at))
 		local n = 0
 		local mine = row.p and friends[row.p]
 		if mine then
@@ -354,6 +459,7 @@ do
 			local c = cards[i]
 			local color, edge = c.who and BASE or EMPTY, C.line
 			if c.who and set[c.who] then color = FRIEND end
+			if c.clash then edge = c.sameRaid and C.bad or C.amber end
 			if c == held then color, edge = HELD, C.accent end
 			if c == target and c ~= held then edge = C.accent end
 			c.bg:SetColorTexture(color[1], color[2], color[3], color[4])
@@ -403,22 +509,172 @@ do
 				r.name:SetTextColor(ns.ClassColor(name))
 				r.name:SetAlpha(m.online and 1 or 0.55)
 				r.rank:SetText(m.rank or "")
+				-- Nights they said yes to and sat out, so the bench is shared fairly
+				local out, yes = Share.SatOut(name)
+				r.out:SetText(yes > 0 and tostring(out) or "")
+				local tone = out >= 3 and C.bad or out >= 1 and C.amber or C.muted
+				r.out:SetTextColor(tone[1], tone[2], tone[3])
+				r.outOf = yes > 0 and ("Sat out %d of the %d raid nights they said yes to."):format(out, yes) or nil
 			end
 		end
 		Paint()
 	end
 
+	-- A buff's icon: lit when someone brings it, grey when nobody in the team does
+	local function BuffIcon(x, y, size, entry, names, level)
+		usedBuffs = usedBuffs + 1
+		local b = buffIcons[usedBuffs]
+		if not b then
+			b = CreateFrame("Button", nil, content)
+			b.tex = b:CreateTexture(nil, "ARTWORK")
+			b.tex:SetAllPoints()
+			b.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			b:SetScript("OnEnter", function(self)
+				local e = self.entry
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:SetText(e.name, 1, 1, 1)
+				GameTooltip:AddLine(e.kind == "party" and "For the group of five it is in" or e.kind == "debuff" and "On the boss" or "For the whole raid", C.muted[1], C.muted[2], C.muted[3])
+				if self.names then
+					GameTooltip:AddLine("From " .. table.concat(self.names, ", "), C.good[1], C.good[2], C.good[3], true)
+				else
+					GameTooltip:AddLine("Nobody in the team brings it. " .. ns.Comp.Providers(e) .. " can.", C.amber[1], C.amber[2], C.amber[3], true)
+				end
+				GameTooltip:Show()
+			end)
+			b:SetScript("OnLeave", GameTooltip_Hide)
+			buffIcons[usedBuffs] = b
+		end
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", content, "TOPLEFT", x, -y)
+		b:SetSize(size, size)
+		b:SetFrameLevel(level + 2)
+		b.tex:SetTexture("Interface\\Icons\\" .. entry.icon)
+		if b.tex.SetDesaturated then b.tex:SetDesaturated(names == nil) end
+		b:SetAlpha(names and 1 or 0.4)
+		b.entry, b.names = entry, names
+		b:Show()
+	end
+
+	local function TeamById(id)
+		for _, t in ipairs(Store.Teams()) do
+			if t.id == id then return t end
+		end
+	end
+
+	local function InviteTeam(id)
+		local team = TeamById(id)
+		if not team then return end
+		local n, off = ns.Comp.Invite(team.rows)
+		if not n then return ns.Print(off) end
+		ns.Print((n == 0 and ("Everyone online in %s is in your group already."):format(team.name) or ("Invited %d from %s."):format(n, team.name))
+			.. (off > 0 and (" %d %s offline."):format(off, off == 1 and "is" or "are") or ""))
+	end
+
+	local function SortTeam(id)
+		local team = TeamById(id)
+		if not team then return end
+		local rows, label = team.rows, team.name
+		-- Half of the forty, in a raid bigger than the team: both halves, the second in groups 5 to 8
+		local picks = Store.FortyPicks()
+		if (picks[1] == id or picks[2] == id) and (GetNumGroupMembers and GetNumGroupMembers() or 0) > #team.rows then
+			local forty = Store.Team(Store.FORTY)
+			if forty and forty.id == Store.FORTY then rows, label = forty.rows, Store.FortyName() end
+		end
+		local ok, why = ns.Comp.Sort(rows, function(done, msg)
+			ns.Print(done and ("The raid is sorted into %s's groups."):format(label) or (label .. ": " .. (msg or "not everyone could be moved.")))
+		end)
+		if not ok then ns.Print(why) end
+	end
+
+	-- Saved setups, the team on earlier days, and an even split
+	local function SetupsMenu(owner, id)
+		local team = TeamById(id)
+		if not team then return end
+		local function Save()
+			UI.WriteNote("Save " .. team.name .. " as a setup", team.name .. " " .. date("%d %b"),
+				"A name for this setup. Setups are kept on this computer; load one to put its players back in their places.", function(text)
+				if Store.SaveLayout(id, text) then ns.Print(("Saved %s as the setup %s."):format(team.name, Store.Layouts()[1].name)) end
+			end)
+		end
+		local function Load(text, fn)
+			UI.Confirm(("Load %s?"):format(text), ("%s takes its places and players. Anyone in it who is in another team leaves that team."):format(team.name), "Load", fn)
+		end
+		if not (MenuUtil and MenuUtil.CreateContextMenu) then return Save() end
+		MenuUtil.CreateContextMenu(owner, function(_, root)
+			if root.CreateTitle then root:CreateTitle(team.name) end
+			root:CreateButton("Save as a setup ...", Save)
+			local saved = Store.Layouts()
+			if #saved > 0 then
+				if root.CreateDivider then root:CreateDivider() end
+				if root.CreateTitle then root:CreateTitle("Load a saved setup") end
+				for _, l in ipairs(saved) do
+					root:CreateButton(("%s  |cff948a78%d places|r"):format(l.name, l.size), function()
+						Load(l.name, function() Store.LoadLayout(id, l.name) end)
+					end)
+				end
+				local del = root:CreateButton("Delete a setup")
+				if type(del) == "table" and del.CreateButton then
+					for _, l in ipairs(saved) do del:CreateButton(l.name, function() Store.DeleteLayout(l.name) end) end
+				end
+			end
+			local history = Store.History(id)
+			if #history > 0 then
+				if root.CreateDivider then root:CreateDivider() end
+				if root.CreateTitle then root:CreateTitle("Earlier days") end
+				for i, h in ipairs(history) do
+					if i > 7 then break end
+					local when = date("%a %d %b", h.t)
+					root:CreateButton("As it was " .. when, function()
+						Load(team.name .. " as it was " .. when, function() Store.LoadHistory(id, h.at) end)
+					end)
+				end
+			end
+			if root.CreateDivider then root:CreateDivider() end
+			root:CreateButton("Split evenly into two teams ...", function()
+				UI.Confirm(("Split %s in two?"):format(team.name),
+					"Half its players go to a new team of the same size, so each team has its share of tanks, healers, melee, ranged and of each class.", "Split", function()
+					local ok, why = Store.SplitTeam(id)
+					if not ok and why then ns.Print(why) end
+				end)
+			end)
+		end)
+	end
+
+	-- Invite, Sort groups and Setups on each team's heading
+	local function Tools(i)
+		local t = teamTools[i]
+		if t then return t end
+		t = {
+			invite = UI.Button(content, "Invite", 64, 20),
+			sort = UI.Button(content, "Sort groups", 92, 20),
+			setups = UI.Button(content, "Setups", 70, 20),
+		}
+		t.invite:SetScript("OnClick", function(self) InviteTeam(self.teamId) end)
+		t.sort:SetScript("OnClick", function(self) SortTeam(self.teamId) end)
+		t.setups:SetScript("OnClick", function(self) SetupsMenu(self, self.teamId) end)
+		UI.Tip(t.invite, "Invite the team", "Invites its players who are online. A party becomes a raid when it needs to.")
+		UI.Tip(t.sort, "Sort the raid into groups", "Moves everyone in your raid into the group of five their place is in. Needs raid lead or assist, out of combat.")
+		UI.Tip(t.setups, "Setups", "Save this team as a setup, load one, go back to an earlier day, or split it evenly into two teams.")
+		teamTools[i] = t
+		return t
+	end
+
 	Build = function()
 		if not win or not win:IsShown() then return end
-		used, usedLabels = 0, 0
+		used, usedLabels, usedBuffs = 0, 0, 0
 		friends = Share.FriendMap and Share.FriendMap() or {}
-		placedAt = {}
+		placedAt, clashes = {}, {}
 		local teams = Store.Teams()
 		for _, team in ipairs(teams) do
 			for i, row in ipairs(team.rows) do
 				if row.p and not placedAt[row.p] then placedAt[row.p] = ("%s, row %d"):format(team.name, i) end
+				if row.p then
+					clashes[row.p] = clashes[row.p] or {}
+					table.insert(clashes[row.p], { name = team.name, raid = team.raid })
+				end
 			end
 		end
+		for name, list in pairs(clashes) do if #list < 2 then clashes[name] = nil end end
 		local y, level = 0, (content:GetFrameLevel() or 1) + 1
 		usedBoxes = 0
 		local function TeamBox(top, height)
@@ -436,20 +692,60 @@ do
 			box:Show()
 			return box
 		end
-		for _, team in ipairs(teams) do
+		local Comp = ns.Comp
+		for ti, team in ipairs(teams) do
 			local filled = 0
 			for _, row in ipairs(team.rows) do if row.p then filled = filled + 1 end end
 			local top0 = y
 			y = y + PAD_IN
-			local name = Label(team.name, PAD_IN, y, "title", C.accent)
+			local name = Label(team.name, PAD_IN, y + 3, "title", C.accent)
 			local wide = name:GetStringWidth()
-			Label(Roles(team.rows, 1, #team.rows), PAD_IN + (type(wide) == "number" and wide or 80) + 18, y + 4, "body", C.sec)
-			Label(("%d / %d"):format(filled, #team.rows), INNER_W - PAD_IN, y + 4, "body", C.muted, "RIGHT")
-			y = y + 34
+			-- As many tanks, healers and damage as the officers like: counted, never capped
+			local n = Comp.Count(team.rows)
+			Label(("%s %d   %s %d   %s %d"):format(TANK_ICON, n.tank, HEAL_ICON, n.heal, DPS_ICON, n.dps)
+				.. (n.melee + n.ranged > 0 and ("    |cff948a78%d melee, %d ranged|r"):format(n.melee, n.ranged) or ""),
+				PAD_IN + (type(wide) == "number" and wide or 80) + 18, y + 4, "bold", C.sec)
+			Label(("%d / %d"):format(filled, #team.rows), INNER_W - PAD_IN, y + 6, "body", C.muted, "RIGHT")
+			local tools = Tools(ti)
+			for _, key in ipairs({ "invite", "sort", "setups" }) do
+				tools[key].teamId = team.id
+				tools[key]:ClearAllPoints()
+				tools[key]:SetFrameLevel(level + 2)
+				tools[key]:Show()
+			end
+			tools.setups:SetPoint("TOPRIGHT", content, "TOPLEFT", INNER_W - PAD_IN - 46, -(y + 1))
+			tools.sort:SetPoint("RIGHT", tools.setups, "LEFT", -6, 0)
+			tools.invite:SetPoint("RIGHT", tools.sort, "LEFT", -6, 0)
+			tools.invite:SetOn(filled > 0)
+			tools.sort:SetOn(filled > 0)
+			y = y + 30
+			-- What the whole raid gets, and what the boss gets, from who is in the team
+			if #Comp.BUFFS > 0 then
+				local have, x = Comp.Buffs(team.rows, 1, #team.rows, "raid"), PAD_IN
+				Label("Raid buffs", x, y + 3, "small", C.muted)
+				x = x + 62
+				for _, kind in ipairs({ "raid", "debuff" }) do
+					if kind == "debuff" then
+						x = x + 24
+						Label("On the boss", x, y + 3, "small", C.muted)
+						x = x + 66
+					end
+					for _, entry in ipairs(Comp.BUFFS) do
+						if entry.kind == kind and x < INNER_W - PAD_IN - 18 then
+							BuffIcon(x, y, 18, entry, have[entry.key], level)
+							x = x + 21
+						end
+					end
+				end
+				y = y + 28
+			end
 			local groups = math.ceil(#team.rows / 5)
+			-- Room for the party buff line only when some group has a party buff
+			local partyAny = next(Comp.Buffs(team.rows, 1, #team.rows, "party")) ~= nil
+			local groupH = partyAny and GROUP_H or GROUP_H - BUFF_LINE
 			for gi = 1, groups do
 				local x = PAD_IN + ((gi - 1) % COLS) * (CARD_W + GAP)
-				local top = y + math.floor((gi - 1) / COLS) * GROUP_H
+				local top = y + math.floor((gi - 1) / COLS) * groupH
 				Label(("Group %d    "):format(gi) .. Roles(team.rows, (gi - 1) * 5 + 1, gi * 5), x + CARD_W / 2, top, "bold", C.sec, "CENTER")
 				for k = 1, 5 do
 					local at = (gi - 1) * 5 + k
@@ -460,8 +756,16 @@ do
 						FillRow(c, row, team, at)
 					end
 				end
+				-- The buffs only this group of five gets, such as totems and auras
+				local party, px = Comp.Buffs(team.rows, (gi - 1) * 5 + 1, gi * 5, "party"), x + 2
+				for _, entry in ipairs(Comp.BUFFS) do
+					if entry.kind == "party" and party[entry.key] and px < x + CARD_W - 14 then
+						BuffIcon(px, top + 24 + 5 * STEP, 14, entry, party[entry.key], level)
+						px = px + 17
+					end
+				end
 			end
-			y = y + math.ceil(groups / COLS) * GROUP_H + PAD_IN - 10
+			y = y + math.ceil(groups / COLS) * groupH + PAD_IN - 16
 			TeamBox(top0, y - top0)
 			y = y + 20
 		end
@@ -476,6 +780,10 @@ do
 		benchAll:SetOn(anyone)
 		for i = used + 1, #cards do cards[i]:Hide() end
 		for i = usedLabels + 1, #labels do labels[i]:Hide() end
+		for i = usedBuffs + 1, #buffIcons do buffIcons[i]:Hide() end
+		for i = #teams + 1, #teamTools do
+			for _, b in pairs(teamTools[i]) do b:Hide() end
+		end
 		content:SetHeight(y)
 		if held and not held:IsShown() then held = nil end
 		FillSide()
@@ -554,8 +862,8 @@ do
 		end)
 		UI.Tip(benchAll, "Move everyone to the bench", "Takes every player off every team, so you can start placing them again.")
 		ns.benchAll = benchAll
-		search = UI.Edit(side, SIDE_W - 28, 22, "Search name or rank", "search")
-		search:SetPoint("TOPLEFT", 16, -70)
+		search = UI.Edit(side, SIDE_W - 33, 22, "Search name or rank", "search")
+		search:SetPoint("TOPLEFT", 19, -70)
 		search:HookScript("OnTextChanged", function()
 			sideOffset = 0
 			if win:IsShown() then FillSide() end
@@ -563,7 +871,14 @@ do
 		local nameHead = UI.Label(side, "Name")
 		nameHead:SetPoint("TOPLEFT", 16, -102)
 		local rankHead = UI.Label(side, "Rank")
-		rankHead:SetPoint("TOPLEFT", 16 + 150, -102)
+		rankHead:SetPoint("TOPLEFT", 16 + 142, -102)
+		local outHead = CreateFrame("Frame", nil, side)
+		outHead:SetSize(48, 14)
+		outHead:SetPoint("TOPRIGHT", side, "TOPRIGHT", -14, -100)
+		local outLabel = UI.Label(outHead, "Sat out")
+		outLabel:SetPoint("RIGHT", 0, 0)
+		outHead:EnableMouse(true)
+		UI.Tip(outHead, "Sat out", "Raid nights they said yes to and were not in, where attendance was taken. Bench the ones with fewer first.")
 		local winTall = win:GetHeight()
 		local fit = math.max(8, math.floor(((type(winTall) == "number" and winTall or 600) - 130) / SIDE_ROW))
 		for i = 1, fit do
@@ -573,12 +888,15 @@ do
 			r.bg = UI.Fill(r, { 1, 1, 1, 0 })
 			r.name = UI.Text(r, "body")
 			r.name:SetPoint("LEFT", 4, 0)
-			r.name:SetWidth(144)
+			r.name:SetWidth(136)
 			r.name:SetWordWrap(false)
 			r.rank = UI.Text(r, "small", C.sec)
-			r.rank:SetPoint("LEFT", 154, 0)
-			r.rank:SetPoint("RIGHT", -4, 0)
+			r.rank:SetPoint("LEFT", 146, 0)
+			r.rank:SetPoint("RIGHT", -30, 0)
 			r.rank:SetWordWrap(false)
+			r.out = UI.Text(r, "small", C.muted)
+			r.out:SetPoint("RIGHT", -2, 0)
+			r.out:SetJustifyH("RIGHT")
 			r.bench, r.side = true, true
 			r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 			r:RegisterForDrag("LeftButton")
@@ -661,6 +979,8 @@ do
 		Drop = Drop,
 		Click = Clicked,
 		Side = function() return sideRows, sideNames end,
+		Buffs = function() return buffIcons, usedBuffs end,
+		Tools = function() return teamTools end,
 	}
 end
 
@@ -926,7 +1246,7 @@ do
 			end
 			Set("Team", raid and raid.name)
 			Set("Row", ("Group %d, row %d"):format(math.ceil(picked / 5), picked))
-			Set("Role", who and row.r, ns.ROLE_COLOR and ns.ROLE_COLOR[row.r])
+			Set("Role", who and (row.r .. (row.o and (", can also " .. (row.o == "DPS" and "do damage" or row.o:lower())) or "")), ns.ROLE_COLOR and ns.ROLE_COLOR[row.r])
 			Set("Rank", m and m.rank or (who and "Not in the guild"), not m and C.muted or nil)
 			Set("Level", m and (m.level or 0) > 0 and tostring(m.level))
 			Set("Status", m and (m.online and (m.zone ~= "" and m.zone or "Online") or (m.away and (m.away >= 48 and ("Away %d days"):format(math.floor(m.away / 24)) or ("Away %d hours"):format(math.max(1, math.floor(m.away)))) or "Offline")),
