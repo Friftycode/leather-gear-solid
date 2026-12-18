@@ -13,5 +13,6 @@ ignore:
   - docs
   - README.md
   - CURSEFORGE.md
+  - AGENTS.md
   - .gitattributes
   - .pkgmeta
