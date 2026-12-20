@@ -713,6 +713,9 @@ function ns.G()
 			elseif item[3]:find(", ", 1, true) and (have.s == "" or item[3]:sub(1, #have.s + 2) == have.s .. ", ") then
 				-- Known by its raid only: now with the boss
 				have.s = item[3]
+			elseif have.t == 1 and have.s ~= item[3] then
+				-- Still the seeded source: take a corrected raid or boss
+				have.s = item[3]
 			end
 		end
 

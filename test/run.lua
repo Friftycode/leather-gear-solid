@@ -339,9 +339,9 @@ do
 		and A.ns.seedInfo[280974][4]:find("robe_leather_raiddruid", 1, true) ~= nil and A.ns.seedInfo[280450][4]:find("chest_cloth_raidmage", 1, true) ~= nil and A.ns.seedInfo[280974][2] == "Druid")
 	check("hidden tier piece: the other three druid sets are known, with their slots", A.ns.seedInfo[280998][1] == "Head" and A.ns.seedInfo[281000][1] == "Chest"
 		and A.ns.seedInfo[280993][1] == "Shoulder" and A.ns.seedInfo[280991][1] == "Hands" and A.ns.seedInfo[280995][1] == "Legs" and A.ns.seedInfo[281002][1] == "Feet")
-	check("unconfirmed loot: the Ring of Binding is marked; Deathbringer, reported from Forever, the backpack and a tier piece are not", A.ns.SourceText(18813) == "Onyxia's Lair, unconfirmed"
-		and A.ns.SourceText(17068) == "Onyxia's Lair" and A.ns.SourceText(17966) == "Onyxia's Lair" and A.ns.SourceText(280883) == "Tier 1 set")
-	check("unconfirmed loot: it still counts as Onyxia's, and a source the guild learned stands as it is", A.ns.RaidOf(A.ns.SourceText(18813)) == "Onyxia's Lair" and A.ns.SourceText(18813, "Hyjal Summit") == "Hyjal Summit")
+	check("unconfirmed loot: a Classic helm not yet reported from Forever is marked; Ring of Binding, Deathbringer, the backpack and a tier piece are not", A.ns.SourceText(16914) == "Onyxia's Lair, unconfirmed"
+		and A.ns.SourceText(18813) == "Onyxia's Lair" and A.ns.SourceText(17068) == "Onyxia's Lair" and A.ns.SourceText(17966) == "Onyxia's Lair" and A.ns.SourceText(280883) == "Tier 1 set")
+	check("unconfirmed loot: it still counts as Onyxia's, and a source the guild learned stands as it is", A.ns.RaidOf(A.ns.SourceText(16914)) == "Onyxia's Lair" and A.ns.SourceText(16914, "Hyjal Summit") == "Hyjal Summit")
 	check("raid loot: a reported drop names its boss, and still counts for its raid", A.ns.SourceText(278419) == "Hyjal Summit, Old Gloomlurker" and A.ns.RaidOf(A.ns.SourceText(278419)) == "Hyjal Summit"
 		and A.ns.RaidOf(A.ns.SourceText(279493)) == "Barrow Deeps" and A.ns.RaidOf(A.ns.SourceText(278551)) == "Onyxia's Lair")
 	check("raid loot: a tier token counts as tier, even the one from Onyxia", A.ns.SourceText(279031) == "Tier 1 token, Onyxia" and A.ns.RaidOf(A.ns.SourceText(279031)) == "Tier 1 sets"
@@ -4363,8 +4363,7 @@ do
 	check("guide loot: unlocked, the buttons are back", page.loot.rows[1].wish:IsShown())
 	page.loot.rows[1].wish:GetScript("OnClick")(page.loot.rows[1].wish) Run(1)
 	page.set("barrow") page.pick("barrow/4") Run(1)
-	check("guide loot: a boss with no known loot says so", #page.loot.list == 0 and page.loot.empty:GetText():find("No loot known", 1, true) ~= nil
-		and page.panes.buttons.loot.text:GetText() == "Loot (0)")
+	check("guide loot: Ravus and Darlissa now list their reported drops", #page.loot.list >= 10 and page.panes.buttons.loot.text:GetText():find("Loot (", 1, true) == 1)
 	-- A drop after a kill is learned with its boss, and the guide lists it under that boss for everyone.
 	-- Two items the guild knows by their raid alone, as every seeded Barrow Deeps item now has its boss.
 	local BLADE, LOOP = 300501, 300502
@@ -4384,7 +4383,9 @@ do
 	check("guide loot: a kill the game reports as true counts too, as Forever's engine may", A.ns.G().catalog[LOOP].s == "Barrow Deeps, Sonya Darkhallow", A.ns.G().catalog[LOOP].s)
 	check("guide loot: the boss reaches a guildmate who knew the item by its raid alone", B.ns.G().catalog[BLADE].s == "Barrow Deeps, Del'lynar Songwood")
 	page.set("barrow") page.pick("barrow/7") Run(1)
-	check("guide loot: and the guide lists it under that boss", #page.loot.list == 1 and page.loot.list[1].id == BLADE)
+	check("guide loot: and the guide lists it under that boss", (function()
+		for _, d in ipairs(page.loot.list) do if d.id == BLADE then return true end end
+	end)())
 	A.ns.Store.Learn(BLADE, "Barrow Deeps", "Sonya Darkhallow") Run(30)
 	check("guide loot: a boss once named is not swapped for another", A.ns.G().catalog[BLADE].s == "Barrow Deeps, Del'lynar Songwood" and B.ns.G().catalog[BLADE].s == "Barrow Deeps, Del'lynar Songwood")
 	page.panes.buttons.tactics:GetScript("OnClick")(page.panes.buttons.tactics) Run(1)

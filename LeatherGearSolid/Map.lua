@@ -216,9 +216,8 @@ do
 	Guide.ROLES = { { "tk", "Tank" }, { "hl", "Healer" }, { "dp", "DPS" } }
 	local NAME, ROLE, ABILITIES, ENTRANCES, ITEMS = 40, 220, 300, 3, 24
 
-	-- From the game files and from the first kills' logs and loot reports (December 2026), with the numbers and
-	-- loot of the hotfixes of 10 to 14 December. Tactics are the guides' and the developers' so far; the
-	-- officers can rewrite them.
+	-- From the game files and from kill logs and loot reports through 20 December 2026, including the
+	-- locked Barrow Deeps bosses. Tactics are the guides' so far; the officers can rewrite them.
 	-- Boss: name, creature id, item ids, abilities, tank, healer, DPS. keys: each boss's record number,
 	-- kept when the order changes, as an officer's saved text for a boss goes by it.
 	local function Bosses(id, list, keys)
@@ -259,21 +258,21 @@ do
 					"Swap after every Crystal Breaker, it resets your threat, so the other tank taunts at once. Jagged Wounds makes the next one hit you 50% harder for 20 sec. Point him away from the raid. Use cooldowns for his melee.",
 					"Top the raid up after each Geode Pulse. Two come 12 sec apart in each 61 sec cycle, and they hit 10% softer now. Keep a HoT on Unstable Amethyst targets. Get ahead on the tank with Jagged Wounds.",
 					"Never stand in front of him, Crystal Breaker knocks you back. Use cooldowns on the pull, kills take 2.5 to 4 minutes. Move clockwise with the raid after each Unstable Amethyst, running out of room is the enrage." },
-				{ "Del'lynar Songwood", 259911, nil,
-					"Not killed yet, from the game files. Time Stop: stuns the raid for 12 sec. Inexorable Advance: he teleports and blasts 10 yards around him and each image. Arcane Orb: hits the raid per charge left, take turns soaking. Runic Tempest: move 5 yards away. Overflowing Mana: pools, 40 Arcane per second.",
-					"Untested, from game files. Move him out of Overflowing Mana pools at once. Do not stand next to his Arcane Images when Inexorable Advance comes, it blasts 10 yards around each.",
-					"Untested. Top everyone up before Time Stop, a 12 sec raid stun. Fewer Arcane Orb soakers means more raid damage. Players in Overflowing Mana pools drop fast.",
-					"Untested. Do not attack the Arcane Images, Astral Presence makes them immune. Stay more than 8 yards from images, they may cast Arcane Cascade. Leave mana pools at once." },
-				{ "Ravus and Darlissa", 259905, nil,
-					"Not killed yet, from the game files. Primal Attraction: you walk to a boss. Love Crazed: a player who reaches it is charmed, +50% attack speed. Passion Nova: 80 Shadow within 30 yards. Eternal Bondage: they share health. Subjects: each charmed player makes them stronger, at 7 they enrage.",
-					"Untested. Each tank takes one boss. Their melee grows as players get charmed. Keep them where pulled players have the longest walk.",
-					"Untested. Heal the raid after Passion Nova, 80 Shadow within 30 yards. Keep charmed players away from healers, they hit hard. Break charms fast.",
-					"Untested. Damage to either boss counts, they share health. Slow or stun players walking in under Primal Attraction. 7 charmed players means enrage." },
-				{ "Sonya Darkhallow", 259912, nil,
-					"Not killed yet, from the game files. Enveloping Shadows: 9 Shadow per second to the raid, then knives at one spot. Shadow Barrage: knocks back and leaves a Shadow Pool. Shadow Wave: a 30 yard knockback. Fan of Knives: a 15 sec bleed on all near her. Shadowstep: she appears by a player and hits them.",
-					"Untested. Keep your back to a wall for Shadow Wave and Shadow Barrage knockbacks. Move her out of Shadow Pools. Fan of Knives hits melee near her too.",
-					"Untested. Enveloping Shadows hurts the whole raid every second. Fan of Knives leaves a 15 sec bleed on those near her. Watch the Shadowstep target.",
-					"Untested. Move off your spot when the knives come. Never stand in a Shadow Pool. Keep a wall behind you for knockbacks." },
+				{ "Del'lynar Songwood", 259911, { 279499, 278665, 278671, 278937, 278940, 278941, 278943, 278945, 278971, 278975 },
+					"Arcane Orb: a cast at the tank, then a burst on the raid for each charge left. Arcane Cascade: images blast everyone within 8 yards. Inexorable Advance: he teleports and a line of blasts crosses the room, leaving Overflowing Mana. Runic Tempest: a rune on one player. Time Stop: at about 9% he stuns the raid and leaves, which counts as the kill.",
+					"Two tanks. When the Orb is cast on you, run through your group so three players soak it, then the other tank taunts: the soaked tank takes six times the next Orb. After he teleports, pick him up at the far wall.",
+					"Top the raid after every Orb. The burst still hits everyone, and the soakers take more. Keep 8 yards from any image. The fight ends at Time Stop, so spend mana through the pull.",
+					"Three soakers in front of every Orb, never the same three twice inside 30 seconds. Do not attack the images. Run to the far wall when he teleports and wait for the mana pools to fade." },
+				{ "Ravus and Darlissa", 259905, { 279498, 278966, 278916, 278965, 278556, 278969, 278964, 278967, 278670, 278968, 279034, 279035, 279036 },
+					"Love Crazed: if the two stand near each other, both gain attack speed. Ravish: a hard hit on each tank. Passion Nova: Shadow damage within 30 yards. Out With a Bang: after 6 seconds a player drops Wicked Discharge. Primal Attraction: the furthest player walks to a boss and dies on reaching it, unless brought to half health.",
+					"Each tank takes one boss and keeps them at opposite ends of the room. Use a defensive for Ravish. Do not let the bosses meet.",
+					"Top the raid before Passion Nova. Heal tanks through Ravish. After a charm breaks, clear slows and damage over time.",
+					"A melee on the far side of each boss baits Primal Attraction. Free the charmed player by damage or crowd control. Drop Out With a Bang at the walls. Damage to either boss counts." },
+				{ "Sonya Darkhallow", 259912, { 279503, 278944, 278976, 278977, 278978, 278979, 278980, 278981, 269027, 278957, 279037, 279038, 279039 },
+					"Forceful Kick knocks the tank back, then Shadow Strike cuts armor by 95%. Fan of Knives: she blinks to a player and bleeds those nearby. Intermissions at 75%, 50% and 25%: Enveloping Shadows, Trap of Night roots, Shadow Barrage leaves a pool. Mark of the Raven from 75%. At 25% an Avatar of Vengeance must die first.",
+					"Tank with your back to a wall. After Shadow Strike the other tank taunts at once. In the last phase one tank holds Sonya and one holds the Avatar.",
+					"Spot heal Fan of Knives. Heal the Mark of the Raven target. In the last phase heal Shadow Sphere targets until the Avatar dies.",
+					"Spread for Fan of Knives. In each intermission move when she blinks, avoid the traps, and leave the Shadow Pools. Kite Mark of the Raven without running it through others. Kill the Avatar first." },
 			}, { 1, 5, 2, 6, 3, 7, 4, 8 }) },
 		{ id = "hyjal", n = "Hyjal Summit", s = 20, o = 2, mi = 2981,
 			e = { { z = "Mount Hyjal", x = 89, y = 32, n = "Nordrassil" } },
@@ -323,22 +322,22 @@ do
 					"Use your cooldowns in turn. His melee was 35% of all damage before the 25% melee cut. Keep him still in one place so the raid can burn during Crystallize.",
 					"In phase 1, heal Ala'ro to full. Heal Moonfire targets first. It caused every death in the first kill. Keep one healer on the tank. Kills took 5 to 6 minutes before the health cuts, so pace your mana.",
 					"Fire users: save cooldowns and trinkets for Crystallize. He is frozen 10 seconds and takes 25% more Fire damage. If Moonfire leaves you low, use a defensive or a healthstone." },
-				{ "Tracker Stillwind", 250074, { 278224, 278451, 279040, 279041, 279042, 278389, 278390, 278410, 278411, 278412, 278502, 16665 },
+				{ "Tracker Stillwind", 250074, { 278224, 278451, 279040, 279041, 279042, 278389, 278390, 278393, 278410, 278411, 278412, 278502, 16665 },
 					"Freezing Trap: arms after 3 seconds, freezes 6 seconds, leaves a slowing ice patch. Serrated Barb: the most damage. Biting Chill: second most, each stack adds 25% to the next. Multi-Shot: a cone in front of him. Burning Blade: a big Fire hit. Drops the tier boot tokens.",
 					"Face him away from the raid, Multi-Shot hits a cone in front of him. Use a cooldown or Fire resistance for Burning Blade. Chilling Blade slows you and adds Frost damage.",
 					"Heal Serrated Barb targets first, it does the most damage. Biting Chill stacks, so group heals help. Top up frozen players: they cannot move out of anything.",
 					"Walk off a Freezing Trap before it arms after 3 seconds. Stay out of its ice patch. Never stand in front of him. The kill is short, about 4 minutes, so use cooldowns early." },
-				{ "Council of Thorns", 250082, { 278447, 278454, 278408, 278457, 279488, 278407, 278409, 278443, 278456, 278455 },
+				{ "Council of Thorns", 250082, { 278447, 278454, 278408, 278457, 279488, 278407, 278409, 278443, 278456, 278455, 278446, 278458, 278392, 278522, 278459, 278506, 278460, 279490 },
 					"Hurricane: 30 seconds of damage and a 50% slow, both deaths in the kill. Mass Insect Swarm: big Nature damage over time, 25% less hit chance, killed 9 in one wipe. Maul: a tank hit on top of melee. The council is Elder Sendariel, Lady Starsong, Baelin Ashleaf and Mave Whisperwind, all at once.",
 					"Use cooldowns early and keep them rolling. Melee was 43% of the damage and killed the most in wipes, before the 25% melee cut. Mass Insect Swarm makes you miss more, so threat builds slower. Move out of Hurricane.",
 					"Keep the tanks topped first. Heal Mass Insect Swarm targets, it killed 9 in one wipe. Heal anyone in Hurricane and tell them to move.",
 					"Leave Hurricane at once. Both deaths in the first kill were Hurricane. Give the tanks a moment before you open up. The best wipe got them to 10%, so never give up a pull late." },
-				{ "Nythus the Dreambound", 250078, { 278405, 278429, 278394, 278475, 278473, 278464, 278395, 278461 },
+				{ "Nythus the Dreambound", 250078, { 278405, 278429, 278394, 278475, 278473, 278464, 278395, 278461, 278441, 278444, 278448, 278476, 278507, 266152, 266151 },
 					"Crushing Brambles: kills the most. Rootbound Agony: Nature damage on everyone all fight. Emerald Lightning: jumps to up to 20 players. Breath of Decay: 60% more Nature damage taken. Dreamless Waking: stunned 10 seconds, double damage taken. Unstable Dream: mana, haste, but more damage taken.",
 					"Save a cooldown for Crushing Brambles, it killed the most. Watch for its 3 second cast. Your melee damage taken is small here. Nature resistance helps.",
 					"Keep the raid high, Rootbound Agony is half of all damage. During Unstable Dream spend mana freely, but everyone takes 15% more damage. Heal hard after Breath of Decay.",
 					"Spread out so Emerald Lightning jumps less. Save cooldowns for Dreamless Waking: he takes double damage. Choose who uses Emerald Stasis before the pull." },
-				{ "The Wild King", 250079, { 278477, 278427, 278487, 291869, 280213, 278481, 279482, 280207, 279024, 279025, 279026 },
+				{ "The Wild King", 250079, { 278477, 278427, 278487, 291869, 280213, 278481, 279482, 280207, 279024, 279025, 279026, 278488, 278495, 278478, 278486, 280205, 280208, 280209, 280210, 280211, 280212 },
 					"Dire Laceration: a tank bleed, 50% less healing taken. Dreamfall: most of the raid damage, 10% less since the 10 December hotfix. Convoke the Spirits: spirits close in and Detonate. Assimilation: pools that heal him. Dreadful Screech: fears within 30 yards. Kingly Conviction: he is immune. Royal Defiance: 20% more damage, 10% haste.",
 					"Swap or use a cooldown when Dire Laceration is on you. It halves your healing and killed the most. Face him away from the raid. Drag him out of Assimilation pools. Save a cooldown for Royal Defiance.",
 					"Plan raid healing around Dreamfall, the most raid damage. A fixed bug used to skip some Dreamfall and Convoke casts, so expect every one now. Use big heals on the Dire Laceration target. Stay over 30 yards away for Dreadful Screech.",
@@ -351,7 +350,7 @@ do
 				hl = "Spread 10 yards apart in phase 2. Fireball does the most damage and kills the most. Save mana for phase 2 and her landing. Top everyone up before each Bellowing Roar. Drink fire potions when the fire is heavy.",
 				dp = "Wait for the tank at the pull and after she lands. Stand at her sides, never in front or behind. Phase 2: ranged hit Onyxia, melee kill whelps. Step sideways out of Deep Breath. Fire works, she has no immunities.",
 				ab = "Fireball: hits a player and splashes those nearby. Deep Breath: from 65% she flies over and burns a line. Blast Nova: has killed players in the logs. Eruption: from 40% lava bursts from cracks when she roars. Bellowing Roar: fears the raid. Flame Breath: burns her front. Tail Sweep: hits behind.",
-				it = { 278548, 278549, 278550, 278551, 278552, 278553, 279031, 279032, 279033, 17966, 18423, 18422, 18705, 15410, 228162, 228165, 228166 } } } },
+				it = { 278548, 278549, 278550, 278551, 278552, 278553, 279031, 279032, 279033, 17966, 18423, 18422, 18705, 15410, 228162, 228165, 228166, 17068, 17075, 18813, 17064, 17078, 18205, 279047 } } } },
 	}
 	Guide.SEED = SEED
 
