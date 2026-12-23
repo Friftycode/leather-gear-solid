@@ -2660,7 +2660,7 @@ do
 		version.button:SetOn(asking or mine)
 		if asking then
 			local n = Older(wanted)
-			version.note:SetText(("Asking for %s or newer. %s. Whoever runs an older one gets a box once a day until they update.")
+			version.note:SetText(("Asking for %s or newer. %s. Whoever runs an older one sees it on Home until they update.")
 				:format(wanted, n == 0 and "Nobody heard from runs an older version" or n == 1 and "1 member runs an older version" or (n .. " members run an older version")))
 		else
 			local n = mine and Older(ns.VERSION) or 0
@@ -2721,7 +2721,7 @@ do
 		version.button:SetScript("OnClick", function()
 			Store.SetOpt("mv", not version.stop and ns.VERSION or nil)
 		end)
-		UI.Tip(version.button, "Ask every member to update", "Whoever runs an older version than yours is told once a day, in a box, to get the new one. It reaches them without their updating first, from the version that knows of it on.")
+		UI.Tip(version.button, "Ask every member to update", "Whoever runs an older version than yours sees it on Home until they update. It reaches them without their updating first, from the version that knows of it on.")
 
 		list = UI.Table(page, listW, H, {
 			{ key = "title", title = "Posted notices", sub = true },

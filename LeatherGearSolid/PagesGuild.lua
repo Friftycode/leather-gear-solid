@@ -118,6 +118,7 @@ do
 			end
 			if not event then out[#out + 1] = { text = "No raid night is planned", action = "Plan", page = "plan" } end
 		end
+		if ns.BehindVersion() then table.insert(out, 1, { text = "An update is available" }) end
 		if #out == 0 then out[1] = { text = "All caught up." } end
 		return out
 	end
@@ -327,6 +328,7 @@ do
 		todo = UI.Section(page, "For you", rightW, 120)
 		todo:SetPoint("TOPLEFT", rightX, top)
 		todo.lines = {}
+		ns.homeTodo = todo
 		for i = 1, 4 do
 			local line = CreateFrame("Frame", nil, todo)
 			line:SetSize(rightW, 22)

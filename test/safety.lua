@@ -700,9 +700,15 @@ do
 	Run(60)
 	O.ns.Store.SetOpt("mv", "2026.12.11.99")
 	Run(15)
-	check("version: a member on an older version than the officers ask for is told to update", M.ns.Alerts.Waiting() == 1 and M.ns.Alerts.box.title.text == "Update Leather Gear Solid"
-		and M.ns.Alerts.box.text.text:find("2026.12.11.99", 1, true) ~= nil and M.ns.Alerts.box.text.text:find("You run 2026.12.8.98", 1, true) ~= nil)
-	check("version: a member on that version is not", P.ns.Alerts.Waiting() == 0 and O.ns.Alerts.Waiting() == 0)
+	M.ns.UI.Open("home") P.ns.UI.Open("home") Run(1)
+	check("version: a member on an older version than the officers ask for sees it on Home, with no box",
+		M.ns.BehindVersion() == "2026.12.11.99" and M.ns.homeTodo.lines[1].text.text == "An update is available"
+		and not (M.ns.UI.confirmBox and M.ns.UI.confirmBox:IsShown())
+		and (M.ns.Alerts.box == nil or M.ns.Alerts.box.title.text ~= "Update Leather Gear Solid"),
+		tostring(M.ns.BehindVersion()) .. " / " .. tostring(M.ns.homeTodo and M.ns.homeTodo.lines[1].text.text))
+	check("version: a member on that version is not", P.ns.BehindVersion() == nil and P.ns.homeTodo.lines[1].text.text ~= "An update is available"
+		and (P.ns.Alerts.box == nil or P.ns.Alerts.box.title.text ~= "Update Leather Gear Solid")
+		and (O.ns.Alerts.box == nil or O.ns.Alerts.box.title.text ~= "Update Leather Gear Solid"))
 	check("version: older and newer are told apart by day and by number", O.ns.VersionOlder("2026.12.8.97", "2026.12.8.98") and O.ns.VersionOlder("2026.12.8.98", "2026.12.11.1")
 		and not O.ns.VersionOlder("2026.12.11.1", "2026.12.8.98") and not O.ns.VersionOlder("2026.12.8.98", "2026.12.8.98") and not O.ns.VersionOlder("dev", "2026.12.8.98"))
 	O.ns.UI.Open("notices") Run(1)
@@ -710,7 +716,11 @@ do
 	check("version: the officers' page says who is asked and that it can be stopped", form.button.text.text == "Stop asking" and form.note.text:find("Asking for 2026.12.11.99 or newer", 1, true) ~= nil, form.note.text)
 	form.button:Click()
 	Run(10)
-	check("version: stopped, nobody is asked", M.ns.Store.Opt("mv") == nil and form.button.text.text == "Ask to update")
+	check("version: stopped, the officers are no longer asking", M.ns.Store.Opt("mv") == nil and form.button.text.text == "Ask to update")
+	M.ns.VERSION = "2026.12.11.99"
+	M.ns.UI.Open("home") Run(1)
+	check("version: after updating, Home does not keep asking from a stored peer", M.ns.BehindVersion() == nil
+		and M.ns.homeTodo.lines[1].text.text ~= "An update is available")
 end
 do
 	-- The lock is coming
@@ -1451,16 +1461,25 @@ do
 	held = 0
 	for id in pairs(G(R).signups or {}) do if id:find("made-up", 1, true) then held = held + 1 end end
 	check("audit: and are dropped once they have waited two days", held == 0, held)
-	-- A newer version said by one member alone puts no box on screen
-	M.ns.VERSION, M.ns.toldBehind = "2020.1.1.1", nil
+	-- A newer version said by one member alone puts no notice on Home
+	M.ns.VERSION = "2020.1.1.1"
 	local today = os.date("*t", now(M))
 	local v = ("%d.%d.%d.9"):format(today.year, today.month, today.day)
 	P.ns.Comm.Send({ k = "H", v = v })
 	Run(10)
-	check("audit: one member's word of a newer version gives no update box", M.ns.toldBehind == nil)
+	check("audit: one member's word of a newer version gives no update notice", M.ns.BehindVersion() == nil
+		and not (M.ns.UI.confirmBox and M.ns.UI.confirmBox:IsShown()))
 	R.ns.Comm.Send({ k = "H", v = v })
 	Run(10)
-	check("audit: two members' word does", M.ns.toldBehind ~= nil)
+	M.ns.UI.Open("home") Run(1)
+	check("audit: two members' word puts the notice on Home, with no box", M.ns.BehindVersion() == v
+		and M.ns.homeTodo.lines[1].text.text == "An update is available"
+		and not (M.ns.UI.confirmBox and M.ns.UI.confirmBox:IsShown()))
+	M.ns.VERSION = v
+	G(M).peers["Gone Raider"] = { v = ("%d.%d.%d.99"):format(today.year, today.month, today.day), t = now(M) }
+	M.ns.UI.Open("home") Run(1)
+	check("audit: an up-to-date copy is not asked because a departed peer still holds a newer version",
+		M.ns.BehindVersion() == nil and M.ns.homeTodo.lines[1].text.text ~= "An update is available")
 	-- The whole guild answering one member over and over
 	-- What one answer costs grows with the known loot, so it is measured first
 	local function Ask(times)

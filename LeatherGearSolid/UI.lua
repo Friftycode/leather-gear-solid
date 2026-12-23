@@ -2048,16 +2048,6 @@ do
 		for _, n in ipairs(list) do Alerts.Push("n:" .. n.id, n.title, n.text, n.by) end
 	end
 
-	-- Said once a day to whoever runs an older version than the officers ask for
-	local function Version()
-		local wanted = Store.Opt("mv")
-		if type(wanted) ~= "string" or not ns.VersionOlder(ns.VERSION, wanted) then return end
-		-- Stops the plain "guildmates run a newer version" box saying the same
-		ns.toldBehind = ns.toldBehind or wanted
-		Alerts.Push("v:" .. wanted .. ":" .. Day(), "Update Leather Gear Solid",
-			("The officers ask everyone to run version %s or newer. You run %s.\nGet the new version on CurseForge."):format(wanted, ns.VERSION))
-	end
-
 	local SOON = 2 * DAY
 	local function LockSoon()
 		local at = Store.LockAt()
@@ -2117,7 +2107,6 @@ do
 	function Alerts.Check()
 		if not ready or not ns.db or not ns.G() or not Alerts.On() then return end
 		Notices()
-		Version()
 		LockSoon()
 		Delivery()
 	end

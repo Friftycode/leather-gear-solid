@@ -2378,22 +2378,37 @@ do
 	card:Fill("Pia Holt")
 	local others = card.invite:IsShown() and card.whisper:IsShown()
 	do
-		-- A guildmate three days ahead: this addon says it is behind, once
-		local ns, kept = O.ns, O.ns.VERSION
+		-- Home says an update is available; nothing pops up in the middle of the screen
+		local ns, kept, g = O.ns, O.ns.VERSION, O.ns.G()
 		local today = O.env.GetServerTime()
 		local function V(daysAgo, n) local d = os.date("*t", today - daysAgo * 86400) return ("%d.%d.%d.%d"):format(d.year, d.month, d.day, n) end
+		local officer, member = "Gina Marsh", "Mira Dale"
+		local keptOfficer, keptMember = g.peers[officer] and g.peers[officer].v, g.peers[member] and g.peers[member].v
 		if ns.UI.confirmBox then ns.UI.confirmBox:Hide() end
 		ns.VERSION = V(5, 3)
-		ns.HeardVersion(V(3, 9)) ns.HeardVersion("test") ns.HeardVersion(V(-30, 1)) Run(10)
-		check("version: two days ahead, no version, or one from the future says nothing", ns.toldBehind == nil and not (ns.UI.confirmBox and ns.UI.confirmBox:IsShown()))
-		ns.HeardVersion(V(2, 1)) Run(10)
-		local box = ns.UI.confirmBox
-		check("version: three days ahead and a box says to update, with one button", box ~= nil and box:IsShown() and rawget(box.title, "text") == "Update Leather Gear Solid"
-			and rawget(box.detail, "text"):find(V(2, 1), 1, true) ~= nil and not box.no:IsShown())
-		box.yes.handlers.OnClick(box.yes) Run(1)
-		ns.HeardVersion(V(0, 1)) Run(10)
-		check("version: OK closes it, and it is said once", not box:IsShown())
-		ns.VERSION, ns.toldBehind = kept, nil
+		g.peers[officer] = g.peers[officer] or { t = today }
+		g.peers[member] = g.peers[member] or { t = today }
+		g.peers[officer].v = V(5, 3)
+		g.peers[member].v = "test"
+		g.peers["Left Behind"] = { v = V(-30, 1), t = today }
+		ns.UI.Open("home") Run(1)
+		check("version: the same version, a name that is no version, a future version, or a peer who left says nothing",
+			ns.BehindVersion() == nil and not (ns.UI.confirmBox and ns.UI.confirmBox:IsShown())
+			and (not ns.homeTodo or ns.homeTodo.lines[1].text:GetText() ~= "An update is available"))
+		g.peers[officer].v = V(0, 1)
+		ns.UI.Open("home") Run(1)
+		check("version: a current officer ahead puts the notice on Home, with no box",
+			ns.BehindVersion() == V(0, 1) and ns.homeTodo.lines[1].text:GetText() == "An update is available"
+			and not (ns.UI.confirmBox and ns.UI.confirmBox:IsShown())
+			and (ns.Alerts.box == nil or ns.Alerts.box.title.text ~= "Update Leather Gear Solid"))
+		ns.VERSION = V(0, 1)
+		ns.UI.Open("home") Run(1)
+		check("version: once this copy is current, Home does not ask, even if a departed peer still holds a newer one",
+			ns.BehindVersion() == nil and ns.homeTodo.lines[1].text:GetText() ~= "An update is available")
+		g.peers["Left Behind"] = nil
+		if g.peers[officer] and keptOfficer then g.peers[officer].v = keptOfficer end
+		if g.peers[member] and keptMember then g.peers[member].v = keptMember end
+		ns.VERSION = kept
 	end
 	check("member card: no Whisper or Invite on your own card, both on another member's", own and others)
 	do

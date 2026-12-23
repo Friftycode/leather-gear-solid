@@ -130,12 +130,25 @@ function ns.VersionOlder(version, than)
 	return (tonumber(tostring(version):match("%.(%d+)$")) or 0) < (tonumber(tostring(than):match("%.(%d+)$")) or 0)
 end
 
+-- A peer who has left the guild keeps the last version we heard. That copy is not a guildmate any more.
+local function CurrentPeer(name)
+	if not ns.rosterReady then return true end
+	return ns.roster[name] ~= nil
+end
+
+local function PlausibleVersion(version)
+	local day = VersionDay(version)
+	return day ~= nil and day <= math.floor(time() / 86400) + 1
+end
+
 function ns.NewestVersion()
 	local best, day, build = ns.VERSION, VersionDay(ns.VERSION) or 0, tonumber(ns.VERSION:match("%.(%d+)$")) or 0
 	local g, today = ns.G and ns.G(), math.floor(time() / 86400)
-	for _, peer in pairs(g and g.peers or {}) do
-		local d, n = VersionDay(peer.v), tonumber(tostring(peer.v):match("%.(%d+)$")) or 0
-		if d and d <= today + 1 and (d > day or (d == day and n > build)) then best, day, build = peer.v, d, n end
+	for name, peer in pairs(g and g.peers or {}) do
+		if CurrentPeer(name) then
+			local d, n = VersionDay(peer.v), tonumber(tostring(peer.v):match("%.(%d+)$")) or 0
+			if d and d <= today + 1 and (d > day or (d == day and n > build)) then best, day, build = peer.v, d, n end
+		end
 	end
 	return best
 end
@@ -158,31 +171,40 @@ function ns.AddonOnline()
 	return n
 end
 
--- Guildmates three or more days ahead mean this copy is outdated: say so once, out of combat. An officer's
--- word is enough; otherwise two must say it, so one changed addon cannot put the box on every screen.
-local ahead = {}
-function ns.HeardVersion(theirs, sender)
-	local mine, other = VersionDay(ns.VERSION), VersionDay(theirs)
-	if ns.toldBehind or not mine or not other or other - mine < 3 or other > math.floor(time() / 86400) + 1 then return end
-	local older = theirs
-	if sender and not ns.IsOfficer(sender) then
-		ahead[sender] = theirs
-		local n = 0
-		for name, v in pairs(ahead) do
-			if name ~= sender then
-				n = n + 1
-				if ns.VersionOlder(v, older) then older = v end
+-- The newer version this copy should update to, or nil when it is current. Home reads this.
+-- An officer's version is enough; otherwise two current members must be ahead, so one changed
+-- addon cannot tell the guild to update. A peer who left, or a version from the future, is ignored.
+function ns.BehindVersion()
+	local best
+	local function Consider(version)
+		if PlausibleVersion(version) and ns.VersionOlder(ns.VERSION, version) and (not best or ns.VersionOlder(best, version)) then
+			best = version
+		end
+	end
+	local wanted = ns.Store and ns.Store.Opt and ns.Store.Opt("mv")
+	-- The officers' asked-for version is their word, even when its date is ahead of this computer's clock
+	if type(wanted) == "string" and ns.VersionOlder(ns.VERSION, wanted) then best = wanted end
+	local g = ns.G and ns.G()
+	if g then
+		local members, memberBest = 0, nil
+		for name, peer in pairs(g.peers or {}) do
+			if CurrentPeer(name) and type(peer) == "table" and PlausibleVersion(peer.v) and ns.VersionOlder(ns.VERSION, peer.v) then
+				if ns.IsOfficer(name) then
+					Consider(peer.v)
+				else
+					members = members + 1
+					if not memberBest or ns.VersionOlder(memberBest, peer.v) then memberBest = peer.v end
+				end
 			end
 		end
-		if n < 1 then return end
+		if members >= 2 then Consider(memberBest) end
 	end
-	theirs = older
-	ns.toldBehind = theirs
-	local function Tell()
-		if InCombatLockdown and InCombatLockdown() then return ns.After(5, Tell) end
-		ns.UI.Alert("Update Leather Gear Solid", ("Guildmates run version %s. You run %s.\nGet the new version on CurseForge."):format(theirs, ns.VERSION))
-	end
-	ns.After(3, Tell)
+	return best
+end
+
+-- A hello may change whether Home should say an update is available. The notice stays on that page.
+function ns.HeardVersion()
+	if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
 end
 
 -- The last call within the window wins
