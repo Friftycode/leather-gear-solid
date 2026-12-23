@@ -1,13 +1,14 @@
 name: keep-alive release
 
 # A push to main tags the toc version when that tag does not exist yet, then uploads
-# it to CurseForge. A manual run always releases. The daily run releases only after
-# the repo has been idle for 5+ days, so the addon never shows as out of date.
+# it to CurseForge. A manual run always releases. The monthly run on the 1st releases
+# only after the repo has been idle for 28+ days, so automatic CurseForge uploads
+# happen at most once a month.
 on:
   push:
     branches: [main]
   schedule:
-    - cron: "41 12 * * *"
+    - cron: "41 12 1 * *"
   workflow_dispatch:
     inputs:
       version:
@@ -58,7 +59,7 @@ jobs:
           fi
           DAYS=$(( ($(date -u +%s) - $(git log -1 --format=%ct)) / 86400 ))
           echo "Days since last commit: $DAYS"
-          if [ "$DAYS" -ge 5 ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; fi
+          if [ "$DAYS" -ge 28 ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; fi
 
   release:
     needs: gate
