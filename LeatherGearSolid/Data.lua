@@ -2,9 +2,9 @@ local _, ns = ...
 
 -- Loot known before it drops. The boss is named where players have reported the drop; the rest
 -- only by raid. Fourth field: dropped there in Classic, not yet reported from Forever's Onyxia.
--- Seed 10 (20 December 2026): locked Barrow Deeps bosses, Umbrinoth, Wild King chase loot, and
--- Forever reports for Onyxia drops that were still marked unconfirmed.
-ns.SEED_VERSION = 10
+-- Seed 11 (23 December 2026): Umbrinoth chase loot, Doomwarden Spaulders from Sonya, and
+-- Quel'Shalla as the Darkened Glaive quest reward rather than a Sonya drop.
+ns.SEED_VERSION = 11
 ns.SEED = {
 	{ 17966, "Onyxia Hide Backpack", "Onyxia's Lair" },
 	{ 17068, "Deathbringer", "Onyxia's Lair" },
@@ -471,7 +471,7 @@ ns.SEED = {
 	{ 278981, "Signet of Darkhallow", "Barrow Deeps, Sonya Darkhallow" },
 	{ 269027, "Sonya's Darkened Glaive", "Barrow Deeps, Sonya Darkhallow" },
 	{ 278957, "Buriza-Do Kyanon", "Barrow Deeps, Sonya Darkhallow" },
-	{ 276786, "Quel'Shalla, the Perfect Darkness", "Barrow Deeps, Sonya Darkhallow" },
+	{ 276786, "Quel'Shalla, the Perfect Darkness", "Quest: The Darkened Glaive, Barrow Deeps" },
 	{ 278922, "Legion Commander Mantle", "Barrow Deeps, Umbrinoth" },
 	{ 278613, "Pit Lord Pauldrons", "Barrow Deeps, Umbrinoth" },
 	{ 278925, "Skullforged Pauldrons", "Barrow Deeps, Umbrinoth" },
@@ -493,6 +493,11 @@ ns.SEED = {
 	{ 278988, "Legionmaster's Handgrips", "Barrow Deeps, Umbrinoth" },
 	{ 278913, "Umbrinoth's Heart", "Barrow Deeps, Umbrinoth" },
 	{ 278973, "Warhide Vest", "Barrow Deeps, Umbrinoth" },
+	-- From Wowhead drop lists, Method, wowtbc.gg, Icy Veins and ConquestCapped, 21-23 December 2026
+	{ 278987, "Doomwarden Spaulders", "Barrow Deeps, Sonya Darkhallow" },
+	{ 278989, "Worldbreaker Belt", "Barrow Deeps, Umbrinoth" },
+	{ 278915, "Pauldrons of Shattered Summits", "Barrow Deeps, Umbrinoth" },
+	{ 278685, "Armplates of Dominion", "Barrow Deeps, Umbrinoth" },
 	{ 278991, "Ancient Verdict", "Barrow Deeps, trash" },
 	{ 278393, "Primeval Beast Girdle", "Hyjal Summit, Tracker Stillwind" },
 	{ 278446, "Cloak of the Verdant Conclave", "Hyjal Summit, Council of Thorns" },

@@ -216,8 +216,8 @@ do
 	Guide.ROLES = { { "tk", "Tank" }, { "hl", "Healer" }, { "dp", "DPS" } }
 	local NAME, ROLE, ABILITIES, ENTRANCES, ITEMS = 40, 220, 300, 3, 24
 
-	-- From the game files and from kill logs and loot reports through 20 December 2026, including the
-	-- locked Barrow Deeps bosses. Tactics are the guides' so far; the officers can rewrite them.
+	-- From the game files and from kill logs and loot reports through 23 December 2026, including the
+	-- locked Barrow Deeps bosses and the hidden Umbrinoth fight. Tactics are the guides' so far; the officers can rewrite them.
 	-- Boss: name, creature id, item ids, abilities, tank, healer, DPS. keys: each boss's record number,
 	-- kept when the order changes, as an officer's saved text for a boss goes by it.
 	local function Bosses(id, list, keys)
@@ -268,12 +268,17 @@ do
 					"Each tank takes one boss and keeps them at opposite ends of the room. Use a defensive for Ravish. Do not let the bosses meet.",
 					"Top the raid before Passion Nova. Heal tanks through Ravish. After a charm breaks, clear slows and damage over time.",
 					"A melee on the far side of each boss baits Primal Attraction. Free the charmed player by damage or crowd control. Drop Out With a Bang at the walls. Damage to either boss counts." },
-				{ "Sonya Darkhallow", 259912, { 279503, 278944, 278976, 278977, 278978, 278979, 278980, 278981, 269027, 278957, 279037, 279038, 279039 },
+				{ "Sonya Darkhallow", 259912, { 279503, 278944, 278976, 278977, 278978, 278979, 278980, 278981, 269027, 278957, 278987, 279037, 279038, 279039 },
 					"Forceful Kick knocks the tank back, then Shadow Strike cuts armor by 95%. Fan of Knives: she blinks to a player and bleeds those nearby. Intermissions at 75%, 50% and 25%: Enveloping Shadows, Trap of Night roots, Shadow Barrage leaves a pool. Mark of the Raven from 75%. At 25% an Avatar of Vengeance must die first.",
 					"Tank with your back to a wall. After Shadow Strike the other tank taunts at once. In the last phase one tank holds Sonya and one holds the Avatar.",
 					"Spot heal Fan of Knives. Heal the Mark of the Raven target. In the last phase heal Shadow Sphere targets until the Avatar dies.",
 					"Spread for Fan of Knives. In each intermission move when she blinks, avoid the traps, and leave the Shadow Pools. Kite Mark of the Raven without running it through others. Kill the Avatar first." },
-			}, { 1, 5, 2, 6, 3, 7, 4, 8 }) },
+				{ "Umbrinoth", 259913, { 278913, 278946, 278922, 278925, 278613, 278915, 278917, 278608, 278956, 278973, 278923, 278924, 278655, 278988, 278986, 278951, 278926, 278989, 278970, 278990, 280573, 278678, 278985, 278685 },
+					"Infernal Slash: Fire damage split among those in front. Rain of Chaos: 422 Fire every 0.5 sec for 6 sec. Marks of the Legion: Mark of Doom kills unless dispelled; Mark of Chaos drops flames or an Infernal. Nether Tear: adds at 80%, 60%, 40% and 20%. Cave In: stuns 2 sec.",
+					"Stay closest to take Mark of Doom, then step aside to be decursed. Keep moving with Mark of Chaos. Pick up Fel Imps. Soak Infernal Slash with the raid. Use a defensive before Cave In.",
+					"Top the raid before Infernal Slash, Rain of Chaos and Cave In. Decurse Mark of Doom away from others. Save healing cooldowns for 20%.",
+					"Soak Infernal Slash. Interrupt Fel Imp Phase Explosion. Kite the Enraged Felguard. Stun Felhunters to break Fel Infusion. Burn the boss from 20%." },
+			}, { 1, 5, 2, 6, 3, 7, 4, 8, 9 }) },
 		{ id = "hyjal", n = "Hyjal Summit", s = 20, o = 2, mi = 2981,
 			e = { { z = "Mount Hyjal", x = 89, y = 32, n = "Nordrassil" } },
 			b = Bosses("hyjal", {
@@ -550,6 +555,10 @@ do
 		["Shadow Pool"] = { 1305327, "ability_racial_shadowmeld" }, ["Spirits of Vengeance"] = { 1292587, "achievement_character_nightelf_female" },
 		["Avatar of Vengeance"] = { 1295565, "trade_engineering" }, ["Shadow Strike"] = { 1292387, "ability_rogue_shadowstrike" },
 		["Shadow Trap"] = { 1295569, "spell_shadow_gathershadows" },
+		["Infernal Slash"] = { 1295903, "spell_fire_felhellfire" }, ["Marks of the Legion"] = { 1296016, "ability_demonhunter_empowerwards" },
+		["Rain of Chaos"] = { 1295719, "spell_fire_felrainoffire" }, ["Nether Tear"] = { 1295984, "spell_warlock_demonicportal_green" },
+		["Cave In"] = { 1295983, "spell_nature_earthquake" }, ["Mark of Doom"] = { 1295704, "ability_warlock_shadowfurytga" },
+		["Mark of Chaos"] = { 1295767, "spell_fel_incinerate" },
 		["Mycosis"] = { 1258971, "inv_mushroom_09" }, ["Rotting Breath"] = { 1258572, "spell_deathknight_necroticplague" },
 		["Spore-Scarred"] = { 1258753, "ability_creature_disease_03" }, ["Putrid Strike"] = { 1258277, "ability_smash" },
 		["Spore Explosion"] = { 1315458, "inv_helm_armor_fungarian_d_01_red" },
@@ -660,7 +669,7 @@ do
 	-- (DBM-Raids-Forever and the wowaudit list, December 2026)
 	local ENCOUNTERS = {
 		[3491] = "Chillhowl", [3486] = "Elder Tangleclaw", [3489] = "Khalith the Dreadspinner", [3483] = "Well of Sorrow", [3484] = "Amethrax",
-		[3485] = "Ravus and Darlissa", [3487] = "Del'lynar Songwood", [3490] = "Sonya Darkhallow",
+		[3485] = "Ravus and Darlissa", [3487] = "Del'lynar Songwood", [3490] = "Sonya Darkhallow", [3488] = "Umbrinoth",
 		[3337] = "Bandalar", [3338] = "Old Gloomlurker", [3339] = "Time-Lost Battalion", [3340] = "Sylvestris Dusksong", [3341] = "Anara Chillwind",
 		[3342] = "Elder Minderel", [3343] = "Tracker Stillwind", [3344] = "Ancient of Decay", [3345] = "Gharalis the Abyssal", [3346] = "Kathris the Haunted",
 		[3347] = "Council of Thorns", [3348] = "Nythus the Dreambound", [3349] = "The Wild King", [1084] = "Onyxia",
@@ -681,7 +690,7 @@ do
 		end
 	end
 
-	-- "Barrow Deeps (10 man, 8 bosses)"
+	-- "Barrow Deeps (10 man, 9 bosses)"
 	function Guide.Title(raid)
 		local n = #raid.b
 		return ("%s (%d man, %d %s)"):format(raid.n, raid.s, n, n == 1 and "boss" or "bosses")

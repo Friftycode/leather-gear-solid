@@ -4225,7 +4225,7 @@ end
 do
 	local Guide = B.ns.Guide
 	local raids = Guide.Raids()
-	check("guide: three raids, first to last, with their bosses", #raids == 3 and Guide.Title(raids[1]) == "Barrow Deeps (10 man, 8 bosses)"
+	check("guide: three raids, first to last, with their bosses", #raids == 3 and Guide.Title(raids[1]) == "Barrow Deeps (10 man, 9 bosses)"
 		and Guide.Title(raids[2]) == "Hyjal Summit (20 man, 13 bosses)" and Guide.Title(raids[3]) == "Onyxia's Lair (40 man, 1 boss)")
 	local hyjal = raids[2]
 	check("guide: what the game files hold comes with it: map, creatures, items and spells", hyjal.mi == 2981 and hyjal.b[13].n == "The Wild King"
@@ -4243,7 +4243,7 @@ do
 	B.ns.UI.Open("instances") Run(1)
 	local page = B.ns.guidePage
 	page.view("bosses") page.set("barrow") Run(1)
-	check("guide: the page opens on the first raid and its first boss", page.detail.name:GetText() == "Chillhowl" and #page.bosses.list == 8)
+	check("guide: the page opens on the first raid and its first boss", page.detail.name:GetText() == "Chillhowl" and #page.bosses.list == 9)
 	page.set("onyxia") Run(1)
 	do
 		local rows = Guide.Abilities(Guide.Raid("hyjal").b[1].ab)
@@ -4281,9 +4281,9 @@ do
 	check("guide: and shows on the member's page", page.roleText:GetText() == "" or page.roleText:GetText() == "Face it away from the raid.")
 	A.ns.Guide.MoveBoss("barrow", "barrow/1", 1) Run(12)
 	local order = Guide.Raids()[1].b
-	check("guide: a boss moved down changes places with the next", order[1].n == "Elder Tangleclaw" and order[2].n == "Chillhowl" and #order == 8)
+	check("guide: a boss moved down changes places with the next", order[1].n == "Elder Tangleclaw" and order[2].n == "Chillhowl" and #order == 9)
 	A.ns.Guide.RemoveBoss("barrow", "barrow/8") Run(12)
-	check("guide: a boss removed goes for everyone", #Guide.Raids()[1].b == 7)
+	check("guide: a boss removed goes for everyone", #Guide.Raids()[1].b == 8)
 
 	edit.new() Run(1)
 	edit.form.name:SetText("Molten Core")

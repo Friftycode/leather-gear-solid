@@ -286,7 +286,8 @@ do
 	local Guide = Of.ns.Guide
 	check("guide: the game's encounter ids and fight names lead to the guide's bosses", Guide.BossName(3341, "Priestess of the Eclipse") == "Anara Chillwind"
 		and Guide.BossName(nil, "Bandalar, Summit Guardian") == "Bandalar" and Guide.BossName(3491, "Chillhowl") == "Chillhowl"
-		and Guide.BossName(nil, "Somebody Else") == "Somebody Else" and Guide.BossName(9999, "Ravus and Darlissa") == "Ravus and Darlissa")
+		and Guide.BossName(nil, "Somebody Else") == "Somebody Else" and Guide.BossName(9999, "Ravus and Darlissa") == "Ravus and Darlissa"
+		and Guide.BossName(3488, "Umbrinoth") == "Umbrinoth")
 	local DROP = 300777
 	Of.env.GetInstanceInfo = function() return "Hyjal Summit" end
 	Event(Of, "ENCOUNTER_END", 3341, "Priestess of the Eclipse", 0, 20, 1) Run(1)
