@@ -41,6 +41,7 @@ Open it with `/lgs`, the minimap button or a key you set under Settings.
 - Set each member's spec, pick the loot system, lock the wishlists or reserves and hand out loot from the drop list. Rolls are read from chat, with SR+ points added.
 - Delete a raid log, one pull or its trash for the whole guild.
 - Export the member list for a spreadsheet, filter it by guild rank, and set raid friends from it, with a search by name.
+- Inactive: members who have not been online for 7, 14, 30, 60 or 90 days, 30 by default, longest away first, with notes and any follow-up already written.
 - Joins and leaves: who came and went, and for each leaver the raid team, group and role they left from.
 - Right-click a player on the raid team page or the officers' member list to write a secret note or a follow-up. Follow-ups wait on their own list until an officer marks them done.
 

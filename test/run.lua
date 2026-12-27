@@ -4876,6 +4876,81 @@ do
 	check("filter: choices that change come after the fixed ones", table.concat(got, ",") == "X,Extra", table.concat(got, ","))
 	A.env.WowStyle1FilterDropdownMixin = nil
 end
+-- Officers, Inactive: members not online for X days, 30 by default
+do
+	local function Row(name)
+		for _, r in ipairs(roster) do if r[1] == name then return r end end
+	end
+	local function Names()
+		local out = {}
+		for _, d in ipairs(A.ns.inactiveList.list) do out[#out + 1] = d.name end
+		return table.concat(out, ",")
+	end
+	local function Line(name)
+		for _, d in ipairs(A.ns.inactiveList.list) do if d.name == name then return d end end
+	end
+	check("days away: whole days from the hours the roster gives", A.ns.DaysAway(0) == 0 and A.ns.DaysAway(23) == 0
+		and A.ns.DaysAway(24) == 1 and A.ns.DaysAway(30 * 24) == 30 and A.ns.DaysAway(29 * 24 + 23) == 29)
+	check("days away: unknown or below zero is not a count", A.ns.DaysAway(nil) == nil and A.ns.DaysAway(-1) == nil and A.ns.DaysAway("30") == nil)
+	-- Cira 45 days, Dunn 30, Brom 20, Edda 29 days 23 hours; Alda stays online
+	Row("Cira Vale").offline, Row("Cira Vale").away = true, 45 * 24
+	Row("Dunn Harrow").offline, Row("Dunn Harrow").away = true, 30 * 24
+	Row("Brom Ashdown").offline, Row("Brom Ashdown").away = true, 20 * 24
+	Row("Edda Marsh").offline, Row("Edda Marsh").away = true, 29 * 24 + 23
+	Row("Cira Vale")[4], Row("Cira Vale")[5] = "On holiday", "Ask if she is coming back"
+	Event(A, "GUILD_ROSTER_UPDATE") Run(2)
+	check("inactive: 30 days keeps those away 30 days or more, longest first", (function()
+		local list = A.ns.InactiveMembers(30)
+		return list[1] and list[1].name == "Cira Vale" and list[1].days == 45 and list[2] and list[2].name == "Dunn Harrow" and list[2].days == 30
+			and #list == 2
+	end)())
+	check("inactive: 20 days also keeps Brom and Edda, 14 days still leaves Brom out", #A.ns.InactiveMembers(20) == 4
+		and #A.ns.InactiveMembers(14) == 4 and #A.ns.InactiveMembers(21) == 3 and #A.ns.InactiveMembers(7) == 4)
+	check("inactive: an online member is left out, even the officer looking", A.ns.roster["Alda Stonefield"].online == true
+		and (function() for _, e in ipairs(A.ns.InactiveMembers(1)) do if e.name == "Alda Stonefield" then return false end end return true end)())
+	A.ns.Store.SetFollowUp("Cira Vale", "Ask about the key") Run(10)
+	A.ns.UI.Open("inactive") Run(1)
+	check("inactive: the page starts at 30 days", A.ns.inactiveList.days() == 30)
+	check("inactive: the page lists those two, longest away first", Names() == "Cira Vale,Dunn Harrow", Names())
+	check("inactive: a line has the days, rank, note and follow-up", Line("Cira Vale") and Line("Cira Vale").daysText == "45 d"
+		and Line("Cira Vale").rank == A.ns.roster["Cira Vale"].rank and Line("Cira Vale").note == "On holiday"
+		and Line("Cira Vale").follow == "Ask about the key")
+	check("inactive: 29 days 23 hours is under 30, so Edda is not listed", Line("Edda Marsh") == nil)
+	-- The dropdown: 7, 14, 30, 60, 90, with 30 picked
+	local entries, root = {}, {}
+	function root:CreateRadio(text, on, pick) entries[#entries + 1] = { text = text, on = on, pick = pick } end
+	rawget(A.ns.inactiveList.pick, "menuSetup")(A.ns.inactiveList.pick, root)
+	local labels, picked = {}, nil
+	for _, e in ipairs(entries) do
+		labels[#labels + 1] = e.text
+		if e.on() then picked = e.text end
+	end
+	check("inactive: the dropdown offers 7, 14, 30, 60 and 90 days, with 30 picked", table.concat(labels, ",") == "7 days,14 days,30 days,60 days,90 days"
+		and picked == "30 days", table.concat(labels, ",") .. " / " .. tostring(picked))
+	for _, e in ipairs(entries) do if e.text == "7 days" then e.pick() end end
+	Run(1)
+	check("inactive: 7 days lists everyone away that long, longest first", A.ns.inactiveList.days() == 7
+		and Names() == "Cira Vale,Dunn Harrow,Edda Marsh,Brom Ashdown", Names())
+	for _, e in ipairs(entries) do if e.text == "60 days" then e.pick() end end
+	Run(1)
+	check("inactive: 60 days lists nobody of these", Names() == "", Names())
+	for _, e in ipairs(entries) do if e.text == "30 days" then e.pick() end end
+	Run(1)
+	-- A member never sees the officers' page
+	B.ns.UI.Open("inactive") Run(1)
+	local shown
+	for i, holder in ipairs(rawget(B.env.LeatherGearSolidFrame, "pages") or {}) do
+		if rawget(holder, "shown") then shown = B.ns.Pages[i].key end
+	end
+	check("inactive: a member is kept out of the page", shown == "home", shown)
+	A.ns.Store.SetFollowUp("Cira Vale", "") Run(10)
+	for _, name in ipairs({ "Cira Vale", "Dunn Harrow", "Brom Ashdown", "Edda Marsh" }) do
+		Row(name).offline, Row(name).away = nil, nil
+	end
+	Row("Cira Vale")[4], Row("Cira Vale")[5] = nil, nil
+	Event(A, "GUILD_ROSTER_UPDATE") Event(B, "GUILD_ROSTER_UPDATE") Run(2)
+	check("inactive: back online, they leave the list", #A.ns.InactiveMembers(7) == 0)
+end
 -- Every dropdown on every page opened and every choice picked, by an officer and by a member
 do
 	local function Root(entries)

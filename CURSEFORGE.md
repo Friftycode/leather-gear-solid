@@ -38,6 +38,7 @@ Open it with /lgs, the minimap button or a key you choose under Settings. Only y
 - Pick the loot system, the number of reserves and SR+ points. Lock the wishlists or reserves by hand or at a set time, and change the tie rule for the whole guild at once.
 - Delete a raid log, a single pull or its trash, for the whole guild.
 - Export every member as text to copy into a spreadsheet: name, level, rank, raid team and spec. Filter the members by guild rank, and set each member's raid friends right in the list, searching the guild by name.
+- Inactive: members who have not been online for a chosen number of days (7, 14, 30, 60 or 90; 30 by default), longest away first, with their notes and any follow-up already written. Right-click a line to write a secret note or a follow-up.
 - Joins and leaves: who joined and left the guild and when, and for each leaver the raid team, group and role they left from. It fills in what happened while no officer was online from the game's own guild log.
 - Follow-ups: right-click a player on the raid team page or the officers' member list to write a secret note or a follow-up for the officers. Each follow-up stays on the Follow-ups list, shared by every officer, until someone marks it done.
 

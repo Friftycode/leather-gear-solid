@@ -148,6 +148,13 @@ function NewClient(first, surname, guild, rankIndex, roster, db)
 	env.GetGuildInfo = function() return guild, "Rank" .. rankIndex, rankIndex end
 	env.GetNumGuildMembers = function() return #roster end
 	env.GetGuildRosterInfo = function(i) local r = roster[i]; return r[1] .. "-77", "Rank" .. r[2], r[2], 60, r[3], "", r[4] or "", r[5] or "", r.offline ~= true, 0, r[3]:upper(), 0, 0, false, false, 0, "Player-77-" .. i end
+	-- Hours away, when a test sets r.away; otherwise the roster gives no last online time, as before
+	env.GetGuildRosterLastOnline = function(i)
+		local r = roster[i]
+		local h = r and r.away
+		if type(h) ~= "number" then return nil end
+		return 0, 0, math.floor(h / 24), h % 24
+	end
 	env.GetNumGroupMembers = function() return 0 end
 	env.IsInRaid, env.IsInGroup = function() return false end, function() return false end
 	env.IsInInstance = function() return c.inRaid, c.inRaid and "raid" or "none" end

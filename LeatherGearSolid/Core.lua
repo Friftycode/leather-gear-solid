@@ -415,8 +415,36 @@ end
 local function HoursAway(i)
 	if not GetGuildRosterLastOnline then return nil end
 	local years, months, days, hours = GetGuildRosterLastOnline(i)
+	if years == nil or ns.IsSecret(years) or ns.IsSecret(months) or ns.IsSecret(days) or ns.IsSecret(hours) then return nil end
+	years, months, days, hours = tonumber(years), tonumber(months) or 0, tonumber(days) or 0, tonumber(hours) or 0
 	if not years then return nil end
 	return ((years * 365 + months * 30 + days) * 24) + hours
+end
+
+-- Whole days a member has been offline, from the hours the guild roster gives. nil when that is not known.
+function ns.DaysAway(hours)
+	if type(hours) ~= "number" or ns.IsSecret(hours) or hours < 0 then return nil end
+	return math.floor(hours / 24)
+end
+
+-- Members not online for at least `days` days, longest away first. Online members and those whose last
+-- online time the roster does not give are left out.
+function ns.InactiveMembers(days)
+	days = math.max(1, math.floor(tonumber(days) or 30))
+	local out = {}
+	for name, m in pairs(ns.roster) do
+		if not m.online then
+			local away = ns.DaysAway(m.away)
+			if away and away >= days then
+				out[#out + 1] = { name = name, days = away, hours = m.away, member = m }
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.hours ~= b.hours then return a.hours > b.hours end
+		return a.name < b.name
+	end)
+	return out
 end
 
 -- Guild wall: member list changes since this computer last looked

@@ -2254,6 +2254,120 @@ do
 	}
 end
 
+-- Inactive: members who have not been online for X days, for the officers to follow up. The days come
+-- from the guild roster's last online time. 30 days is the default; a dropdown picks another.
+
+do
+	local list, search, foot, pick
+	local days = 30
+	local DAYS = { 7, 14, 30, 60, 90 }
+	local chips = {}
+
+	local function Place(at)
+		return at and ("%s, Group %d, %s"):format(at.team or "", math.ceil((tonumber(at.at) or 1) / 5), at.role or "") or ""
+	end
+
+	local function Label()
+		return days .. " days"
+	end
+
+	local function SetDays(n)
+		days = n
+		UI.Refresh()
+	end
+
+	local function Refresh()
+		local rows = {}
+		local find = search:GetText():lower()
+		local placed = Store.Placed()
+		for _, e in ipairs(ns.InactiveMembers(days)) do
+			local m, name = e.member, e.name
+			local class = Store.ClassOf(name)
+			local note, onote = m.note or "", m.onote or ""
+			local fu = Store.FollowUp(name)
+			local follow = fu and fu.x:gsub("%s*\n%s*", "  ") or ""
+			if find == "" or name:lower():find(find, 1, true) or (m.rank or ""):lower():find(find, 1, true)
+				or (class or ""):lower():find(find, 1, true) or note:lower():find(find, 1, true)
+				or onote:lower():find(find, 1, true) or follow:lower():find(find, 1, true) then
+				local hint = { ("Last online %s ago."):format(UI.Away(e.hours)) }
+				if note ~= "" then hint[#hint + 1] = "Note: " .. note end
+				if onote ~= "" then hint[#hint + 1] = "Officer note: " .. onote end
+				if fu then hint[#hint + 1] = "Follow-up: " .. fu.x end
+				hint[#hint + 1] = "Right-click: secret note or follow-up"
+				rows[#rows + 1] = {
+					name = name, player = name, level = m.level, rank = m.rank or "", class = class,
+					days = e.days, daysText = e.days .. " d", away = UI.Away(e.hours),
+					place = Place(placed[name]), note = note ~= "" and note or "", onote = onote ~= "" and onote or "",
+					follow = follow, hint = table.concat(hint, "\n"),
+				}
+			end
+		end
+		list:SetData(rows)
+		foot:SetText(#rows == 0 and "" or (#rows == 1 and ("1 member not online for %d days or more."):format(days)
+			or (#rows .. (" members not online for %d days or more."):format(days))))
+		if pick then pick:Relabel() end
+		for n, chip in pairs(chips) do UI.Lit(chip, n == days) end
+	end
+
+	local function Build(page)
+		search = UI.Edit(page, 190, 22, "Name, rank, class, note", "search")
+		search:SetPoint("TOPLEFT", PAD + 4, -9)
+		search:HookScript("OnTextChanged", function() UI.Refresh() end)
+		pick = UI.Dropdown(page, 110, function(root)
+			for _, n in ipairs(DAYS) do
+				root:CreateRadio(n .. " days", function() return days == n end, function() SetDays(n) end)
+			end
+		end, Label)
+		local after = PAD + 204
+		if pick then
+			pick:SetPoint("LEFT", search, "RIGHT", 8, 0)
+			after = after + 118
+			UI.Tip(pick, "Days offline", "Show members who have not been online for this many days. 30 days is the default.")
+		else
+			for _, n in ipairs(DAYS) do
+				local chip = UI.Button(page, n .. " days", 62, 22, "chip")
+				chip:SetPoint("TOPLEFT", after, -9)
+				chip:SetScript("OnClick", function() SetDays(n) end)
+				chips[n] = chip
+				after = after + 68
+			end
+		end
+		foot = UI.Note(page, "")
+		foot:SetPoint("TOPLEFT", after, -14)
+		foot:SetPoint("RIGHT", -PAD, 0)
+		foot:SetJustifyH("LEFT")
+		foot:SetWordWrap(false)
+
+		list = UI.Table(page, W, H - 38, {
+			{ key = "cls", title = "", w = 16, class = true },
+			{ key = "player", title = "Name" },
+			{ key = "level", title = "Lvl", w = 22, align = "RIGHT", color = C.sec },
+			{ key = "rank", title = "Rank", w = 80, color = C.sec },
+			{ key = "daysText", title = "Away", w = 48, align = "RIGHT" },
+			{ key = "place", title = "Raid team", w = 150, color = C.sec },
+			{ key = "note", title = "Note", w = 120, color = C.sec },
+			{ key = "follow", title = "Follow-up", w = 120, color = C.sec },
+		}, 26, {
+			own = true, empty = "Nobody has been offline that long. The guild list may still be loading.",
+			onClick = function(d, button)
+				if button == "RightButton" and d.name then PlayerNotes.Open(list, d.name) end
+			end,
+			fill = function(row, d)
+				row.cells.player:SetTextColor(ns.ClassColor(d.name))
+			end,
+		})
+		list:SetPoint("TOPLEFT", 0, -38)
+		list.days = function() return days end
+		list.pick = pick
+		ns.inactiveList = list
+	end
+
+	ns.Pages[#ns.Pages + 1] = {
+		key = "inactive", group = "Officers", nav = "Inactive", title = "Inactive members",
+		build = Build, refresh = Refresh,
+	}
+end
+
 -- Joins and leaves
 -- Who came and went, and for a leaver the raid team places they left from. Each officer's addon writes
 -- what its own character saw, so a change made while nobody was online shows when it was noticed.
