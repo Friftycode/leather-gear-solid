@@ -2,9 +2,9 @@ local _, ns = ...
 
 -- Loot known before it drops. The boss is named where players have reported the drop; the rest
 -- only by raid. Fourth field: dropped there in Classic, not yet reported from Forever's Onyxia.
--- Seed 11 (23 December 2026): Umbrinoth chase loot, Doomwarden Spaulders from Sonya, and
--- Quel'Shalla as the Darkened Glaive quest reward rather than a Sonya drop.
-ns.SEED_VERSION = 11
+-- Seed 12 (30 December 2026): Hood of Fractured Halls, Destructive Bindings and
+-- Dreadbound Sabatons from Umbrinoth.
+ns.SEED_VERSION = 12
 ns.SEED = {
 	{ 17966, "Onyxia Hide Backpack", "Onyxia's Lair" },
 	{ 17068, "Deathbringer", "Onyxia's Lair" },
@@ -498,6 +498,9 @@ ns.SEED = {
 	{ 278989, "Worldbreaker Belt", "Barrow Deeps, Umbrinoth" },
 	{ 278915, "Pauldrons of Shattered Summits", "Barrow Deeps, Umbrinoth" },
 	{ 278685, "Armplates of Dominion", "Barrow Deeps, Umbrinoth" },
+	{ 278972, "Hood of Fractured Halls", "Barrow Deeps, Umbrinoth" },
+	{ 278948, "Destructive Bindings", "Barrow Deeps, Umbrinoth" },
+	{ 278974, "Dreadbound Sabatons", "Barrow Deeps, Umbrinoth" },
 	{ 278991, "Ancient Verdict", "Barrow Deeps, trash" },
 	{ 278393, "Primeval Beast Girdle", "Hyjal Summit, Tracker Stillwind" },
 	{ 278446, "Cloak of the Verdant Conclave", "Hyjal Summit, Council of Thorns" },

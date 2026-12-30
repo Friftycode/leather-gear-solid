@@ -214,9 +214,9 @@ do
 
 	Guide.SIZES = { 10, 20, 40 }
 	Guide.ROLES = { { "tk", "Tank" }, { "hl", "Healer" }, { "dp", "DPS" } }
-	local NAME, ROLE, ABILITIES, ENTRANCES, ITEMS = 40, 220, 300, 3, 24
+	local NAME, ROLE, ABILITIES, ENTRANCES, ITEMS = 40, 220, 300, 3, 32
 
-	-- From the game files and from kill logs and loot reports through 23 December 2026, including the
+	-- From the game files and from kill logs and loot reports through 30 December 2026, including the
 	-- locked Barrow Deeps bosses and the hidden Umbrinoth fight. Tactics are the guides' so far; the officers can rewrite them.
 	-- Boss: name, creature id, item ids, abilities, tank, healer, DPS. keys: each boss's record number,
 	-- kept when the order changes, as an officer's saved text for a boss goes by it.
@@ -273,7 +273,7 @@ do
 					"Tank with your back to a wall. After Shadow Strike the other tank taunts at once. In the last phase one tank holds Sonya and one holds the Avatar.",
 					"Spot heal Fan of Knives. Heal the Mark of the Raven target. In the last phase heal Shadow Sphere targets until the Avatar dies.",
 					"Spread for Fan of Knives. In each intermission move when she blinks, avoid the traps, and leave the Shadow Pools. Kite Mark of the Raven without running it through others. Kill the Avatar first." },
-				{ "Umbrinoth", 259913, { 278913, 278946, 278922, 278925, 278613, 278915, 278917, 278608, 278956, 278973, 278923, 278924, 278655, 278988, 278986, 278951, 278926, 278989, 278970, 278990, 280573, 278678, 278985, 278685 },
+				{ "Umbrinoth", 259913, { 278913, 278946, 278922, 278925, 278613, 278915, 278917, 278608, 278956, 278973, 278923, 278924, 278655, 278988, 278986, 278951, 278926, 278989, 278970, 278990, 280573, 278678, 278985, 278685, 278972, 278948, 278974 },
 					"Infernal Slash: Fire damage split among those in front. Rain of Chaos: 422 Fire every 0.5 sec for 6 sec. Marks of the Legion: Mark of Doom kills unless dispelled; Mark of Chaos drops flames or an Infernal. Nether Tear: adds at 80%, 60%, 40% and 20%. Cave In: stuns 2 sec.",
 					"Stay closest to take Mark of Doom, then step aside to be decursed. Keep moving with Mark of Chaos. Pick up Fel Imps. Soak Infernal Slash with the raid. Use a defensive before Cave In.",
 					"Top the raid before Infernal Slash, Rain of Chaos and Cave In. Decurse Mark of Doom away from others. Save healing cooldowns for 20%.",

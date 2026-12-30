@@ -3687,8 +3687,8 @@ do
 		Field(boss, "Loot item numbers", 230, -62)
 		boss.items = UI.Edit(boss, bw - 234, 22, "")
 		boss.items:SetPoint("TOPLEFT", 234, -76)
-		-- Room for the 24 items a boss can list
-		boss.items:SetMaxLetters(200)
+		-- Room for the 32 items a boss can list
+		boss.items:SetMaxLetters(280)
 		local y = -104
 		for _, field in ipairs(FIELDS) do
 			Field(boss, field[2], 0, y)
