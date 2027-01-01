@@ -330,7 +330,9 @@ do
 		c.env.LOOT_ITEM, c.env.LOOT_ITEM_SELF = "%s receives loot: %s.", "You receive loot: %s."
 		c.env.LOOT_ITEM_MULTIPLE, c.env.LOOT_ITEM_SELF_MULTIPLE = "%s receives loot: %sx%d.", "You receive loot: %sx%d."
 		c.inRaid = true
-		c.ns.Logs.GuildRaid = function() return true end
+		c.ns.GuildRaid = function() return true end
+		c.env.GetLootMethod = function() return "group" end
+		c.env.GetLootThreshold = function() return 4 end
 	end
 	-- Two raiders see the same line: one record
 	Event(Ra, "CHAT_MSG_LOOT", "Tove Dal receives loot: " .. LINK .. ".")
@@ -346,21 +348,10 @@ do
 	for _, d in ipairs(Of.ns.lootHistory().list) do if d.raid and d.to == "Tove Dal" then row = d end end
 	check("raid loot: the loot history lists it, with no Undo", row ~= nil and row.tip == 17075)
 	-- Outside a guild raid nothing is written
-	Ra.ns.Logs.GuildRaid = function() return false end
+	Ra.ns.GuildRaid = function() return false end
 	Event(Ra, "CHAT_MSG_LOOT", "Mats Ek receives loot: " .. LINK .. ".") Run(10)
 	check("raid loot: outside a guild raid nothing is written", #Of.ns.RaidLoot.List() == 1)
 	for _, c in ipairs({ Ra, To }) do c.inRaid = false end
-end
-
--- A boss's full health is the newest kill's: hotfixes change it, and kills arrive in no set order
-do
-	local Logs, g = Of.ns.Logs, Of.ns.G()
-	local function Kill(at, damage) return { e = 4999, n = "Test Boss", k = 1, a = at, en = "Test Boss:" .. Logs.B36(damage) } end
-	Logs.Learn(g, Kill(2000, 900)) Logs.Learn(g, Kill(1000, 1200))
-	check("logs: an older kill read later does not bring back the health the boss had before a hotfix", Logs.BossHealth(4999) == 900, Logs.BossHealth(4999))
-	Logs.Learn(g, Kill(3000, 800))
-	check("logs: a newer kill does", Logs.BossHealth(4999) == 800, Logs.BossHealth(4999))
-	g.logMax[4999], g.logMaxAt[4999] = nil, nil
 end
 
 -- Who changed the raid teams: each addon keeps the changes it saw, with the officer who made them
@@ -405,29 +396,8 @@ do
 	local said = {}
 	for _, l in ipairs(page.card.lines) do if not l.head then said[l[1]] = l[2] end end
 	check("about you: the card tells your class, raid spec and rank, a label and a value a line", said.Class == "Priest" and said.Spec == "Shadow" and said.Rank ~= nil, said.Spec)
-	-- Fun facts from two pulls the guild logged: a kill with Rut's damage and a death to Arrax's melee,
-	-- then a short wipe
-	local B = Ra.ns.Logs.B36
-	local now = Ra.env.GetServerTime()
-	local keptLogs = Ra.ns.G().logs
-	Ra.ns.G().logs = {
-		["fun-1"] = { id = "fun-1", by = "Tove Dal", a = now - 600, t = now - 500, e = 3489, n = "Khalith the Dreadspinner", k = 1, l = 120, m = 3052, s = 10, z = "Barrow Deeps",
-			p = "Rut Berg;Tove Dal", c = "ID", v = { d = B(182340) .. "," .. B(90000), h = B(60000) .. "," .. B(5000), i = B(3) .. ",0" }, x = "1," .. B(300) .. "/0,0," .. B(4000) .. ",0," .. B(50) .. ",0,Broodweaver Arrax" },
-		["fun-2"] = { id = "fun-2", by = "Tove Dal", a = now - 300, t = now - 200, e = 3489, n = "Khalith the Dreadspinner", k = 0, l = 10, m = 3052, s = 10, z = "Barrow Deeps",
-			p = "Rut Berg;Tove Dal", c = "ID", v = { d = B(50000) .. "," .. B(20000) } },
-	}
 	local facts = table.concat(page.facts("Rut Berg"), " | ")
-	check("about you: fun facts count boss pulls and wipes", facts:find("2 boss pulls with the guild, 1 of them a wipe.", 1, true) ~= nil, facts)
-	check("about you: the biggest pull, and the way out", facts:find("182,340 damage on Khalith the Dreadspinner", 1, true) ~= nil and facts:find("Your most common way out: Broodweaver Arrax.", 1, true) ~= nil, facts)
-	-- 182,340 in 120 seconds; the 10-second wipe is too short to count
-	check("about you: a Shadow priest's best fight is told in DPS", facts:find("Your best damage on a boss: 1,520 DPS on Khalith the Dreadspinner.", 1, true) ~= nil, facts)
-	check("about you: the facts taken out stay out", facts:find("raid night", 1, true) == nil and facts:find("interrupted", 1, true) == nil and facts:find("spirit healer", 1, true) == nil
-		and facts:find("after midnight", 1, true) == nil and facts:find("item level", 1, true) == nil and facts:find("You have faced", 1, true) == nil, facts)
-	-- A healer's is told in HPS, and nobody's without a spec from the officers
-	Of.ns.Store.PlayerSpec("Rut Berg", "Holy") Run(10)
-	facts = table.concat(page.facts("Rut Berg"), " | ")
-	check("about you: a healer's best fight is told in HPS", facts:find("Your best healing on a boss: 500 HPS on Khalith the Dreadspinner.", 1, true) ~= nil and facts:find("DPS on", 1, true) == nil, facts)
-	Of.ns.Store.PlayerSpec("Rut Berg", "Shadow") Run(10)
+	check("about you: fun facts no longer come from raid logs", facts:find("boss pull", 1, true) == nil and facts:find("DPS on", 1, true) == nil, facts)
 	-- Who you group with: minutes in a party with each guildmate
 	local G = Ra.ns.G()
 	G.mates = { ["Rut Berg"] = { ["Tove Dal"] = 90, ["Mats Ek"] = 45, ["Oda Lund"] = 45, ["Gro Holm"] = 40 } }
@@ -470,9 +440,106 @@ do
 	Ra.ns.UI.Refresh() Run(1)
 	local heads = {}
 	for _, l in ipairs(page.card.lines) do if l.head then heads[#heads + 1] = l.head end end
-	check("about you: under their own heading on the card", table.concat(heads, ",") == "Character,Raid,Fun facts", table.concat(heads, ","))
-	Ra.ns.G().logs = keptLogs
+	check("about you: under their own heading on the card", table.concat(heads, ",") == "Character,Raid", table.concat(heads, ","))
 	Ra.env.GetInventoryItemID = nil
+end
+
+-- Who got the drop, under each loot method the Forever client offers
+do
+	local function Link(id, name)
+		return ("|cnIQ4:|Hitem:%d::::::::60:::::|h[%s]|h|r"):format(id, name)
+	end
+	local function Rare(id, name)
+		return ("|cnIQ3:|Hitem:%d::::::::60:::::|h[%s]|h|r"):format(id, name)
+	end
+	local function Row(item)
+		for _, r in ipairs(Of.ns.RaidLoot.List()) do if r.item == item then return r end end
+	end
+	local function Ready(method, masterParty)
+		Ra.inRaid = true
+		Ra.ns.GuildRaid = function() return true end
+		Ra.env.LOOT_ITEM, Ra.env.LOOT_ITEM_SELF = "%s receives loot: %s.", "You receive loot: %s."
+		Ra.env.LOOT_ITEM_MULTIPLE, Ra.env.LOOT_ITEM_SELF_MULTIPLE = "%s receives loot: %sx%d.", "You receive loot: %sx%d."
+		Ra.env.GetLootMethod = function() return method, masterParty end
+		Ra.env.GetLootThreshold = function() return 4 end
+		Ra.env.GetRaidRosterInfo = function(i) if i == 1 then return "Rut Berg" end end
+	end
+
+	Ready("freeforall")
+	Event(Ra, "CHAT_MSG_LOOT", "Tove Dal receives loot: " .. Link(18001, "Free Blade") .. ".") Run(15)
+	check("loot method: free for all records who the loot line names", Row(18001) and Row(18001).to == "Tove Dal" and Row(18001).method == "freeforall" and not Row(18001).q)
+
+	Ready("roundrobin")
+	Event(Ra, "CHAT_MSG_LOOT", "Mats Ek receives loot: " .. Link(18002, "Robin Blade") .. ".") Run(15)
+	check("loot method: round robin records who the loot line names", Row(18002) and Row(18002).to == "Mats Ek" and Row(18002).method == "roundrobin")
+
+	Ready("personal")
+	Event(Ra, "CHAT_MSG_LOOT", "Tove Dal receives loot: " .. Link(18003, "Personal Blade") .. ".") Run(15)
+	check("loot method: personal loot records who the loot line names", Row(18003) and Row(18003).to == "Tove Dal" and Row(18003).method == "personal")
+
+	Ready("group")
+	Ra.env.GetLootRollItemLink = function() return Link(18004, "Roll Blade") end
+	Event(Ra, "START_LOOT_ROLL", 1) 
+	Event(Ra, "CHAT_MSG_LOOT", "Tove Dal won: " .. Link(18004, "Roll Blade"))
+	Event(Ra, "CHAT_MSG_LOOT", "Tove Dal receives loot: " .. Link(18004, "Roll Blade") .. ".") Run(15)
+	check("loot method: group loot records the roll winner who then receives it", Row(18004) and Row(18004).to == "Tove Dal" and Row(18004).method == "group" and not Row(18004).q)
+
+	Ready("needbeforegreed")
+	Event(Ra, "CHAT_MSG_LOOT", "Mats Ek won: " .. Link(18005, "Need Blade"))
+	Event(Ra, "CHAT_MSG_LOOT", "Mats Ek receives loot: " .. Link(18005, "Need Blade") .. ".") Run(15)
+	check("loot method: need before greed records the winner", Row(18005) and Row(18005).to == "Mats Ek" and Row(18005).method == "needbeforegreed")
+
+	Ready("group")
+	Event(Ra, "CHAT_MSG_LOOT", "Tove Dal won: " .. Link(18006, "Odd Blade"))
+	Event(Ra, "CHAT_MSG_LOOT", "Mats Ek receives loot: " .. Link(18006, "Odd Blade") .. ".") Run(15)
+	check("loot method: a roll winner and a different receiver stay uncertain", Row(18006) and Row(18006).to == "Tove Dal" and Row(18006).unsure)
+
+	-- Master loot: the master looter's pickup is not the award
+	Ready("master", 0)
+	Event(Ra, "CHAT_MSG_LOOT", "You receive loot: " .. Link(18007, "Master Blade") .. ".") Run(10)
+	check("loot method: master loot does not award the master looter on pickup", Row(18007) == nil and #Ra.ns.RaidLoot.Pending() >= 1)
+	Event(Ra, "CHAT_MSG_LOOT", "Tove Dal receives loot: " .. Link(18007, "Master Blade") .. ".") Run(15)
+	check("loot method: master loot records who the master looter gave it to", Row(18007) and Row(18007).to == "Tove Dal" and Row(18007).method == "master" and not Row(18007).q)
+
+	Ready("master", 0)
+	-- An epic below a legendary threshold is not held by master loot
+	Ra.env.GetLootThreshold = function() return 5 end
+	Event(Ra, "CHAT_MSG_LOOT", "You receive loot: " .. Link(18009, "Under Blade") .. ".") Run(15)
+	check("loot method: an epic below a legendary threshold is the master looter's own, not a pending award", Row(18009) and Row(18009).to == "Rut Berg" and not Row(18009).q)
+
+	-- Trade inside the window moves a master-loot drop to the player who received it
+	Ready("master", 0)
+	Event(Ra, "CHAT_MSG_LOOT", "You receive loot: " .. Link(18010, "Trade Blade") .. ".") Run(5)
+	local held = Link(18010, "Trade Blade")
+	Ra.env.UnitName = function(u)
+		if u == "player" then return "Rut", "Berg" end
+		if u == "NPC" then return "Tove", "Dal" end
+	end
+	Ra.env.GetTradePlayerItemLink = function(slot) if slot == 1 then return held end end
+	Ra.env.GetTradeTargetItemLink = function() return nil end
+	Event(Ra, "TRADE_SHOW")
+	Event(Ra, "TRADE_PLAYER_ITEM_CHANGED", 1)
+	Event(Ra, "TRADE_ACCEPT_UPDATE", 1, 1)
+	Event(Ra, "TRADE_CLOSED") Run(15)
+	check("loot method: a master looter's trade records the player who received the item", Row(18010) and Row(18010).to == "Tove Dal" and Row(18010).method == "trade")
+
+	-- No assignment and no trade: after the window the hold is written down as uncertain
+	Ready("master", 0)
+	Event(Ra, "CHAT_MSG_LOOT", "You receive loot: " .. Link(18011, "Held Blade") .. ".") Run(5)
+	check("loot method: an unassigned master-loot drop is not recorded yet", Row(18011) == nil)
+	Ra.ns.RaidLoot.Settle(Ra.ns.Now() + 2 * 3600) Run(15)
+	check("loot method: after the trade window it is the master looter, marked uncertain", Row(18011) and Row(18011).to == "Rut Berg" and Row(18011).unsure)
+
+	Ra.inRaid = false
+end
+
+-- Old saved raid logs are dropped on login
+do
+	local c = NewClient("Old", "Logs", "Log Guild", 0, { { "Old Logs", 0, "Warrior" } })
+	c.env.LeatherGearSolidDB = { guilds = { ["Log Guild"] = { logs = { x = { id = "x" } }, logGone = { y = true }, catalog = {}, wish = {}, awards = {}, peers = {}, settings = { t = 0 } } }, ui = { combatLog = false, logs = {} }, logVisit = {}, logFiles = { "a" } }
+	boot(c) Run(5)
+	local g = c.ns.db.guilds["Log Guild"]
+	check("logs removed: old raid logs and the combat-log setting are dropped on login", g.logs == nil and g.logGone == nil and c.ns.db.logVisit == nil and c.ns.db.ui.combatLog == nil and c.ns.Logs == nil)
 end
 
 check("loot: no lua errors", not ERRORS)

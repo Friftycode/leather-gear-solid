@@ -1781,7 +1781,7 @@ function UI.KeyName(key)
 	return (Down(IsAltKeyDown) and "ALT-" or "") .. (Down(IsControlKeyDown) and "CTRL-" or "") .. (Down(IsShiftKeyDown) and "SHIFT-" or "") .. key
 end
 
-for _, signal in ipairs({ "GUIDE", "OPTIONS", "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW", "LOGS", "ROSTERLOG", "RESERVES" }) do
+for _, signal in ipairs({ "GUIDE", "OPTIONS", "WISH", "AWARDS", "CATALOG", "SETTINGS", "PEERS", "ROSTER", "ITEMS", "DROP", "GROUP", "RAID", "NOTICES", "EVENTS", "PROFILES", "RECIPES", "CHAT", "POLLS", "BANK", "GEAR", "GROUPS", "NOTES", "INFLOW", "ROSTERLOG", "RESERVES" }) do
 	ns.Listen(signal, UI.Refresh)
 end
 ns.Listen("INFLOW", function()

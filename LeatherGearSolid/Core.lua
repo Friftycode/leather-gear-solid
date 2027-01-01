@@ -800,6 +800,14 @@ ns.On("ADDON_LOADED", function(name)
 	ns.db.guilds = ns.db.guilds or {}
 	ns.db.ui = ns.db.ui or {}
 	if ns.db.ui.alert == nil then ns.db.ui.alert = true end
+	-- Raid logs are gone: drop what older versions saved, so a login does not keep or trip on them
+	ns.db.logVisit, ns.db.logFiles, ns.db.logState = nil, nil, nil
+	ns.db.ui.combatLog, ns.db.ui.logs = nil, nil
+	for _, g in pairs(ns.db.guilds) do
+		if type(g) == "table" then
+			g.logs, g.logShared, g.logGone, g.logMax, g.logMaxAt = nil, nil, nil, nil, nil
+		end
+	end
 	KeepPending()
 	for _, item in ipairs(ns.SEED) do
 		ns.seedName[item[1]], ns.seedSource[item[1]] = item[2], item[3]

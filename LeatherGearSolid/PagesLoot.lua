@@ -988,7 +988,8 @@ do
 				if not Given(r.to, r.item, r.at) then
 					rows[#rows + 1] = { id = r.id, tip = r.item, at = r.at, when = date("%d.%m %H:%M", r.at), icon = Icon(r.item), item = ns.ItemText(r.item),
 						to = r.to, by = r.s and r.s ~= "" and r.s or "Looted in a raid", raid = true, unsure = r.unsure,
-						tipLines = { ("Looted in a guild raid%s. Seen by %s%s."):format(r.s and r.s ~= "" and (", " .. r.s) or "", r.by or "a guildmate", r.unsure and ", not confirmed yet" or "") } }
+						tipLines = { ("Looted in a guild raid%s. Seen by %s%s."):format(r.s and r.s ~= "" and (", " .. r.s) or "", r.by or "a guildmate",
+							r.unsure and (r.q and ", recipient not certain yet" or ", not confirmed yet") or "") } }
 				end
 			end
 		end

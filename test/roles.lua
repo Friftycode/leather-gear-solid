@@ -138,7 +138,7 @@ G(Ra).logs = { ["x1"] = { id = "x1", a = 1 } }
 Rank("Rut Berg", 2)
 check("roles: a raider moved to Member drops raid nights, specs, awards and teams", Count(G(Ra).events) == 0 and Count(G(Ra).raiders) == 0
 	and Count(G(Ra).awards) == 0 and not (G(Ra).teams and (G(Ra).teams.t or 0) > 0))
-check("roles: and the raid logs and what the guild learned of loot", next(G(Ra).logs or {}) == nil and G(Ra).catalog[99002] == nil)
+check("roles: and what the guild learned of loot", G(Ra).catalog[99002] == nil)
 check("roles: and others' profiles lose their raid fields, while its own keeps the key", G(Ra).profiles["Rut Berg"].ony == true
 	and G(Ra).profiles["Oda Lund"].ony == nil and G(Ra).profiles["Oda Lund"].p[1][1] == "Mining")
 check("roles: only profiles that lost a field are noted", G(Ra).bare and G(Ra).bare["Oda Lund"] ~= nil and G(Ra).bare["Mats Ek"] == nil

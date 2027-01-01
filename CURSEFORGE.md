@@ -9,10 +9,6 @@ Open it with /lgs, the minimap button or a key you choose under Settings. Only y
 - Raid teams of 10, 20 and 40, with every player's role, class and spec, and the raids each player is already saved to. Any number of tanks, healers and damage dealers: counted, never capped.
 - Raid nights with a start and end time, sign-ups and attendance. Only your own addon can answer for you.
 - Gear check with item level, missing enchants, an Armory link and where each raider's Onyxia key is.
-- Raid logs: every pull is recorded from the game's own damage meter and shared with the guild, one log per raid group, so four 10-man groups are four logs. See damage (all of it, on bosses only, or by enemy), healing and damage taken, each per second too, deaths with their last hits, dispels and interrupts, a table of every player, each player's abilities, and what went wrong on a wipe.
-- Why we wiped: a timeline of every death in the pull, the moment the wipe began, what killed the first players (with the raid guide's tip for it), who keeps dying early, and how each pull on the boss went.
-- The combat log turns on by itself when you enter a guild raid, ready to upload to Warcraft Logs, and off a while after the raid group breaks up. It works alongside a raid leader who logs by hand or live: it never stops or restarts a log someone else started, a log that is already on is left alone, one turned off with /combatlog stays off for that raid, and with Archon Logger or another logging addon loaded the log is left to it. Raids where guildmates join another guild are not logged; a guild raid with some pugs is.
-
 ## Loot
 
 - The officers pick the loot system for the whole guild: wishlists, soft reserve (with SR+ if they like), open roll or loot council. The pages and the rules follow the choice.
@@ -20,7 +16,8 @@ Open it with /lgs, the minimap button or a key you choose under Settings. Only y
 - Wishlists: each member ranks the items they want. You only ever see your own list; the officers see the guild's once the lists are locked.
 - The lowest number in the raid wins. Ties roll, or go to whoever has received the least, as the officers choose.
 - Officers see each drop with who is first in line and every roll, and hand it out with one click.
-- The loot history, and a page that explains the rules with an example.
+- The loot history records who ended up with each epic in a guild raid, including master-loot handouts and trades inside the two-hour window. A drop whose recipient is not yet known is marked uncertain.
+- A page that explains the rules with an example.
 
 ## Guild
 
@@ -36,7 +33,6 @@ Open it with /lgs, the minimap button or a key you choose under Settings. Only y
 - Edit raid teams: click a player's role icon to make them a tank, off-tank, healer or damage dealer and mark what else they can do. Invite a team with one click, sort the raid into its groups, check the raid buffs, boss debuffs and party buffs the team brings in WoW: Forever, save and load setups, put a team back as it was on an earlier day, split a team evenly in two, and see how many nights each benched raider sat out.
 - Post a notice as an alert and every member sees it once, including those who log in later.
 - Pick the loot system, the number of reserves and SR+ points. Lock the wishlists or reserves by hand or at a set time, and change the tie rule for the whole guild at once.
-- Delete a raid log, a single pull or its trash, for the whole guild.
 - Export every member as text to copy into a spreadsheet: name, level, rank, raid team and spec. Filter the members by guild rank, and set each member's raid friends right in the list, searching the guild by name.
 - Inactive: members who have not been online for a chosen number of days (7, 14, 30, 60 or 90; 30 by default), longest away first, with their notes and any follow-up already written. Right-click a line to write a secret note or a follow-up.
 - Joins and leaves: who joined and left the guild and when, and for each leaver the raid team, group and role they left from. It fills in what happened while no officer was online from the game's own guild log.

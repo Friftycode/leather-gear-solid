@@ -34,6 +34,47 @@ local function InRaidInstance()
 	return inside and kind == "raid"
 end
 
+-- A guild raid, as against guildmates who join another guild's raid: a guild member leads it, or at
+-- least a third of the group is from the guild. A guild raid with pugs in it is still one.
+local GUILD_SHARE = 1 / 3
+local guildRaid = true
+local function UnitFull(unit)
+	local first, surname = UnitName(unit)
+	if type(first) ~= "string" or first == "" or ns.IsSecret(first) or ns.IsSecret(surname) then return nil end
+	return (type(surname) == "string" and surname ~= "") and (first .. " " .. surname) or first
+end
+local function GuildGroup()
+	if not (IsInGroup and IsInGroup()) or not ns.rosterReady then return true end
+	local units, n = { "player" }, type(GetNumGroupMembers) == "function" and GetNumGroupMembers() or 0
+	if IsInRaid and IsInRaid() then
+		for i = 1, n do units[#units + 1] = "raid" .. i end
+	else
+		for i = 1, n - 1 do units[#units + 1] = "party" .. i end
+	end
+	local seen, total, ours, lead = {}, 0, 0, false
+	for _, unit in ipairs(units) do
+		local name = UnitFull(unit)
+		if name and not seen[name] then
+			seen[name] = true
+			total = total + 1
+			if name == ns.Me() or ns.roster[name] then
+				ours = ours + 1
+				local leads = type(UnitIsGroupLeader) == "function" and UnitIsGroupLeader(unit)
+				if not ns.IsSecret(leads) and leads == true then lead = true end
+			end
+		end
+	end
+	-- Most names hidden, as in a fight: the last answer stands
+	local size = type(GetNumGroupMembers) == "function" and GetNumGroupMembers() or total
+	if total * 2 < size then return nil end
+	return lead or ours >= total * GUILD_SHARE
+end
+function ns.GuildRaid()
+	local now = GuildGroup()
+	if now ~= nil then guildRaid = now end
+	return guildRaid
+end
+
 -- The boss a drop came from: the creature looted, else the boss killed in the last few minutes.
 -- Named as the raid guide names it, so the guide can list the drop under that boss.
 local BOSS_LOOT = 600
@@ -979,15 +1020,18 @@ do
 end
 
 -- Loot in guild raids
--- Who received each epic in a guild raid, from the game's own "receives loot" line, whoever handed it out:
--- most guilds give loot in the game, not through the addon. Each raider's addon that sees the line
--- writes it down, under one id for the same player, item and hour, so many seeing it make one record. It
--- counts from the guildmate who saw it, or an officer, like the bank log, and goes only to raiders.
+-- Who received each epic in a guild raid. The game's "receives loot" line names whoever first got the
+-- item: under Master Loot that is the master looter, who then assigns or trades it. The addon follows
+-- the method the group is on, the roll winner, a master-loot assignment, and a later trade of a
+-- soulbound drop, and marks a record uncertain when the real recipient is not yet known. Each raider's
+-- addon that sees it writes it down, under one id for the same player, item and hour, so many seeing
+-- it make one record. It counts from the guildmate who saw it, or an officer, and goes only to raiders.
 do
 	local Share = ns.Share
 	local RaidLoot = {}
 	ns.RaidLoot = RaidLoot
-	local KEEP_DAYS, HOUR = 60, 3600
+	local KEEP_DAYS, HOUR, TRADE_WINDOW = 60, 3600, 2 * 3600
+	local pending, rolls, trade = {}, {}, nil
 
 	Share.Define({
 		key = "L", field = "raidLoot", signal = "AWARDS", owner = function(r) return r.by end, vouch = true,
@@ -997,7 +1041,9 @@ do
 			local item, at = tonumber(r.i), tonumber(r.at)
 			if not Share.Named(r.by) or not Share.Named(r.to) or not item or item < 1 or item ~= math.floor(item) or not at then return nil end
 			if r.id ~= ("%s/%d/%d"):format(r.to, item, math.floor(at / HOUR)) then return nil end
-			return { by = Store.Name(r.by), to = Store.Name(r.to), i = item, at = math.floor(at), s = Share.Text(r.s, 40) }
+			local method = type(r.m) == "string" and r.m:match("^[%a]+$") and #r.m <= 16 and r.m or nil
+			return { by = Store.Name(r.by), to = Store.Name(r.to), i = item, at = math.floor(at), s = Share.Text(r.s, 40),
+				m = method, q = r.q == true or r.q == 1 or nil }
 		end,
 	})
 
@@ -1029,7 +1075,11 @@ do
 	local function Read(text)
 		if not patterns then
 			patterns = {}
-			for _, def in ipairs({ { "LOOT_ITEM", false }, { "LOOT_ITEM_MULTIPLE", false }, { "LOOT_ITEM_SELF", true }, { "LOOT_ITEM_SELF_MULTIPLE", true } }) do
+			for _, def in ipairs({
+				{ "LOOT_ITEM", false }, { "LOOT_ITEM_MULTIPLE", false },
+				{ "LOOT_ITEM_SELF", true }, { "LOOT_ITEM_SELF_MULTIPLE", true },
+				{ "LOOT_ITEM_PUSHED", false }, { "LOOT_ITEM_PUSHED_SELF", true },
+			}) do
 				local p, order = Pattern(_G[def[1]])
 				if p then patterns[#patterns + 1] = { p, def[2], order } end
 			end
@@ -1045,37 +1095,246 @@ do
 		end
 	end
 
+	local METHOD = {
+		[0] = "freeforall", [1] = "roundrobin", [2] = "master", [3] = "group", [4] = "needbeforegreed", [5] = "personal",
+		freeforall = "freeforall", roundrobin = "roundrobin", master = "master", group = "group",
+		needbeforegreed = "needbeforegreed", personal = "personal", personalloot = "personal",
+	}
+	local function LootState()
+		local method, party, raid
+		if C_PartyInfo and C_PartyInfo.GetLootMethod then
+			local ok, m, p, r = pcall(C_PartyInfo.GetLootMethod)
+			if ok then method, party, raid = m, p, r end
+		end
+		if method == nil and type(GetLootMethod) == "function" then
+			local ok, m, p, r = pcall(GetLootMethod)
+			if ok then method, party, raid = m, p, r end
+		end
+		method = METHOD[method] or METHOD[tonumber(method)] or nil
+		local master
+		if method == "master" then
+			if raid and type(GetRaidRosterInfo) == "function" then
+				local ok, name = pcall(GetRaidRosterInfo, raid)
+				if ok and type(name) == "string" and not ns.IsSecret(name) then master = ns.Short(name) end
+			elseif party == 0 then
+				master = ns.Me()
+			elseif type(party) == "number" and party > 0 then
+				master = UnitFull("party" .. party)
+				master = master and ns.Short(master)
+			end
+		end
+		local threshold = 2
+		if type(GetLootThreshold) == "function" then
+			local ok, t = pcall(GetLootThreshold)
+			if ok and type(t) == "number" and not ns.IsSecret(t) then threshold = t end
+		end
+		return method, master, threshold
+	end
+
+	local function SourceOf(item)
+		local entry = ns.G() and ns.G().catalog[item]
+		return entry and entry.s or (Place())
+	end
+
 	-- What a raider's addon saw: the same player and item within the hour is the record already made
-	function RaidLoot.Saw(to, item, source)
+	function RaidLoot.Saw(to, item, source, method, uncertain)
 		local g = ns.G()
 		if not g or not ns.IsRaider(ns.Me()) or type(to) ~= "string" or not item then return nil end
 		local now = ns.Now()
 		for id, r in pairs(Share.Shown("L")) do
-			if r.to == to and r.i == item and math.abs((r.at or 0) - now) < HOUR then return id end
+			if r.to == to and r.i == item and math.abs((r.at or 0) - now) < HOUR then
+				if uncertain ~= true and r.q then
+					Share.Put("L", id, { by = ns.Me(), to = to, i = item, at = r.at, s = source or r.s, m = method or r.m })
+				end
+				return id
+			end
 		end
 		local id = ("%s/%d/%d"):format(to, item, math.floor(now / HOUR))
-		return Share.Put("L", id, { by = ns.Me(), to = to, i = item, at = now, s = source }) and id or nil
+		return Share.Put("L", id, { by = ns.Me(), to = to, i = item, at = now, s = source, m = method, q = uncertain or nil }) and id or nil
 	end
 
-	ns.On("CHAT_MSG_LOOT", function(text)
-		if ns.IsSecret(text) or type(text) ~= "string" or not InRaidInstance() then return end
-		if not (ns.Logs and ns.Logs.GuildRaid and ns.Logs.GuildRaid()) then return end
-		local who, link = Read(text)
+	local function Held(item)
+		for i = #pending, 1, -1 do
+			if pending[i].item == item then return pending[i], i end
+		end
+	end
+
+	local function Record(to, item, method, uncertain, source)
+		return RaidLoot.Saw(to, item, source or SourceOf(item), method, uncertain)
+	end
+
+	-- Master loot still in the master looter's hands after the trade window: write it down as uncertain
+	function RaidLoot.Settle(now)
+		now = now or ns.Now()
+		for i = #pending, 1, -1 do
+			local p = pending[i]
+			if now - p.at >= TRADE_WINDOW then
+				Record(p.ml, p.item, "master", true, p.s)
+				table.remove(pending, i)
+			end
+		end
+	end
+
+	local function TakePending(item, to, method)
+		local p, i = Held(item)
+		if not p then return false end
+		table.remove(pending, i)
+		Record(to, item, method or "master", false, p.s)
+		return true
+	end
+
+	local function OnReceive(who, link)
 		local id = link and ns.ItemID(link)
 		if not who or not id or (Quality(id, link) or 0) < MIN_QUALITY then return end
 		who = ns.Short(who)
-		local entry = ns.G() and ns.G().catalog[id]
-		RaidLoot.Saw(who, id, entry and entry.s or (Place()))
+		RaidLoot.Settle()
+		local method, master, threshold = LootState()
+		local quality = Quality(id, link) or 0
+		-- Under master loot the master looter first takes every item at or above the threshold. That
+		-- pickup is not the award: wait for the assignment, the trade, or the end of the trade window.
+		if method == "master" and master and who == master and quality >= threshold then
+			pending[#pending + 1] = { item = id, ml = master, at = ns.Now(), s = SourceOf(id) }
+			return
+		end
+		if Held(id) and who ~= (Held(id) and Held(id).ml) then
+			TakePending(id, who, method == "master" and "master" or method)
+			return
+		end
+		-- A roll that already named a winner, and this line names someone else: keep the roll, mark unsure
+		local roll = rolls[id]
+		if roll and roll.winner and roll.winner ~= who then
+			Record(roll.winner, id, method or "group", true)
+			rolls[id] = nil
+			return
+		end
+		Record(who, id, method, false)
+		rolls[id] = nil
+	end
+
+	ns.On("START_LOOT_ROLL", function(rollID)
+		local ok, link = pcall(GetLootRollItemLink, rollID)
+		if not ok or type(link) ~= "string" or ns.IsSecret(link) then return end
+		local id = ns.ItemID(link)
+		if id then rolls[id] = rolls[id] or { at = ns.Now() } end
 	end)
 
-	-- Newest first: { id, to, item, at, s, by, unsure }
-	function RaidLoot.List()
-		local out = {}
-		for id, r in pairs(Share.Shown("L")) do
-			if not r.x then out[#out + 1] = { id = id, to = r.to, item = r.i, at = r.at, s = r.s, by = r.by, unsure = r.unsure } end
+	ns.On("LOOT_ITEM_ROLL_WON", function(link)
+		if type(link) ~= "string" or ns.IsSecret(link) then return end
+		local id = ns.ItemID(link)
+		if id then
+			rolls[id] = rolls[id] or { at = ns.Now() }
+			rolls[id].winner = ns.Me()
 		end
-		table.sort(out, function(a, b) return a.at > b.at end)
+	end)
+
+	ns.On("CHAT_MSG_LOOT", function(text)
+		if ns.IsSecret(text) or type(text) ~= "string" or not InRaidInstance() then return end
+		if not ns.GuildRaid() then return end
+		local who, link = Read(text)
+		if who and link then OnReceive(who, link) return end
+		-- Roll lines: "Name won: [Item]" and "You won: [Item]"
+		local link = text:match("(|c[^|]*|Hitem:.-|h.-|h)") or text:match("(|Hitem:.-|h.-|h)")
+		local winner = text:match("^You won:") and ns.Me() or text:match("^(.+) won:")
+		if winner and link then
+			local id = ns.ItemID(link)
+			if id then
+				rolls[id] = rolls[id] or { at = ns.Now() }
+				rolls[id].winner = ns.Short(winner)
+			end
+		end
+	end)
+
+	-- Soulbound raid drops can be traded for two hours to players who were at the kill
+	local function TradeLinks(mine)
+		local out = {}
+		local read = mine and GetTradePlayerItemLink or GetTradeTargetItemLink
+		if type(read) ~= "function" then return out end
+		for slot = 1, 6 do
+			local ok, link = pcall(read, slot)
+			if ok and type(link) == "string" and not ns.IsSecret(link) then
+				local id = ns.ItemID(link)
+				if id and (Quality(id, link) or 0) >= MIN_QUALITY then out[#out + 1] = id end
+			end
+		end
 		return out
+	end
+
+	ns.On("TRADE_SHOW", function()
+		local name = UnitFull("NPC") or (UnitName and select(1, UnitName("NPC")))
+		trade = { partner = name and ns.Short(name), mine = {}, theirs = {}, accepted = false }
+	end)
+	ns.On("TRADE_PLAYER_ITEM_CHANGED", function()
+		if trade then trade.mine = TradeLinks(true) end
+	end)
+	ns.On("TRADE_TARGET_ITEM_CHANGED", function()
+		if trade then trade.theirs = TradeLinks(false) end
+	end)
+	ns.On("TRADE_ACCEPT_UPDATE", function(playerAccepted, targetAccepted)
+		if not trade then return end
+		trade.mine, trade.theirs = TradeLinks(true), TradeLinks(false)
+		trade.accepted = (playerAccepted == 1 or playerAccepted == true) and (targetAccepted == 1 or targetAccepted == true)
+	end)
+	ns.On("TRADE_CLOSED", function()
+		local t = trade
+		trade = nil
+		if not t or not t.accepted or not t.partner or not InRaidInstance() or not ns.GuildRaid() then return end
+		RaidLoot.Settle()
+		local now = ns.Now()
+		for _, item in ipairs(t.mine) do
+			if TakePending(item, t.partner, "trade") then
+				-- the master looter handed it on
+			else
+				for id, r in pairs(Share.Shown("L")) do
+					if r.i == item and r.to == ns.Me() and now - (r.at or 0) <= TRADE_WINDOW then
+						Record(t.partner, item, "trade", false, r.s)
+						break
+					end
+				end
+			end
+		end
+		for _, item in ipairs(t.theirs) do
+			if TakePending(item, ns.Me(), "trade") then
+			else
+				for id, r in pairs(Share.Shown("L")) do
+					if r.i == item and r.to == t.partner and now - (r.at or 0) <= TRADE_WINDOW then
+						Record(ns.Me(), item, "trade", false, r.s)
+						break
+					end
+				end
+			end
+		end
+	end)
+
+	-- Newest first: { id, to, item, at, s, by, unsure, method }
+	function RaidLoot.List()
+		RaidLoot.Settle()
+		local rows, latest = {}, {}
+		for id, r in pairs(Share.Shown("L")) do
+			if not r.x then
+				rows[#rows + 1] = { id = id, to = r.to, item = r.i, at = r.at, s = r.s, by = r.by,
+					unsure = r.unsure or r.q, method = r.m, q = r.q }
+			end
+		end
+		table.sort(rows, function(a, b) return a.at > b.at end)
+		-- A drop traded on, or an uncertain master-loot hold later settled, shows once as the last holder
+		local out = {}
+		for i, r in ipairs(rows) do
+			local hide = false
+			for j = 1, i - 1 do
+				local newer = rows[j]
+				if newer.item == r.item and math.abs(newer.at - r.at) <= TRADE_WINDOW
+					and (newer.method == "trade" or (r.q and not newer.q)) then
+					hide = true
+					break
+				end
+			end
+			if not hide then out[#out + 1] = r end
+		end
+		return out
+	end
+
+	function RaidLoot.Pending()
+		return pending
 	end
 end
 

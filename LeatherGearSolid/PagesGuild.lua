@@ -469,118 +469,10 @@ do
 	end
 
 
-	-- "182,340", or "1.2 million"
-	local function Big(n)
-		n = math.floor(n + 0.5)
-		if n >= 1e6 then return ("%.1f million"):format(n / 1e6) end
-		local text = tostring(n)
-		while true do
-			local done
-			text, done = text:gsub("^(%d+)(%d%d%d)", "%1,%2")
-			if done == 0 then return text end
-		end
-	end
-
-	local function SpellName(id)
-		if not id or id <= 0 then return nil end
-		local read = C_Spell and C_Spell.GetSpellName
-		local ok, name = pcall(read or GetSpellInfo or function() end, id)
-		return ok and type(name) == "string" and not ns.IsSecret(name) and name or nil
-	end
-
-	-- Healing specs; every other spec's best fight is told in damage
-	local HEALS = { Holy = true, Discipline = true, Restoration = true }
-
 	-- A few things the guild's own records say about you, for the fun of it
 	local function Facts(me)
 		local g, out = ns.G(), {}
 		if not g then return out end
-		local Logs = ns.Logs
-		local fights, wipes, damage, healing = 0, 0, 0, 0
-		local best, bestBoss, bestKind = 0, nil, nil
-		local rate, rateBoss = 0, nil
-		local deaths, byCause, faced, spells = 0, {}, {}, { d = {}, h = {} }
-		local spec = Share.SpecOf(me)
-		local heals = spec and HEALS[spec] or false
-		-- Each pull once, however many guildmates recorded it
-		local records = {}
-		if ns.IsRaider(me) and Logs and Logs.Raids and Logs.Open then
-			for _, r in ipairs(Logs.Raids()) do
-				for _, f in ipairs(r.fights) do records[#records + 1] = f end
-				for _, f in ipairs(r.trash) do records[#records + 1] = f end
-			end
-		end
-		for _, rec in ipairs(records) do
-			local o = Logs.Open(rec)
-			local at
-			for i, name in ipairs(o.names) do if name == me then at = i end end
-			if at then
-				local d, h = o.v.d and o.v.d[at] or 0, o.heal[at] or 0
-				damage, healing = damage + d, healing + h
-				local boss = rec.e ~= 0 and Logs.BossName(rec) or nil
-				if boss then
-					fights = fights + 1
-					if rec.k ~= 1 then wipes = wipes + 1 end
-					faced[boss] = (faced[boss] or 0) + 1
-					if math.max(d, h) > best then best, bestBoss, bestKind = math.max(d, h), boss, h > d and "healing" or "damage" end
-					-- A pull of a few seconds says little about anyone's pace
-					local len = tonumber(rec.l) or 0
-					local mine = heals and h or d
-					if len >= 20 and mine / len > rate then rate, rateBoss = mine / len, boss end
-				end
-				for key, by in pairs(spells) do
-					for _, sp in ipairs(o.spells[key] and o.spells[key][at] or {}) do by[sp.id] = (by[sp.id] or 0) + sp.amount end
-				end
-				for _, death in ipairs(o.deaths) do
-					if death.player == at then
-						deaths = deaths + 1
-						local hit = death.hits[1]
-						local cause = hit and (SpellName(hit.spell ~= 6603 and hit.spell or nil) or (hit.src ~= "" and hit.src) or nil)
-						if cause then byCause[cause] = (byCause[cause] or 0) + 1 end
-					end
-				end
-			end
-		end
-		local function Most(t)
-			local top, n = nil, 0
-			for k, v in pairs(t) do if v > n or (v == n and top and k < top) then top, n = k, v end end
-			return top, n
-		end
-		-- Raid facts and the rest take turns, so a raider's list is not all numbers
-		local raid, life = {}, {}
-		out = raid
-		if fights > 0 then
-			local pulls = ("You have been in %d boss pull%s with the guild"):format(fights, fights == 1 and "" or "s")
-			out[#out + 1] = wipes == 0 and (pulls .. " and never wiped.")
-				or fights == 1 and (pulls .. ", and it was a wipe.")
-				or wipes == fights and (pulls .. ", all of them wipes.")
-				or ("%s, %d of them %s."):format(pulls, wipes, wipes == 1 and "a wipe" or "wipes")
-		end
-		-- The spell you lean on: your damage spell, or your healing one if you heal more
-		local key = healing > damage and "h" or "d"
-		local total, top, topN = 0, nil, 0
-		for id, n in pairs(spells[key]) do
-			total = total + n
-			if n > topN then top, topN = id, n end
-		end
-		local spell = SpellName(top)
-		if spell and total > 0 then
-			out[#out + 1] = ("Your favourite spell: %s, %d%% of your %s."):format(spell, math.floor(topN / total * 100 + 0.5), key == "h" and "healing" or "damage")
-		end
-		local boss, n = Most(faced)
-		if boss and n > 3 then out[#out + 1] = ("You have faced %s %d times."):format(boss, n) end
-		if bestBoss then out[#out + 1] = ("Your biggest pull: %s %s on %s."):format(Big(best), bestKind, bestBoss) end
-		-- The game's meter keeps totals, never single hits, so a best fight's pace stands in for a crit.
-		-- Told only for a spec the officers set, as it says whether you heal.
-		if spec and rateBoss then
-			out[#out + 1] = heals and ("Your best healing on a boss: %s HPS on %s."):format(Big(rate), rateBoss)
-				or ("Your best damage on a boss: %s DPS on %s."):format(Big(rate), rateBoss)
-		end
-		if deaths > 0 then
-			local cause = Most(byCause)
-			if cause then out[#out + 1] = ("Your most common way out: %s."):format(cause) end
-		end
-		out = life
 		local m = ns.roster[me]
 		-- Company where you are
 		local zone = m and m.zone
@@ -629,13 +521,8 @@ do
 			out[#out + 1] = ("You group with %s more than anyone else in the guild."):format(names)
 		end
 		-- A handful, not a list
-		local mixed = {}
-		for i = 1, math.max(#raid, #life) do
-			if raid[i] then mixed[#mixed + 1] = raid[i] end
-			if life[i] then mixed[#mixed + 1] = life[i] end
-		end
-		while #mixed > 9 do table.remove(mixed) end
-		return mixed
+		while #out > 9 do table.remove(out) end
+		return out
 	end
 
 	local function Refresh()

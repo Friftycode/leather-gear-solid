@@ -2,7 +2,7 @@
 ## Title: Leather Gear Solid
 ## Notes: The guild's raid team, raid nights with signups, gear check, loot wishlists with priorities, raid drops and loot history, with members, professions, guild bank, group finder, polls and guildmates on the map. Shared only inside your own guild. /lgs
 ## Author: Friftycode
-## Version: 2027.1.1.1
+## Version: 2027.1.1.2
 ## SavedVariables: LeatherGearSolidDB
 ## X-License: MIT
 ## X-Website: https://github.com/Friftycode/leather-gear-solid
@@ -23,12 +23,10 @@ Groups.lua
 Roster.lua
 Map.lua
 Loot.lua
-Logs.lua
 Comp.lua
 UI.lua
 PagesGuild.lua
 PagesCommunity.lua
 PagesRaid.lua
 PagesLoot.lua
-PagesLogs.lua
 PagesOfficer.lua
