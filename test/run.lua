@@ -344,6 +344,9 @@ do
 	check("unconfirmed loot: it still counts as Onyxia's, and a source the guild learned stands as it is", A.ns.RaidOf(A.ns.SourceText(16914)) == "Onyxia's Lair" and A.ns.SourceText(16914, "Hyjal Summit") == "Hyjal Summit")
 	check("raid loot: a reported drop names its boss, and still counts for its raid", A.ns.SourceText(278419) == "Hyjal Summit, Old Gloomlurker" and A.ns.RaidOf(A.ns.SourceText(278419)) == "Hyjal Summit"
 		and A.ns.RaidOf(A.ns.SourceText(279493)) == "Barrow Deeps" and A.ns.RaidOf(A.ns.SourceText(278551)) == "Onyxia's Lair")
+	check("raid loot: Predatory Instinct is Council of Thorns, and Nythus has the Chaps and the Warplate", A.ns.SourceText(278411) == "Hyjal Summit, Council of Thorns"
+		and A.ns.SourceText(278408) == "Hyjal Summit, Nythus the Dreambound" and A.ns.SourceText(278452) == "Hyjal Summit, Nythus the Dreambound"
+		and A.ns.SourceText(280603) == "Hyjal Summit, The Wild King")
 	check("raid loot: a tier token counts as tier, even the one from Onyxia", A.ns.SourceText(279031) == "Tier 1 token, Onyxia" and A.ns.RaidOf(A.ns.SourceText(279031)) == "Tier 1 sets"
 		and A.ns.RaidOf(A.ns.SourceText(279040)) == "Tier 1 sets")
 	local tip = { lines = {} }

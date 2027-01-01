@@ -216,7 +216,7 @@ do
 	Guide.ROLES = { { "tk", "Tank" }, { "hl", "Healer" }, { "dp", "DPS" } }
 	local NAME, ROLE, ABILITIES, ENTRANCES, ITEMS = 40, 220, 300, 3, 32
 
-	-- From the game files and from kill logs and loot reports through 30 December 2026, including the
+	-- From the game files and from kill logs and loot reports through 1 January 2027, including the
 	-- locked Barrow Deeps bosses and the hidden Umbrinoth fight. Tactics are the guides' so far; the officers can rewrite them.
 	-- Boss: name, creature id, item ids, abilities, tank, healer, DPS. keys: each boss's record number,
 	-- kept when the order changes, as an officer's saved text for a boss goes by it.
@@ -230,7 +230,7 @@ do
 
 	local SEED = {
 		{ id = "barrow", n = "Barrow Deeps", s = 10, o = 1,
-			e = { { z = "Winterspring", x = 51.0, y = 47.0, n = "Ruins of Kel'Theril" }, { z = "Azshara", x = 38.7, y = 33.4, n = "Through Blackmaw Hold" },
+			e = { { z = "Winterspring", x = 49.7, y = 47.2, n = "Ruins of Kel'Theril" }, { z = "Azshara", x = 38.7, y = 33.4, n = "Through Blackmaw Hold" },
 				{ z = "Mount Hyjal", x = 70.0, y = 62.0, n = "Hyjal foothills" } },
 			b = Bosses("barrow", {
 				{ "Chillhowl", 259867, { 279493, 278555, 278611, 278657, 277172, 278607, 278615, 278616, 278656, 278666, 18204 },
@@ -327,23 +327,23 @@ do
 					"Use your cooldowns in turn. His melee was 35% of all damage before the 25% melee cut. Keep him still in one place so the raid can burn during Crystallize.",
 					"In phase 1, heal Ala'ro to full. Heal Moonfire targets first. It caused every death in the first kill. Keep one healer on the tank. Kills took 5 to 6 minutes before the health cuts, so pace your mana.",
 					"Fire users: save cooldowns and trinkets for Crystallize. He is frozen 10 seconds and takes 25% more Fire damage. If Moonfire leaves you low, use a defensive or a healthstone." },
-				{ "Tracker Stillwind", 250074, { 278224, 278451, 279040, 279041, 279042, 278389, 278390, 278393, 278410, 278411, 278412, 278502, 16665 },
+				{ "Tracker Stillwind", 250074, { 278224, 278451, 279040, 279041, 279042, 278389, 278390, 278393, 278410, 278412, 278502, 16665 },
 					"Freezing Trap: arms after 3 seconds, freezes 6 seconds, leaves a slowing ice patch. Serrated Barb: the most damage. Biting Chill: second most, each stack adds 25% to the next. Multi-Shot: a cone in front of him. Burning Blade: a big Fire hit. Drops the tier boot tokens.",
 					"Face him away from the raid, Multi-Shot hits a cone in front of him. Use a cooldown or Fire resistance for Burning Blade. Chilling Blade slows you and adds Frost damage.",
 					"Heal Serrated Barb targets first, it does the most damage. Biting Chill stacks, so group heals help. Top up frozen players: they cannot move out of anything.",
 					"Walk off a Freezing Trap before it arms after 3 seconds. Stay out of its ice patch. Never stand in front of him. The kill is short, about 4 minutes, so use cooldowns early." },
-				{ "Council of Thorns", 250082, { 278447, 278454, 278408, 278457, 279488, 278407, 278409, 278443, 278456, 278455, 278446, 278458, 278392, 278522, 278459, 278506, 278460, 279490 },
+				{ "Council of Thorns", 250082, { 278447, 278454, 278411, 278457, 279488, 278407, 278409, 278443, 278456, 278455, 278446, 278458, 278392, 278522, 278459, 278506, 278460, 279490 },
 					"Hurricane: 30 seconds of damage and a 50% slow, both deaths in the kill. Mass Insect Swarm: big Nature damage over time, 25% less hit chance, killed 9 in one wipe. Maul: a tank hit on top of melee. The council is Elder Sendariel, Lady Starsong, Baelin Ashleaf and Mave Whisperwind, all at once.",
 					"Use cooldowns early and keep them rolling. Melee was 43% of the damage and killed the most in wipes, before the 25% melee cut. Mass Insect Swarm makes you miss more, so threat builds slower. Move out of Hurricane.",
 					"Keep the tanks topped first. Heal Mass Insect Swarm targets, it killed 9 in one wipe. Heal anyone in Hurricane and tell them to move.",
 					"Leave Hurricane at once. Both deaths in the first kill were Hurricane. Give the tanks a moment before you open up. The best wipe got them to 10%, so never give up a pull late." },
-				{ "Nythus the Dreambound", 250078, { 278405, 278429, 278394, 278475, 278473, 278464, 278395, 278461, 278441, 278444, 278448, 278476, 278507, 266152, 266151 },
+				{ "Nythus the Dreambound", 250078, { 278405, 278429, 278394, 278475, 278473, 278464, 278395, 278461, 278441, 278444, 278448, 278408, 278452, 278476, 278507, 266152, 266151 },
 					"Crushing Brambles: kills the most. Rootbound Agony: Nature damage on everyone all fight. Emerald Lightning: jumps to up to 20 players. Breath of Decay: 60% more Nature damage taken. Dreamless Waking: stunned 10 seconds, double damage taken. Unstable Dream: mana, haste, but more damage taken.",
 					"Save a cooldown for Crushing Brambles, it killed the most. Watch for its 3 second cast. Your melee damage taken is small here. Nature resistance helps.",
 					"Keep the raid high, Rootbound Agony is half of all damage. During Unstable Dream spend mana freely, but everyone takes 15% more damage. Heal hard after Breath of Decay.",
 					"Spread out so Emerald Lightning jumps less. Save cooldowns for Dreamless Waking: he takes double damage. Choose who uses Emerald Stasis before the pull." },
-				{ "The Wild King", 250079, { 278477, 278427, 278487, 291869, 280213, 278481, 279482, 280207, 279024, 279025, 279026, 278488, 278495, 278478, 278486, 280205, 280208, 280209, 280210, 280211, 280212 },
-					"Dire Laceration: a tank bleed, 50% less healing taken. Dreamfall: most of the raid damage, 10% less since the 10 December hotfix. Convoke the Spirits: spirits close in and Detonate. Assimilation: pools that heal him. Dreadful Screech: fears within 30 yards. Kingly Conviction: he is immune. Royal Defiance: 20% more damage, 10% haste.",
+				{ "The Wild King", 250079, { 278477, 278427, 278487, 291869, 280213, 278481, 279482, 280207, 279024, 279025, 279026, 278488, 278495, 278478, 278486, 280205, 280208, 280209, 280210, 280211, 280212, 280603 },
+					"Dire Laceration: a tank bleed, 50% less healing taken. Dreamfall: most of the raid damage, cut on 10, 15 and 16 December. Convoke the Spirits: spirits close in and Detonate. Assimilation: pools that heal him. Dreadful Screech: fears within 30 yards. Kingly Conviction: he is immune. Royal Defiance: 20% more damage, 10% haste.",
 					"Swap or use a cooldown when Dire Laceration is on you. It halves your healing and killed the most. Face him away from the raid. Drag him out of Assimilation pools. Save a cooldown for Royal Defiance.",
 					"Plan raid healing around Dreamfall, the most raid damage. A fixed bug used to skip some Dreamfall and Convoke casts, so expect every one now. Use big heals on the Dire Laceration target. Stay over 30 yards away for Dreadful Screech.",
 					"Leave Assimilation pools at once. Kill or avoid the spirits. Spread for Chain Lightning. Stop damage during Kingly Conviction. Late on, Crown of the Heavens keeps Convoke, Assimilation and Dreamfall on, so burn him then." },

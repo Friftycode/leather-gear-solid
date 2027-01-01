@@ -2,9 +2,10 @@ local _, ns = ...
 
 -- Loot known before it drops. The boss is named where players have reported the drop; the rest
 -- only by raid. Fourth field: dropped there in Classic, not yet reported from Forever's Onyxia.
--- Seed 12 (30 December 2026): Hood of Fractured Halls, Destructive Bindings and
--- Dreadbound Sabatons from Umbrinoth.
-ns.SEED_VERSION = 12
+-- Seed 13 (1 January 2027): Legplates of Predatory Instinct from the Council of Thorns,
+-- Chaps of Faded Reverie and Warplate of Burden from Nythus the Dreambound, and the
+-- Mossmane Groverunner from The Wild King.
+ns.SEED_VERSION = 13
 ns.SEED = {
 	{ 17966, "Onyxia Hide Backpack", "Onyxia's Lair" },
 	{ 17068, "Deathbringer", "Onyxia's Lair" },
@@ -328,7 +329,7 @@ ns.SEED = {
 	{ 278395, "Band of the Bound Wyrm", "Hyjal Summit, Nythus the Dreambound" },
 	{ 278405, "Despair's End", "Hyjal Summit, Nythus the Dreambound" },
 	{ 278407, "Gloves of Flourishing Grace", "Hyjal Summit, Council of Thorns" },
-	{ 278408, "Chaps of Faded Reverie", "Hyjal Summit, Council of Thorns" },
+	{ 278408, "Chaps of Faded Reverie", "Hyjal Summit, Nythus the Dreambound" },
 	{ 278410, "Spaulders of the King's Hunt", "Hyjal Summit, Tracker Stillwind" },
 	{ 278412, "Cloak of the Unerring", "Hyjal Summit, Tracker Stillwind" },
 	{ 278429, "Dreambound Husk", "Hyjal Summit, Nythus the Dreambound" },
@@ -336,7 +337,7 @@ ns.SEED = {
 	{ 278444, "Boots of Emerald Lightning", "Hyjal Summit, Nythus the Dreambound" },
 	{ 278445, "Vambraces of Bound Spirit", "Hyjal Summit, Kathris the Haunted" },
 	{ 278448, "Lucid Slumber Leggings", "Hyjal Summit, Nythus the Dreambound" },
-	{ 278452, "Warplate of Burden", "Hyjal Summit" },
+	{ 278452, "Warplate of Burden", "Hyjal Summit, Nythus the Dreambound" },
 	{ 278453, "Whisperchain Amulet", "Hyjal Summit, Kathris the Haunted" },
 	{ 278455, "Footwraps of Serenity", "Hyjal Summit, Council of Thorns" },
 	{ 278457, "Starsong Circlet", "Hyjal Summit, Council of Thorns" },
@@ -422,7 +423,7 @@ ns.SEED = {
 	{ 18202, "Eskhandar's Left Claw", "Hyjal Summit, Bandalar" },
 	{ 18203, "Eskhandar's Right Claw", "Hyjal Summit, Sylvestris Dusksong" },
 	{ 16665, "Tome of Tranquilizing Shot", "Hyjal Summit, Tracker Stillwind" },
-	{ 278411, "Legplates of Predatory Instinct", "Hyjal Summit, Tracker Stillwind" },
+	{ 278411, "Legplates of Predatory Instinct", "Hyjal Summit, Council of Thorns" },
 	{ 278502, "Stillwind's Bindings", "Hyjal Summit, Tracker Stillwind" },
 	{ 278454, "Astralthorn Dagger", "Hyjal Summit, Council of Thorns" },
 	{ 278443, "Leggings of Ancient Council", "Hyjal Summit, Council of Thorns" },
@@ -516,6 +517,8 @@ ns.SEED = {
 	{ 280210, "Ritualforged Breastplate", "Hyjal Summit, The Wild King" },
 	{ 280211, "Bracers of Borrowed Power", "Hyjal Summit, The Wild King" },
 	{ 280212, "Band of Fallen Ambition", "Hyjal Summit, The Wild King" },
+	-- From Wowhead drop records and the Hyjal Summit loot guide, 31 December 2026
+	{ 280603, "Mossmane Groverunner", "Hyjal Summit, The Wild King" },
 }
 
 -- One item with a version for each faction: a wish for one is a wish for the other
