@@ -530,16 +530,55 @@ do
 	Ra.ns.RaidLoot.Settle(Ra.ns.Now() + 2 * 3600) Run(15)
 	check("loot method: after the trade window it is the master looter, marked uncertain", Row(18011) and Row(18011).to == "Rut Berg" and Row(18011).unsure)
 
+	-- Forever's roll winner line is not "Name won: item"
+	Ready("group")
+	Ra.env.LOOT_ROLL_WON = "|HlootHistory:%d|h[Loot]|h: %s won: %s"
+	Ra.env.LOOT_ROLL_YOU_WON = "|HlootHistory:%d|h[Loot]|h: You won: %s"
+	local won = Link(18012, "History Blade")
+	Event(Ra, "CHAT_MSG_LOOT", "|HlootHistory:7|h[Loot]|h: Tove Dal won: " .. won)
+	Event(Ra, "CHAT_MSG_LOOT", "Tove Dal receives loot: " .. won .. ".") Run(15)
+	check("loot bug: a Forever roll line names the winner, not the loot-history link", Row(18012) and Row(18012).to == "Tove Dal" and not Row(18012).unsure, Row(18012) and Row(18012).to)
+
+	-- Master looter in a raid: the raid index, read with UnitName, not a first name from the roster
+	Ready("master")
+	Ra.env.GetLootMethod = function() return "master", nil, 2 end
+	Ra.env.IsInRaid = function() return true end
+	Ra.env.UnitName = function(u)
+		if u == "player" then return "Rut", "Berg" end
+		if u == "raid2" then return "Oda", "Lund" end
+	end
+	Ra.env.GetRaidRosterInfo = function() return "Oda" end
+	Event(Ra, "CHAT_MSG_LOOT", "Oda Lund receives loot: " .. Link(18013, "Raid Master Blade") .. ".") Run(8)
+	check("loot bug: a raid master looter's pickup stays pending", Row(18013) == nil)
+	Event(Ra, "CHAT_MSG_LOOT", "Tove Dal receives loot: " .. Link(18013, "Raid Master Blade") .. ".") Run(15)
+	check("loot bug: and the player given it is the recipient", Row(18013) and Row(18013).to == "Tove Dal")
+	Ra.env.UnitName = function(u) if u == "player" then return "Rut", "Berg" end end
+	Ra.env.IsInRaid = function() return false end
+
+	-- Two copies of one item, one of them traded on, both stay in the history
+	Ready("group")
+	Event(Ra, "CHAT_MSG_LOOT", "Mats Ek receives loot: " .. Link(18014, "Twin Blade") .. ".") Run(8)
+	Event(Ra, "CHAT_MSG_LOOT", "Tove Dal receives loot: " .. Link(18014, "Twin Blade") .. ".") Run(8)
+	local twins = 0
+	for _, r in ipairs(Of.ns.RaidLoot.List()) do if r.item == 18014 then twins = twins + 1 end end
+	check("loot bug: two copies of the same item both stay listed", twins == 2, twins)
+
+	-- A pending master-loot hold is saved, so a reload does not lose the drop
+	Ready("master", 0)
+	Event(Ra, "CHAT_MSG_LOOT", "You receive loot: " .. Link(18015, "Saved Blade") .. ".") Run(2)
+	check("loot bug: a master-loot hold is written to saved variables", Ra.ns.db.raidPending and Ra.ns.db.raidPending[1] and Ra.ns.db.raidPending[1].item == 18015)
+
 	Ra.inRaid = false
 end
 
 -- Old saved raid logs are dropped on login
 do
 	local c = NewClient("Old", "Logs", "Log Guild", 0, { { "Old Logs", 0, "Warrior" } })
-	c.env.LeatherGearSolidDB = { guilds = { ["Log Guild"] = { logs = { x = { id = "x" } }, logGone = { y = true }, catalog = {}, wish = {}, awards = {}, peers = {}, settings = { t = 0 } } }, ui = { combatLog = false, logs = {} }, logVisit = {}, logFiles = { "a" } }
+	c.env.LeatherGearSolidDB = { guilds = { ["Log Guild"] = { logs = { x = { id = "x" } }, logGone = { y = true }, catalog = {}, wish = {}, awards = {}, peers = {}, settings = { t = 0 } } }, ui = { combatLog = false, logs = {}, page = "logs", sub = { Raids = "logs" } }, logVisit = {}, logFiles = { "a" } }
 	boot(c) Run(5)
 	local g = c.ns.db.guilds["Log Guild"]
 	check("logs removed: old raid logs and the combat-log setting are dropped on login", g.logs == nil and g.logGone == nil and c.ns.db.logVisit == nil and c.ns.db.ui.combatLog == nil and c.ns.Logs == nil)
+	check("logs removed: a window left on the raid logs page opens the loot history", c.ns.db.ui.page == "history" and c.ns.db.ui.sub.Raids == "history")
 end
 
 check("loot: no lua errors", not ERRORS)

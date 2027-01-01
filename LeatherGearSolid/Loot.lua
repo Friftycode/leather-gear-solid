@@ -1043,7 +1043,7 @@ do
 			if r.id ~= ("%s/%d/%d"):format(r.to, item, math.floor(at / HOUR)) then return nil end
 			local method = type(r.m) == "string" and r.m:match("^[%a]+$") and #r.m <= 16 and r.m or nil
 			return { by = Store.Name(r.by), to = Store.Name(r.to), i = item, at = math.floor(at), s = Share.Text(r.s, 40),
-				m = method, q = r.q == true or r.q == 1 or nil }
+				m = method, q = r.q == true or r.q == 1 or nil, f = Share.Named(r.f) and Store.Name(r.f) or nil }
 		end,
 	})
 
@@ -1095,6 +1095,36 @@ do
 		end
 	end
 
+	-- Winner of a group roll. Forever writes "|HlootHistory:1|h[Loot]|h: Name won: [Item]".
+	local wonPatterns
+	local function ReadWon(text)
+		if not wonPatterns then
+			wonPatterns = {}
+			for _, def in ipairs({
+				{ "LOOT_ROLL_YOU_WON", true }, { "LOOT_ROLL_YOU_WON_NO_SPAM_NEED", true },
+				{ "LOOT_ROLL_YOU_WON_NO_SPAM_GREED", true }, { "LOOT_ROLL_WON", false },
+				{ "LOOT_ROLL_WON_NO_SPAM_NEED", false }, { "LOOT_ROLL_WON_NO_SPAM_GREED", false },
+			}) do
+				local p, order = Pattern(_G[def[1]])
+				if p then wonPatterns[#wonPatterns + 1] = { p, def[2], order } end
+			end
+		end
+		for _, p in ipairs(wonPatterns) do
+			local got = { text:match(p[1]) }
+			if got[1] then
+				local by = {}
+				for k, index in ipairs(p[3]) do by[index] = got[k] end
+				if p[2] then return ns.Me(), by[1] end
+				return by[1], by[2]
+			end
+		end
+		-- Older clients, and the tests, write the winner with no loot-history link
+		local link = text:match("(|c[^|]*|Hitem:.-|h.-|h)") or text:match("(|Hitem:.-|h.-|h)")
+		if text:match("^You won:") and link then return ns.Me(), link end
+		local winner = text:match("^([^|]+) won:")
+		if winner and link then return winner, link end
+	end
+
 	local METHOD = {
 		[0] = "freeforall", [1] = "roundrobin", [2] = "master", [3] = "group", [4] = "needbeforegreed", [5] = "personal",
 		freeforall = "freeforall", roundrobin = "roundrobin", master = "master", group = "group",
@@ -1113,14 +1143,20 @@ do
 		method = METHOD[method] or METHOD[tonumber(method)] or nil
 		local master
 		if method == "master" then
-			if raid and type(GetRaidRosterInfo) == "function" then
-				local ok, name = pcall(GetRaidRosterInfo, raid)
-				if ok and type(name) == "string" and not ns.IsSecret(name) then master = ns.Short(name) end
-			elseif party == 0 then
+			-- GetLootMethod's raid id is the raidX unit. UnitName gives first name and surname, which is
+			-- the name the loot line uses. GetRaidRosterInfo is only a fallback.
+			if party == 0 or (raid and type(UnitIsUnit) == "function" and UnitIsUnit("raid" .. raid, "player")) then
 				master = ns.Me()
+			elseif raid then
+				master = UnitFull("raid" .. raid)
+				master = master and ns.Short(master)
 			elseif type(party) == "number" and party > 0 then
 				master = UnitFull("party" .. party)
 				master = master and ns.Short(master)
+			end
+			if not master and raid and type(GetRaidRosterInfo) == "function" then
+				local ok, name = pcall(GetRaidRosterInfo, raid)
+				if ok and type(name) == "string" and not ns.IsSecret(name) then master = ns.Short(name) end
 			end
 		end
 		local threshold = 2
@@ -1137,20 +1173,20 @@ do
 	end
 
 	-- What a raider's addon saw: the same player and item within the hour is the record already made
-	function RaidLoot.Saw(to, item, source, method, uncertain)
+	function RaidLoot.Saw(to, item, source, method, uncertain, from)
 		local g = ns.G()
 		if not g or not ns.IsRaider(ns.Me()) or type(to) ~= "string" or not item then return nil end
 		local now = ns.Now()
 		for id, r in pairs(Share.Shown("L")) do
 			if r.to == to and r.i == item and math.abs((r.at or 0) - now) < HOUR then
 				if uncertain ~= true and r.q then
-					Share.Put("L", id, { by = ns.Me(), to = to, i = item, at = r.at, s = source or r.s, m = method or r.m })
+					Share.Put("L", id, { by = ns.Me(), to = to, i = item, at = r.at, s = source or r.s, m = method or r.m, f = from or r.f })
 				end
 				return id
 			end
 		end
 		local id = ("%s/%d/%d"):format(to, item, math.floor(now / HOUR))
-		return Share.Put("L", id, { by = ns.Me(), to = to, i = item, at = now, s = source, m = method, q = uncertain or nil }) and id or nil
+		return Share.Put("L", id, { by = ns.Me(), to = to, i = item, at = now, s = source, m = method, q = uncertain or nil, f = from }) and id or nil
 	end
 
 	local function Held(item)
@@ -1159,27 +1195,35 @@ do
 		end
 	end
 
-	local function Record(to, item, method, uncertain, source)
-		return RaidLoot.Saw(to, item, source or SourceOf(item), method, uncertain)
+	local function Record(to, item, method, uncertain, source, from)
+		return RaidLoot.Saw(to, item, source or SourceOf(item), method, uncertain, from)
+	end
+
+	local function KeepPending()
+		if ns.db then ns.db.raidPending = pending end
 	end
 
 	-- Master loot still in the master looter's hands after the trade window: write it down as uncertain
 	function RaidLoot.Settle(now)
 		now = now or ns.Now()
+		local changed = false
 		for i = #pending, 1, -1 do
 			local p = pending[i]
-			if now - p.at >= TRADE_WINDOW then
+			if now - (p.at or 0) >= TRADE_WINDOW then
 				Record(p.ml, p.item, "master", true, p.s)
 				table.remove(pending, i)
+				changed = true
 			end
 		end
+		if changed then KeepPending() end
 	end
 
 	local function TakePending(item, to, method)
 		local p, i = Held(item)
 		if not p then return false end
 		table.remove(pending, i)
-		Record(to, item, method or "master", false, p.s)
+		KeepPending()
+		Record(to, item, method or "master", false, p.s, method == "trade" and p.ml or nil)
 		return true
 	end
 
@@ -1194,6 +1238,7 @@ do
 		-- pickup is not the award: wait for the assignment, the trade, or the end of the trade window.
 		if method == "master" and master and who == master and quality >= threshold then
 			pending[#pending + 1] = { item = id, ml = master, at = ns.Now(), s = SourceOf(id) }
+			KeepPending()
 			return
 		end
 		if Held(id) and who ~= (Held(id) and Held(id).ml) then
@@ -1232,12 +1277,11 @@ do
 		if not ns.GuildRaid() then return end
 		local who, link = Read(text)
 		if who and link then OnReceive(who, link) return end
-		-- Roll lines: "Name won: [Item]" and "You won: [Item]"
-		local link = text:match("(|c[^|]*|Hitem:.-|h.-|h)") or text:match("(|Hitem:.-|h.-|h)")
-		local winner = text:match("^You won:") and ns.Me() or text:match("^(.+) won:")
+		-- Forever's winner lines start with a loot-history link, not with the name
+		local winner, link = ReadWon(text)
 		if winner and link then
 			local id = ns.ItemID(link)
-			if id then
+			if id and not winner:find("|", 1, true) then
 				rolls[id] = rolls[id] or { at = ns.Now() }
 				rolls[id].winner = ns.Short(winner)
 			end
@@ -1286,7 +1330,7 @@ do
 			else
 				for id, r in pairs(Share.Shown("L")) do
 					if r.i == item and r.to == ns.Me() and now - (r.at or 0) <= TRADE_WINDOW then
-						Record(t.partner, item, "trade", false, r.s)
+						Record(t.partner, item, "trade", false, r.s, ns.Me())
 						break
 					end
 				end
@@ -1297,7 +1341,7 @@ do
 			else
 				for id, r in pairs(Share.Shown("L")) do
 					if r.i == item and r.to == t.partner and now - (r.at or 0) <= TRADE_WINDOW then
-						Record(ns.Me(), item, "trade", false, r.s)
+						Record(ns.Me(), item, "trade", false, r.s, t.partner)
 						break
 					end
 				end
@@ -1312,7 +1356,7 @@ do
 		for id, r in pairs(Share.Shown("L")) do
 			if not r.x then
 				rows[#rows + 1] = { id = id, to = r.to, item = r.i, at = r.at, s = r.s, by = r.by,
-					unsure = r.unsure or r.q, method = r.m, q = r.q }
+					unsure = r.unsure or r.q, method = r.m, q = r.q, from = r.f }
 			end
 		end
 		table.sort(rows, function(a, b) return a.at > b.at end)
@@ -1323,7 +1367,7 @@ do
 			for j = 1, i - 1 do
 				local newer = rows[j]
 				if newer.item == r.item and math.abs(newer.at - r.at) <= TRADE_WINDOW
-					and (newer.method == "trade" or (r.q and not newer.q)) then
+					and ((newer.method == "trade" and newer.from == r.to) or (r.q and not newer.q and newer.to ~= r.to)) then
 					hide = true
 					break
 				end
@@ -1336,6 +1380,16 @@ do
 	function RaidLoot.Pending()
 		return pending
 	end
+
+	ns.On("PLAYER_LOGIN", function()
+		if ns.db and type(ns.db.raidPending) == "table" then
+			pending = ns.db.raidPending
+			RaidLoot.Settle()
+		end
+		if C_Timer and C_Timer.NewTicker then
+			C_Timer.NewTicker(60, function() RaidLoot.Settle() end)
+		end
+	end)
 end
 
 -- Wishlist and reserve lines on item tooltips

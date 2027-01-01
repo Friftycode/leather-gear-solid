@@ -803,6 +803,9 @@ ns.On("ADDON_LOADED", function(name)
 	-- Raid logs are gone: drop what older versions saved, so a login does not keep or trip on them
 	ns.db.logVisit, ns.db.logFiles, ns.db.logState = nil, nil, nil
 	ns.db.ui.combatLog, ns.db.ui.logs = nil, nil
+	-- The raid logs page is gone: a window left on it opens the loot history instead
+	if ns.db.ui.page == "logs" then ns.db.ui.page = "history" end
+	if type(ns.db.ui.sub) == "table" and ns.db.ui.sub.Raids == "logs" then ns.db.ui.sub.Raids = "history" end
 	for _, g in pairs(ns.db.guilds) do
 		if type(g) == "table" then
 			g.logs, g.logShared, g.logGone, g.logMax, g.logMaxAt = nil, nil, nil, nil, nil
